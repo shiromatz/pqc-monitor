@@ -7,8 +7,8 @@ export function msg(key: string, ...args: string[]) {
   return chrome.i18n.getMessage(key,args)
 }
 
-// Row-major order shared by the toolbar, tooltip, popup and welcome page.
-export const positions = ['group','handshake','chain','cipher'] as const
+// Row-major order: confidentiality above server authentication.
+export const positions = ['group','cipher','chain','handshake'] as const
 export const colors = { g:'green', y:'yellow', r:'red' } as const
 export type Mark = keyof typeof colors
 export type Grid = `${Mark}${Mark}${Mark}${Mark}`
@@ -39,7 +39,7 @@ export function iconFor(item?: Reading): Icon {
 export function iconTitle(value: Icon, estimated = false) {
   if (value === 'neutral' || value === 'plain' || value === 'broken') return msg(value)
   return msg('gridTitle', ...Array.from(value, (code,i) =>
-    msg('cell'+code) + (estimated && i === 2 ? ' · '+msg('estimateLabel') : '')))
+    msg('cell'+code) + (estimated && positions[i] === 'chain' ? ' · '+msg('estimateLabel') : '')))
 }
 
 export const sizes = [16,32,48,128] as const

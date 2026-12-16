@@ -17,6 +17,16 @@ The extension uses a bundled table of exact names and numeric codes. The referen
 
 The hybrid groups in [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) are `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024`. The [earlier Kyber group](https://developers.cloudflare.com/ssl/post-quantum-cryptography/) `X25519Kyber768Draft00` is provisional. Matching a substring of an unknown group name is insufficient.
 
+### Symmetric encryption
+
+The extension accepts AES-128-GCM and AES-256-GCM and distinguishes their key lengths. See [NIST's post-quantum cryptography FAQ](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs). ChaCha20-Poly1305 is assessed separately as authenticated encryption with a 256-bit key. A TLS version, HTTP/3, or a generic AES label alone cannot establish the result.
+
+### Certificate chain
+
+[The certificate parser](../../src/certificates.ts) evaluates the public key and certificate signature separately. It handles RSA-PSS parameters and the pure [ML-DSA](https://www.rfc-editor.org/rfc/rfc9881.html) and [SLH-DSA](https://www.rfc-editor.org/rfc/rfc9909.html) object identifiers. Unsupported composite schemes remain unknown.
+
+A matched classical server public key fails the chain criterion. A green certificate cell requires an eligible estimated or verified path, post-quantum public keys through the trust anchor, and matching post-quantum signatures for every certificate below it. The [trust anchor's own signature](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1) does not affect this check. Chrome performs trust validation. Neither current adapter can supply a verified path bound to the main response.
+
 ### Handshake signature
 
 The [IANA SignatureScheme registry](https://www.iana.org/assignments/tls-parameters#tls-signaturescheme) identifies the observed TLS signature. The algorithm and the publication status of its use in TLS have separate fields.
@@ -27,16 +37,6 @@ The [IANA SignatureScheme registry](https://www.iana.org/assignments/tls-paramet
 | [SLH-DSA](https://csrc.nist.gov/pubs/fips/205/final) | `0x0911–0x091c` | [Expired individual draft](https://datatracker.ietf.org/doc/draft-reddy-tls-slhdsa/) |
 
 Both families qualify for a green handshake cell. The extension leaves a missing code unknown. A certificate signature cannot supply the missing value.
-
-### Certificate chain
-
-[The certificate parser](../../src/certificates.ts) evaluates the public key and certificate signature separately. It handles RSA-PSS parameters and the pure [ML-DSA](https://www.rfc-editor.org/rfc/rfc9881.html) and [SLH-DSA](https://www.rfc-editor.org/rfc/rfc9909.html) object identifiers. Unsupported composite schemes remain unknown.
-
-A matched classical server public key fails the chain criterion. A green certificate cell requires an eligible estimated or verified path, post-quantum public keys through the trust anchor, and matching post-quantum signatures for every certificate below it. The [trust anchor's own signature](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1) does not affect this check. Chrome performs trust validation. Neither current adapter can supply a verified path bound to the main response.
-
-### Symmetric encryption
-
-The extension accepts AES-128-GCM and AES-256-GCM and distinguishes their key lengths. See [NIST's post-quantum cryptography FAQ](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs). ChaCha20-Poly1305 is assessed separately as authenticated encryption with a 256-bit key. A TLS version, HTTP/3, or a generic AES label alone cannot establish the result.
 
 ### Combined results
 
@@ -192,7 +192,7 @@ A subsequent run with the revised policy and the standard build identified the c
 
 Chrome's [diagnostic](https://chromium.googlesource.com/chromium/src/+/25e6f1fd89b7cd0285e6b529ddc356055d711781/extensions/browser/api/web_request/web_request_api_constants.cc) indicated that `securityInfo` was restricted under the default settings. Wikipedia's four CDP certificates showed EC keys and ECDSA SHA-384 signatures. The experimental profile exposed a single 1,635-byte DER leaf via `webRequest`. Its key and signature matched those observations. Neither configuration established the full path through the extension.
 
-- **Icons and languages.** All 324 grid images matched the expected dimensions and colors across 81 combinations at 16, 32, 48, and 128 px. The welcome page, popup, details, and tab titles were exercised in English and Japanese. French Chrome displayed English when stopped. Wikipedia and example.com showed green/red over yellow/green. badssl.com showed red/red over yellow/green.
+- **Icons and languages.** All 324 grid images matched the expected dimensions and colors across 81 combinations at 16, 32, 48, and 128 px. The welcome page, popup, details, and tab titles were exercised in English and Japanese. French Chrome displayed English when stopped. In the previous layout, with the signature at top right and the cipher at bottom right, Wikipedia and example.com showed green/red over yellow/green. badssl.com showed red/red over yellow/green.
 - **Navigation.** An early test exposed a race where `webNavigation` discarded a pending CDP loader. The fix preserves it and reapplies the icon at commit. Local HTTP changed from yellow on a missed response to the red padlock after reload. Same-document navigation preserved the result. A redirect, final document, and separate frame remained distinct. Cached, unobserved history, and service worker responses stayed yellow.
 - **Monitoring.** Eight tabs were attached. Stopping cleared the indicators, and resuming showed yellow pending new evidence. After another stop and browser restart, the extension stayed disabled and did not attach to new tabs.
 

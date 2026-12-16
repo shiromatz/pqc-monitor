@@ -6,14 +6,14 @@
 
 Open an HTTPS page in a regular window. Hover over the pinned **PQC monitor** icon for a text summary. Click it to see the origin, the time of the main response, and the algorithms Chrome reported. Expand **Assessment details** to see why each cell received its result.
 
-The toolbar and popup use the same layout. Each of the four cells has three possible states, giving 81 combinations. Select any of the four names marked **?** to read what that check measures and why it matters.
+The toolbar and popup show confidentiality in the top row and server authentication in the bottom row. The tooltip and assessment details follow the same order, from left to right across each row. Each cell has three possible states, giving 81 combinations. Select a name marked **?** to read what that check measures and why it matters.
 
 | Cell | What it describes | Example that meets the criterion |
 | --- | --- | --- |
 | Top left | Key exchange for establishing shared keys | `X25519MLKEM768` |
-| Top right | Server signature on the TLS handshake | `ML-DSA-44` |
+| Top right | Symmetric encryption for application data | `AES_128_GCM` |
 | Bottom left | Public keys and certificate signatures on the observed path | A matching, structurally complete path with post-quantum keys and issuer signatures, labeled **Estimated** unless verified |
-| Bottom right | Symmetric encryption for application data | `AES_128_GCM` |
+| Bottom right | Server signature on the TLS handshake | `ML-DSA-44` |
 
 ### Interpret the symbols
 
@@ -36,14 +36,14 @@ With site access on HTTPS, the button temporarily bypasses the site's service wo
 
 ## Read an example
 
-In a private test setup, Chrome negotiated `X25519MLKEM768`, `ML-DSA-44`, and `AES_256_GCM`. The popup showed the following results.
+In a private test setup, Chrome negotiated `X25519MLKEM768`, `ML-DSA-44`, and `AES_256_GCM`. The table shows those results in the current layout.
 
 | | Left | Right |
 | --- | --- | --- |
-| Top | Green · Hybrid | Green · Post-quantum |
-| Bottom | Green · Post-quantum · Estimated | Green · Strong |
+| Top | Green · Hybrid | Green · Strong |
+| Bottom | Green · Post-quantum · Estimated | Green · Post-quantum |
 
-The popup showed **All four meet criteria · Estimated path**. The two chain captures matched the response attributes. This identifies the algorithms without proving which path Chrome verified. The handshake cell shows the signature algorithm, with the publication status of its TLS specification underneath.
+The popup showed **All four meet criteria · Estimated path**. The two chain captures matched the response attributes. This identifies the algorithms without proving which path Chrome verified. The bottom right cell shows the handshake signature algorithm, with the publication status of its TLS specification underneath.
 
 **Server authentication** combines the handshake and verified certificate path. Green also requires a published TLS specification. The overall result stays incomplete if required evidence is missing, unless a known failure makes it red.
 

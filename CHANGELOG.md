@@ -9,7 +9,7 @@ The manifest and package currently use version `0.1.0`.
 - Inspect one tab on demand, detach automatically and explain each of the four checks in the popup.
 
 - Monitor the main document in each eligible Chrome tab. Inspect redirects, frames, and other responses separately.
-- Show key exchange, handshake signature, certificate chain, and symmetric encryption in a four-cell toolbar icon and popup.
+- Show key exchange, symmetric encryption, certificate chain, and handshake signature in a four-cell toolbar icon and popup.
 - Show the interface in Japanese for Japanese Chrome users and in English for other UI languages.
 - Provide English and Japanese guides for installation, use, architecture, and troubleshooting.
 - Adopt the [MIT License](LICENSE).
@@ -17,6 +17,8 @@ The manifest and package currently use version `0.1.0`.
 - Match an optional local Chrome NetLog to the observed MTC connection. Show the CA signature result, verified additional signers and Chrome’s independent mirror decision separately.
 
 ### Changed
+
+- Group the two confidentiality checks in the top row and the two server authentication checks in the bottom row. The tooltip and assessment details follow the same order.
 
 - Label classical server key estimates separately when the root is missing or matching same-origin responses overlap certificate capture. Keep full path checks for green cells.
 - Explain unconfirmed certificate checks below the four cells and distinguish service worker response sources. Explicit HTTPS inspections can temporarily bypass the site's service worker.

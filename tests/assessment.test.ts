@@ -97,7 +97,7 @@ test('require response binding, verified issuer keys and matching signatures, ex
 })
 
 test('estimates require a coherent path or matching evidence of a classical server key', async () => {
-  for (const [fixtureName,scheme,color] of [['ml-dsa-44',0x904,'gggg'],['ec',0x403,'grrg']] as const) {
+  for (const [fixtureName,scheme,color] of [['ml-dsa-44',0x904,'gggg'],['ec',0x403,'ggrr']] as const) {
     const leaf = AsnParser.parse(fixture(fixtureName),Certificate)
     const root = AsnParser.parse(fixture(fixtureName),Certificate)
     const encoded = (c:Certificate) => Buffer.from(AsnSerializer.serialize(c)).toString('base64')

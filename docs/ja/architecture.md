@@ -17,6 +17,16 @@
 
 [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) の `X25519MLKEM768`、`SecP256r1MLKEM768`、`SecP384r1MLKEM1024` をハイブリッドとします。[旧 Kyber 方式](https://developers.cloudflare.com/ssl/post-quantum-cryptography/)の `X25519Kyber768Draft00` は暫定扱いです。未知のグループを名前の一部だけで分類することはありません。
 
+### 共通鍵暗号
+
+[NIST の耐量子暗号に関する FAQ](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs) を踏まえ、AES-128-GCM と AES-256-GCM はいずれも適合とし、鍵長の余裕を区別します。ChaCha20-Poly1305 は 256 ビット鍵の認証付き暗号として別に評価します。TLS のバージョン、HTTP/3、AES という名前だけでは適合を判定できません。
+
+### 証明書チェーン
+
+[証明書の解析処理](../../src/certificates.ts)は、公開鍵と証明書の署名を区別します。RSA-PSS のパラメーター、[ML-DSA](https://www.rfc-editor.org/rfc/rfc9881.html) と [SLH-DSA](https://www.rfc-editor.org/rfc/rfc9909.html) の純粋方式のオブジェクト識別子に対応しています。未対応の複合方式は不明とします。
+
+応答に対応するサーバー証明書の公開鍵が従来方式なら非対応です。証明書のマスが緑になるには、照合条件を満たした推定経路または検証済み経路、信頼アンカーまでの全公開鍵の耐量子性、アンカーを除く各証明書の耐量子署名と発行者の鍵の方式の一致が必要です。[信頼アンカー自身の署名](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1)は判定に含めません。信頼性の検証は Chrome が行います。現在の 2 つの取得方法では、ページ本体の応答に対応する検証済みの経路を確定できません。
+
 ### ハンドシェイク署名
 
 [IANA の SignatureScheme 登録表](https://www.iana.org/assignments/tls-parameters#tls-signaturescheme)に基づき、観測した TLS 署名を識別します。署名方式と、その方式を TLS で使う仕様の発行状況は別々に管理します。
@@ -27,16 +37,6 @@
 | [SLH-DSA](https://csrc.nist.gov/pubs/fips/205/final) | `0x0911–0x091c` | [個人提出の草案が期限切れ](https://datatracker.ietf.org/doc/draft-reddy-tls-slhdsa/) |
 
 いずれもハンドシェイク署名のマスは緑になります。署名コードが取得できない場合は不明とし、証明書の署名で補いません。
-
-### 証明書チェーン
-
-[証明書の解析処理](../../src/certificates.ts)は、公開鍵と証明書の署名を区別します。RSA-PSS のパラメーター、[ML-DSA](https://www.rfc-editor.org/rfc/rfc9881.html) と [SLH-DSA](https://www.rfc-editor.org/rfc/rfc9909.html) の純粋方式のオブジェクト識別子に対応しています。未対応の複合方式は不明とします。
-
-応答に対応するサーバー証明書の公開鍵が従来方式なら非対応です。証明書のマスが緑になるには、照合条件を満たした推定経路または検証済み経路、信頼アンカーまでの全公開鍵の耐量子性、アンカーを除く各証明書の耐量子署名と発行者の鍵の方式の一致が必要です。[信頼アンカー自身の署名](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1)は判定に含めません。信頼性の検証は Chrome が行います。現在の 2 つの取得方法では、ページ本体の応答に対応する検証済みの経路を確定できません。
-
-### 共通鍵暗号
-
-[NIST の耐量子暗号に関する FAQ](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs) を踏まえ、AES-128-GCM と AES-256-GCM はいずれも適合とし、鍵長の余裕を区別します。ChaCha20-Poly1305 は 256 ビット鍵の認証付き暗号として別に評価します。TLS のバージョン、HTTP/3、AES という名前だけでは適合を判定できません。
 
 ### サーバー認証と総合判定
 
@@ -192,7 +192,7 @@ Windows 版 Chrome for Testing 159.0.8154.107 の専用プロファイル 2 つ�
 
 通常設定では `securityInfo` が制限されている旨の [Chromium の診断](https://chromium.googlesource.com/chromium/src/+/25e6f1fd89b7cd0285e6b529ddc356055d711781/extensions/browser/api/web_request/web_request_api_constants.cc)を観測しました。Wikipedia の CDP 証明書 4 枚は EC 公開鍵・ECDSA SHA-384 署名でした。実験用プロファイルでは `webRequest` でリーフ 1 枚（DER 1,635 バイト）を取得し、公開鍵と署名の方式が一致しました。どちらも拡張から実経路全体を確定するには至りませんでした。
 
-- **アイコンと言語**　81 通りの組み合わせを 16、32、48、128 px で読み込み、324 枚すべてで寸法と配色が想定と一致しました。日本語と英語で初回説明、ポップアップ、詳細の展開、タブ別タイトルを確認しました。フランス語では監視停止中の画面が英語になりました。Wikipedia と example.com は上段が緑・赤、下段が黄・緑、badssl.com は上段が赤・赤、下段が黄・緑でした。
+- **アイコンと言語**　81 通りの組み合わせを 16、32、48、128 px で読み込み、324 枚すべてで寸法と配色が想定と一致しました。日本語と英語で初回説明、ポップアップ、詳細の展開、タブ別タイトルを確認しました。フランス語では監視停止中の画面が英語になりました。当時の配置は右上がハンドシェイク署名、右下が共通鍵暗号でした。Wikipedia と example.com は上段が緑・赤、下段が黄・緑、badssl.com は上段が赤・赤、下段が黄・緑でした。
 - **ページ遷移**　初回試験で `webNavigation` の通知が未確定の CDP ローダーを破棄する競合が見つかりました。未確定のローダーを保持し、ページ確定時にアイコンを再設定するよう修正しました。ローカル HTTP は、初回に応答を取り逃したときは黄、再読み込み後は赤の開錠マークでした。同一文書内の遷移では結果を維持し、リダイレクト、最終ページ、別フレームを区別できました。キャッシュ、履歴で戻った際の未観測、Service Worker の応答は黄でした。
 - **監視状態**　8 タブに接続しました。停止で灰色、再開直後は次の観測まで黄でした。再び停止して Chrome を再起動しても設定は無効のままで、新規タブへの接続はありませんでした。
 

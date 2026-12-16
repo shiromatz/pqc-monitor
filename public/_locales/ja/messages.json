@@ -57,7 +57,7 @@
     "message": "PQC monitor"
   },
   "description": {
-    "message": "現在のページで使われた鍵交換、ハンドシェイク署名、証明書チェーン、共通鍵暗号の耐量子対応を表示します。"
+    "message": "現在のページで使われた鍵交換、共通鍵暗号、証明書チェーン、ハンドシェイク署名の耐量子対応を表示します。"
   },
   "neutral": {
     "message": "検査待ち・監視停止中または対象外"
@@ -627,18 +627,18 @@
     "message": "接続の安全性に問題あり"
   },
   "gridTitle": {
-    "message": "鍵交換・$GROUP$\nハンドシェイク署名・$SIGNATURE$\n証明書チェーン・$CHAIN$\n共通鍵暗号・$CIPHER$",
+    "message": "鍵交換・$GROUP$\n共通鍵暗号・$CIPHER$\n証明書チェーン・$CHAIN$\nハンドシェイク署名・$SIGNATURE$",
     "placeholders": {
       "group": {
         "content": "$1"
       },
-      "signature": {
+      "cipher": {
         "content": "$2"
       },
       "chain": {
         "content": "$3"
       },
-      "cipher": {
+      "signature": {
         "content": "$4"
       }
     }
@@ -659,7 +659,7 @@
     "message": "判定の根拠"
   },
   "layoutTip": {
-    "message": "4つのマスの位置は固定です。赤い開錠マークは平文HTTP、赤い盾に感嘆符が付いたマークはChromeが検出した重大な接続上の問題を示します。"
+    "message": "上段は通信の機密性、下段はサーバー認証を示します。赤い開錠マークは平文 HTTP、感嘆符付きの赤い盾は Chrome が検出した重大な接続上の問題を示します。"
   },
   "saved": {
     "message": "取得時の参考情報"

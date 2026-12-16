@@ -55,15 +55,15 @@ test('four independent toolbar cells in reading order, with dedicated warnings a
   const status = {g:'pqc',y:'unknown',r:'classical'} as const
   const cipher = {g:'strong',y:'unknown',r:'weak'} as const
   for (const a of states) for (const b of states) for (const c of states) for (const d of states) {
-    const axes = {group:axis(status[a]),handshake:axis(status[b]),chain:axis(status[c]),cipher:axis(cipher[d])}
+    const axes = {group:axis(status[a]),cipher:axis(cipher[b]),chain:axis(status[c]),handshake:axis(status[d])}
     assert.equal(iconFor({axes,context}),a+b+c+d)
   }
   const axes = {group:axis('hybrid'),handshake:axis('classical'),chain:axis('pqc'),cipher:axis('adequate')}
-  assert.equal(iconFor({axes,context:{...context,verifiedPath:false}}),'gryg')
+  assert.equal(iconFor({axes,context:{...context,verifiedPath:false}}),'ggyr')
   const estimated = {...axes,handshake:axis('pqc'),chain:{...axis('pqc'),estimated:true}}
   assert.equal(iconFor({axes:estimated,context:{...context,verifiedPath:false}}),'gggg')
   assert.equal(iconFor({axes:estimated,context:{...context,secure:false}}),'ggyg')
-  assert.equal(iconFor({axes:{...axes,handshake:axis('draft'),cipher:axis('clear')},context}),'gygr')
+  assert.equal(iconFor({axes:{...axes,handshake:axis('draft'),cipher:axis('clear')},context}),'grgy')
   assert.equal(iconFor({axes,context:{...context,plain:true}}),'plain')
   assert.equal(iconFor({axes,context:{...context,broken:true}}),'broken')
   assert.equal(iconFor(),'yyyy')

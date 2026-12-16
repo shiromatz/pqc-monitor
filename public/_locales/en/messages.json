@@ -57,7 +57,7 @@
     "message": "PQC monitor"
   },
   "description": {
-    "message": "See the key exchange, handshake signature, certificate chain and cipher used by the current page."
+    "message": "See the key exchange, symmetric encryption, certificate chain and handshake signature used by the current page."
   },
   "neutral": {
     "message": "Idle, paused or out of scope"
@@ -627,18 +627,18 @@
     "message": "Connection security issue"
   },
   "gridTitle": {
-    "message": "Key exchange · $GROUP$\nHandshake signature · $SIGNATURE$\nCertificate chain · $CHAIN$\nSymmetric encryption · $CIPHER$",
+    "message": "Key exchange · $GROUP$\nSymmetric encryption · $CIPHER$\nCertificate chain · $CHAIN$\nHandshake signature · $SIGNATURE$",
     "placeholders": {
       "group": {
         "content": "$1"
       },
-      "signature": {
+      "cipher": {
         "content": "$2"
       },
       "chain": {
         "content": "$3"
       },
-      "cipher": {
+      "signature": {
         "content": "$4"
       }
     }
@@ -659,7 +659,7 @@
     "message": "Assessment details"
   },
   "layoutTip": {
-    "message": "The four squares always follow this layout. An open lock means unencrypted HTTP. A shield with an exclamation point means Chrome reported a serious connection problem."
+    "message": "The top row shows how the connection keeps data private. The bottom row shows how the server proves its identity. An open lock means unencrypted HTTP. A shield with an exclamation point means Chrome reported a serious connection problem."
   },
   "saved": {
     "message": "Details from the earlier response"

@@ -10,8 +10,8 @@ Each cell answers a different question about the main document. Hover over the i
 
 | Position | Left | Right |
 | --- | --- | --- |
-| Top | Key exchange | Handshake signature |
-| Bottom | Certificate chain | Symmetric encryption |
+| Top · Confidentiality | Key exchange | Symmetric encryption |
+| Bottom · Server authentication | Certificate chain | Handshake signature |
 
 A **green check** means the algorithm meets the criterion for that cell. A **yellow dot** means the result is unconfirmed or provisional. A **red bar** means the observed method falls short of the criterion.
 
