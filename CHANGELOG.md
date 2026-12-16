@@ -6,6 +6,7 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Run type checking, unit tests, the standard build and five local HTTPS browser cases in GitHub Actions on pushes and pull requests.
 - Inspect one tab on demand, detach automatically and explain each of the four checks in the popup.
 
 - Monitor the main document in each eligible Chrome tab. Inspect redirects, frames, and other responses separately.

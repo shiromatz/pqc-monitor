@@ -210,6 +210,18 @@ Chrome's [diagnostic](https://chromium.googlesource.com/chromium/src/+/25e6f1fd8
 
 The [project commands](../../CONTRIBUTING.md) passed type checking, 30 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
+### Chrome integration tests
+
+The [CI workflow](../../.github/workflows/ci.yml) runs the standard build in a separate browser test after the Node.js tests. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
+
+On Windows, all five [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
+
+- An attachment response and HTTP 204 and 205 kept the original observation and subsequent resource tracking. Chrome denied downloads for this test, so it did not check file saving.
+- A cookie redirect to the same URL produced the same classical certificate estimate as a direct response.
+- The popup kept its open details, explanation, keyboard focus and scroll position through a resource update and load completion. The test opened the popup page in an inactive tab.
+- With a 400 ms server delay, both certificate commands ran between enabling and disabling Fetch.
+- An on-demand check detached the debugger, kept the result on HTTP 204 and cleared it on the next document commit.
+
 ### MTC fixtures and simulated display
 
 We compared seven public certificates with [BoringSSL's fixture descriptions](https://boringssl.googlesource.com/boringssl/+/be872851b9e047f7ce775481d96454f66ac22f63/pki/testdata/path_builder_unittest/mtc_plants07/README.md). Four MTC samples had the expected proof layouts, including one without a CA cosignature. The parser flagged the duplicate and out-of-order cases and left the ordinary ECDSA leaf unmarked. With a simulated CDP certificate response in Chrome 159, both popup languages displayed the reference MTC separately from the actual ML-DSA handshake. The experimental encoding and fingerprint-only key recovery used synthetic inputs.

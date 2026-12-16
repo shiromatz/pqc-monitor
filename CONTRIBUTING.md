@@ -19,6 +19,20 @@ npm run build
 
 Load [the unpacked build](docs/en/installation.md) in a dedicated Chrome profile. The build replaces `dist/`. Edit source files in `src/` and `public/`. Keep generated builds, local handoff notes, browser data, and private keys out of commits.
 
+### Run the Chrome tests
+
+The [CI workflow](.github/workflows/ci.yml) runs the commands above and the [browser tests](tests/chrome/smoke.ts) on Windows for pushes and pull requests. The browser tests run separately from `npm test`. They exercise the standard build in `dist/`, so rebuild after editing the extension.
+
+To reproduce the browser run, use Node.js 24, OpenSSL 3 on `PATH` and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 159.0.8154.107. Set `CHROME_PATH` to the executable. For example, run these commands in PowerShell after installing the dependencies.
+
+```powershell
+$env:CHROME_PATH = 'C:\path\to\chrome-win64\chrome.exe'
+npm run build
+npm run test:chrome
+```
+
+The test starts a loopback HTTPS server, creates temporary keys and adds a test CA scoped to the fixture in a fresh Chrome profile. It leaves the system trust store alone. The profile format is specific to Chrome, so check the [fixture setup](tests/chrome/site.ts) when updating the pinned browser and archive checksum. The test removes its temporary directory on teardown. Do not publish that directory if a run is interrupted.
+
 ## Propose a change
 
 - Explain which observation or user action changes. For a new algorithm mapping, cite the specification and distinguish the TLS signature scheme from certificate algorithms.

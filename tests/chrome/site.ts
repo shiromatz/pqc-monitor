@@ -1,0 +1,81 @@
+import { execFileSync } from 'node:child_process'
+import { createHash, X509Certificate } from 'node:crypto'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:https'
+import type { ServerResponse } from 'node:http'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as wait } from 'node:timers/promises'
+
+function certificates(dir:string,profile:string) {
+  // Keep all keys and the fixture-only trust anchor inside this test run.
+  const openssl = (...args:string[])=>execFileSync('openssl',args,{
+    cwd:dir,windowsHide:true,stdio:['ignore','pipe','pipe']
+  })
+  writeFileSync(join(dir,'req.cnf'),'[req]\ndistinguished_name = names\n[names]\n')
+  const request = ['req','-config','req.cnf','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-noenc']
+  openssl(...request,'-x509','-days','2','-subj','/CN=Local test CA','-keyout','root.key','-out','root.pem',
+    '-addext','basicConstraints=critical,CA:TRUE,pathlen:0','-addext','keyUsage=critical,keyCertSign,cRLSign')
+  openssl(...request,'-new','-subj','/CN=fixture.invalid','-keyout','leaf.key','-out','leaf.csr')
+  writeFileSync(join(dir,'leaf.cnf'),[
+    'basicConstraints=critical,CA:FALSE','keyUsage=critical,digitalSignature',
+    'extendedKeyUsage=serverAuth','subjectAltName=DNS:fixture.invalid'
+  ].join('\n'))
+  openssl('x509','-req','-in','leaf.csr','-CA','root.pem','-CAkey','root.key',
+    '-set_serial','1','-days','1','-out','leaf.pem','-extfile','leaf.cnf')
+
+  // Chrome 159's profile-local ServerCertificate database. The trust settings
+  // encode a trusted CA constrained to fixture.invalid and 127.0.0.1/32.
+  const root = new X509Certificate(readFileSync(join(dir,'root.pem'))).raw
+  const settings = Buffer.concat([Buffer.from('0a020803121b0a0f','hex'),
+    Buffer.from('fixture.invalid'),Buffer.from('1a080a047f0000011020','hex')])
+  mkdirSync(join(profile,'Default'),{recursive:true})
+  const db = new DatabaseSync(join(profile,'Default','ServerCertificate'))
+  try {
+    db.exec(`CREATE TABLE meta(key LONGVARCHAR NOT NULL UNIQUE PRIMARY KEY, value LONGVARCHAR);
+      INSERT INTO meta VALUES('version','1'),('last_compatible_version','1');
+      CREATE TABLE certificates(sha256hash_hex TEXT PRIMARY KEY, der_cert BLOB NOT NULL, trust_settings BLOB NOT NULL)`)
+    db.prepare('INSERT INTO certificates VALUES(?,?,?)').run(createHash('sha256').update(root).digest('hex'),root,settings)
+  } finally { db.close() }
+  return {key:readFileSync(join(dir,'leaf.key')),cert:readFileSync(join(dir,'leaf.pem'))}
+}
+
+export async function startSite(dir:string) {
+  const profile = join(dir,'profile')
+  let image:ServerResponse|undefined
+  const server = createServer({...certificates(dir,profile),minVersion:'TLSv1.3'},async(req,res)=>{
+    res.setHeader('Cache-Control','no-store')
+    const path = req.url
+    if (path === '/download') {
+      res.writeHead(200,{'Content-Disposition':'attachment; filename=test.txt','Content-Type':'text/plain'})
+      return res.end('test')
+    }
+    if (path === '/204' || path === '/205') return res.writeHead(Number(path.slice(1))).end()
+    if (path === '/self' && !req.headers.cookie?.includes('seen=1')) {
+      res.writeHead(302,{Location:'/self','Set-Cookie':'seen=1; Secure'})
+      return res.end()
+    }
+    if (path === '/slow') await wait(400)
+    if (path === '/hold.png') { image = res; return }
+    if (path === '/data') return res.writeHead(200,{'Content-Type':'text/plain'}).end('ok')
+    if (path === '/favicon.ico') return res.writeHead(204).end()
+    res.writeHead(200,{'Content-Type':'text/html'})
+    const icon = path === '/slow' ? '/favicon.ico' : 'data:,'
+    res.end('<!doctype html><link rel="icon" href="'+icon+'"><p>Local test</p>'+
+      (path === '/loading' ? '<img src="/hold.png">' : ''))
+  })
+  await new Promise<void>((resolve,reject)=>{
+    server.once('error',reject)
+    server.listen(0,'127.0.0.1',resolve)
+  })
+  const address = server.address()
+  if (!address || typeof address==='string') throw Error('Missing HTTPS listener')
+  return {
+    profile,origin:'https://fixture.invalid:'+address.port,
+    finishLoad() {
+      image?.writeHead(204).end()
+      image = undefined
+    },
+    close() { server.close(); server.closeAllConnections() }
+  }
+}

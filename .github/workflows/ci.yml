@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Install Chrome for Testing
+        shell: pwsh
+        env:
+          CHROME_VERSION: 159.0.8154.107
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'chrome.zip'
+          $url = "https://storage.googleapis.com/chrome-for-testing-public/$env:CHROME_VERSION/win64/chrome-win64.zip"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne '7EAC7362D6C9208BCC0ADD657AA0EA3DB41D04F053C8315FED47E0FD36503B99') {
+            throw 'Unexpected Chrome for Testing archive'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          "CHROME_PATH=$env:RUNNER_TEMP\chrome-win64\chrome.exe" >> $env:GITHUB_ENV
+          if (!(Get-Command openssl -ErrorAction SilentlyContinue)) {
+            "$env:ProgramFiles\Git\usr\bin" >> $env:GITHUB_PATH
+          }
+      - run: npm run test:chrome
