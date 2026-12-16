@@ -2,9 +2,12 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { X509Certificate } from 'node:crypto'
+import { AsnParser, AsnSerializer } from '@peculiar/asn1-schema'
+import { Certificate } from '@peculiar/asn1-x509'
 import { setImmediate } from 'node:timers/promises'
 import type { Protocol } from 'devtools-protocol'
 import { Page } from '../src/page.ts'
+import { FaviconHold } from '../src/favicon.ts'
 import { Collector } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
 import { Sessions, type Driver } from '../src/sessions.ts'
@@ -59,6 +62,63 @@ test('main response before or after commit, stale loader, BFCache, subframes and
     assert.equal(main().overall,'red')
     p.commit(frame('b'),true)
     assert.equal(p.snapshot.main,undefined)
+    assert.equal(p.missingReason,'restored')
+    p.response('',liveResponse('b'))
+    assert.equal(p.snapshot.main,undefined)
+  } finally { p.cancelTimers() }
+})
+
+function liveResponse(loader: string) {
+  const event = response(loader)
+  event.response.responseTime = Date.now()
+  event.response.connectionId = 5
+  return event
+}
+
+test('a delayed main request can still match its current loader but not a retired document', () => {
+  const p = page()
+  try {
+    p.start('b',Date.now())
+    const delayed = {...request('b'),wallTime:Date.now()/1000 - 1}
+    p.request('',delayed)
+    assert.equal(p.missingReason,'requestOnly')
+    p.response('',{...liveResponse('b'),requestId:'other'})
+    assert.equal(p.settled,false)
+    p.response('',response('b'))
+    p.commit(frame('b'))
+    const actual = p.snapshot.main
+    assert.equal(actual?.context.evidence,'network')
+    p.request('',request('a'))
+    p.response('',response('a','1','X25519'))
+    assert.equal(p.snapshot.main,actual)
+    p.start('c',Date.now())
+    p.response('',liveResponse('b'))
+    p.response('child',liveResponse('c'))
+    p.response('',{...liveResponse('c'),frameId:'sub'})
+    p.response('',{...liveResponse('c'),type:'Fetch'})
+    p.commit(frame('c'))
+    assert.equal(p.snapshot.main,undefined)
+    p.response('',liveResponse('c'))
+    const recovered = () => p.snapshot.main
+    assert.equal(recovered()?.responseOnly,true)
+    assert.equal(recovered()?.axes.group.status,'hybrid')
+    assert.equal(recovered()?.axes.chain.status,'unknown')
+    assert.equal(recovered()?.context.verifiedPath,false)
+    assert.doesNotMatch(JSON.stringify(p.snapshot),/private|secret|headers|Cookie|token/)
+    p.start('d',Date.now())
+    p.response('',liveResponse('d'))
+    p.commit({...frame('d'),url:'https://example.org/other'})
+    assert.equal(recovered(),undefined)
+    assert.equal(p.missingReason,'unmatchedResponse')
+    p.start('e',Date.now())
+    p.response('',response('e'))
+    p.commit(frame('e'))
+    assert.equal(recovered(),undefined)
+    p.start('f',Date.now())
+    p.response('',liveResponse('f'))
+    p.reset()
+    p.commit(frame('g'))
+    assert.equal(recovered(),undefined)
   } finally { p.cancelTimers() }
 })
 
@@ -78,13 +138,37 @@ test('redirects, cache, worker responses, mixed algorithms and privacy', () => {
     assert.deepEqual(p.snapshot.rows.map(r=>r.count),[1,2,1,1])
     assert.doesNotMatch(JSON.stringify(p.snapshot),/private|secret|headers|Cookie|token/)
     for (const kind of ['fromDiskCache','fromServiceWorker'] as const) {
-      p.request('',request('b'))
-      const r = response('b','1','X25519')
+      p.request('',request(p.loader))
+      const r = response(p.loader,'1','X25519')
       r.response[kind] = true
+      let restored = false
+      p.restoreWorker = () => { restored = true; p.restoreWorker = undefined }
+      if (kind === 'fromServiceWorker') r.response.serviceWorkerResponseSource = 'network'
       p.response('',r)
+      assert.equal(restored,true)
       assert.equal(p.snapshot.main?.overall,'yellow')
       assert.equal(p.snapshot.main?.context.evidence,kind==='fromDiskCache'?'cache':'worker')
+      if (kind === 'fromServiceWorker') {
+        assert.equal(p.snapshot.main?.axes.chain.reason,'workerNetwork')
+        assert.equal(p.snapshot.main?.protocol,undefined)
+        assert.equal(p.snapshot.main?.axes.group.name,undefined)
+        assert.equal(p.snapshot.main?.axes.cipher.name,undefined)
+      }
+      p.start(kind,Date.now())
+      const orphan = liveResponse(kind)
+      orphan.response[kind] = true
+      if (kind === 'fromServiceWorker') orphan.response.serviceWorkerResponseSource = 'cache-storage'
+      p.response('',orphan)
+      p.commit(frame(kind))
+      if (kind === 'fromServiceWorker') assert.equal(p.snapshot.main?.axes.chain.reason,'workerCache')
+      assert.equal(p.snapshot.main?.context.evidence,kind==='fromDiskCache'?'cache':'worker')
+      assert.equal(p.snapshot.main?.overall,'yellow')
     }
+    p.start('cached',Date.now())
+    p.cached('','1')
+    p.response('',liveResponse('cached'))
+    p.commit(frame('cached'))
+    assert.equal(p.snapshot.main?.context.evidence,'cache')
   } finally { p.cancelTimers() }
 })
 
@@ -161,16 +245,29 @@ function navigation(p: Page, late = false) {
   if (late) p.commit(frame('b'))
   p.response('',r)
 }
-function otherConnection(p: Page) {
+function otherConnection(p: Page, connectionId = 6) {
   p.request('',request('b','2','Fetch'))
   const r = response('b','2')
-  r.response.connectionId = 6
+  r.response.connectionId = connectionId
   p.response('',r)
 }
 
 test('two snapshots can finish in reverse order, stay fixed and never attest the path', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   const p = page()
+  p.reset()
+  const commands: [string,object?][] = []
+  p.favicon = new FaviconHold('https://example.org',async (method,args) => { commands.push([method,args]) })
+  await p.favicon.enable()
+  const icon = {requestId:'icon',resourceType:'Other',
+    request:{method:'GET',url:'https://example.org/favicon.ico'}} as Protocol.Fetch.RequestPausedEvent
+  assert.deepEqual(commands,[['Fetch.enable',{patterns:[{
+    urlPattern:icon.request.url,resourceType:'Other',requestStage:'Request'
+  }]}]])
+  assert.equal(p.favicon.pause({...icon,resourceType:'Document'}),false)
+  assert.equal(p.favicon.pause({...icon,request:{...icon.request,method:'POST'}}),false)
+  for (const url of ['https://example.org/favicon.ico?v=1','https://elsewhere.org/favicon.ico','https://example.org/'])
+    assert.equal(p.favicon.pause({...icon,request:{...icon.request,url}}),false)
   const first = Promise.withResolvers<string[]>()
   let calls = 0
   p.readCertificates = async origin => {
@@ -181,14 +278,21 @@ test('two snapshots can finish in reverse order, stay fixed and never attest the
   assert.equal(calls,1)
   p.commit(frame('b'))
   assert.equal(calls,2)
+  assert.equal(p.favicon.pause(icon),true)
+  assert.equal(p.favicon.pause({...icon,requestId:'second'}),false)
   await setImmediate()
+  assert.equal(commands.length,1)
   first.resolve(path)
   await setImmediate()
+  await p.favicon.resume('late')
+  assert.deepEqual(commands.slice(1),[['Fetch.continueRequest',{requestId:'icon'}],['Fetch.disable',undefined]])
   otherConnection(p)
   t.mock.timers.tick(250)
   await setImmediate()
   const main = p.snapshot.main!
   assert.equal(main.candidate?.estimate,'classical')
+  assert.equal(main.candidate?.match,'attributes')
+  assert.equal(main.axes.chain.reason,'invalidIssuer')
   assert.equal(main.context.verifiedPath,false)
   assert.equal(main.axes.chain.status,'unknown')
   assert.equal(main.overall,'yellow')
@@ -196,12 +300,54 @@ test('two snapshots can finish in reverse order, stay fixed and never attest the
   p.commit(frame('b'))
   assert.equal(calls,2)
   p.cancelTimers()
+  assert.equal(commands.length,3)
+
+  const fallback = new FaviconHold('https://example.org',async (method,args) => {
+    if (method === 'Fetch.disable') throw Error('disable failed')
+    commands.push([method,args])
+  })
+  await fallback.enable()
+  fallback.release()
+  await fallback.resume('late')
+  assert.deepEqual(commands.at(-1),['Fetch.continueRequest',{requestId:'late'}])
+
+  const early = new Page(() => {})
+  early.readCertificates = async () => path
+  early.navigating('root','first',Date.now())
+  early.commit({...frame('empty'),url:'about:blank'},false,true)
+  const event = liveResponse('first')
+  Object.assign(event.response.securityDetails!,meta)
+  early.response('',event)
+  assert.equal(early.snapshot.main,undefined)
+  early.commit({...frame('first'),url:url+'#heading'})
+  await setImmediate()
+  const result = () => early.snapshot.main!
+  assert.equal(result().responseOnly,true)
+  assert.equal(result().candidate?.match,'attributes')
+  assert.equal(result().context.verifiedPath,false)
+  early.cancelTimers()
+
+  const attaching = new Page(() => {})
+  attaching.response('',liveResponse('boot'))
+  attaching.commit(frame('boot'),false,true)
+  assert.equal(attaching.snapshot.main?.responseOnly,true)
+  attaching.reset()
+  attaching.commit(frame('late'),false,true)
+  assert.equal(attaching.missingReason,'lateStart')
+  t.mock.timers.tick(31000)
+  attaching.response('',liveResponse('late'))
+  assert.equal(attaching.snapshot.main,undefined)
+  attaching.cancelTimers()
 })
 
-test('conflict, changed issuer, late response, failed lookup and timeout remain reference only', async t => {
+test('connection timing, changed issuer, late response, failed lookup and timeout protect path estimates', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   for (const mode of ['connectionConflict','chainChanged','lateCapture','failure','timeout','reset']) {
     const p = page()
+    p.reset()
+    const sent:string[] = []
+    p.favicon = new FaviconHold('https://example.org',async method => { sent.push(method) })
+    await p.favicon.enable()
     const delayed = Promise.withResolvers<string[]>()
     let calls = 0
     p.readCertificates = async () => {
@@ -214,8 +360,16 @@ test('conflict, changed issuer, late response, failed lookup and timeout remain 
     if (mode === 'connectionConflict') otherConnection(p)
     if (mode !== 'lateCapture') p.commit(frame('b'))
     const main = p.snapshot.main!
+    assert.equal(p.favicon.pause({requestId:'held',resourceType:'Other',
+      request:{url:'https://example.org/favicon.ico',method:'GET'}} as Protocol.Fetch.RequestPausedEvent),true)
     await setImmediate()
+    if (mode === 'timeout' || mode === 'reset') {
+      t.mock.timers.tick(199)
+      assert.deepEqual(sent,['Fetch.enable'])
+    }
     if (mode === 'reset') p.reset('c')
+    if (mode === 'timeout') t.mock.timers.tick(1)
+    assert.deepEqual(sent,['Fetch.enable','Fetch.continueRequest','Fetch.disable'])
     t.mock.timers.tick(3100)
     delayed.resolve(path)
     await setImmediate()
@@ -227,6 +381,34 @@ test('conflict, changed issuer, late response, failed lookup and timeout remain 
       assert.equal(main.candidate?.certs[1].key.name,'RSA')
     }
     p.cancelTimers()
+    assert.equal(sent.length,3)
+  }
+
+  // A favicon on a second connection can race one or both reads. Even
+  // identical DERs cannot identify the path if a read was still outstanding.
+  for (const mode of ['duringSecondRead','missingId','beforeCommit','beforeFirstRead']) {
+    const p = page()
+    const first = Promise.withResolvers<string[]>()
+    const second = Promise.withResolvers<string[]>()
+    let calls = 0
+    p.readCertificates = () => ++calls === 1 ? first.promise : second.promise
+    navigation(p)
+    if (mode !== 'beforeFirstRead') first.resolve(path)
+    await setImmediate()
+    if (mode !== 'beforeCommit') p.commit(frame('b'))
+    otherConnection(p,mode === 'missingId' ? 0 : 6)
+    if (mode === 'beforeCommit') p.commit(frame('b'))
+    first.resolve(path)
+    second.resolve(path)
+    await setImmediate()
+    t.mock.timers.tick(250)
+    await setImmediate()
+    const main = p.snapshot.main!
+    assert.equal(calls,2)
+    assert.equal(main.context.verifiedPath,false)
+    assert.equal(main.candidate?.estimate,undefined)
+    assert.equal(main.candidate?.reason,'connectionConflict')
+    p.cancelTimers()
   }
 })
 
@@ -234,15 +416,52 @@ test('the chain estimate checks leaf details and an available webRequest fingerp
   const cert = parseDer(Uint8Array.from(leaf.raw).buffer,'leaf',leaf.fingerprint256)
   const web: Chain = {source:'web',scope:'leafOnly',certs:[cert]}
   const candidate = await candidateChain(path,meta,web)
+  assert.equal(candidate.match,'fingerprint')
   assert.equal(candidate.estimate,'classical')
   assert.equal(chainAxis(candidate).status,'unknown')
   assert.equal(chainAxis(web).status,'classical')
+  const fingerprintOnly: Chain = {source:'web',scope:'leafOnly',
+    certs:[parseDer(undefined,'leaf',leaf.fingerprint256)]}
+  const single = await candidateChain([path[0]],meta,fingerprintOnly)
+  assert.equal(single.match,'fingerprint')
+  assert.equal(single.estimate,undefined)
+  assert.equal(chainAxis(fingerprintOnly,single).reason,'classicFingerprint')
+  assert.equal(chainAxis(fingerprintOnly,candidate).status,'classical')
+  assert.equal(chainAxis(fingerprintOnly,{...candidate,match:'attributes'}).status,'unknown')
+  const conflict = await candidateChain(path,meta,fingerprintOnly,'connectionConflict')
+  assert.equal(chainAxis(fingerprintOnly,conflict).status,'unknown')
+  const other = AsnParser.parse(Buffer.from(path[1],'base64'),Certificate)
+  other.tbsCertificate.subject[0][0].value.utf8String = 'unrelated.invalid'
+  const unrelated = await candidateChain([path[0],Buffer.from(AsnSerializer.serialize(other)).toString('base64')],meta,web)
+  assert.equal(unrelated.reason,'issuerMismatch')
+  assert.equal(unrelated.estimate,undefined)
+  assert.equal(unrelated.match,undefined)
   cert.fingerprint = 'FF'
   assert.equal((await candidateChain(path,meta,web)).reason,'leafMismatch')
   for (const change of [{issuer:'wrong'},{subjectName:'wrong'},{sanList:['wrong']},{validFrom:0},{validTo:0}])
     assert.equal((await candidateChain(path,{...meta,...change},noChain())).reason,'leafMismatch')
   for (const data of [[path[0]],[path[0],path[0]],[path[0],'AAAA']])
     assert.equal((await candidateChain(data,meta,noChain())).reason,'incompleteChain')
+})
+
+test('a response fingerprint without DER can identify a classical key and repaint after both reads', {timeout:3000}, async () => {
+  const changed = Promise.withResolvers<void>()
+  const p = new Page(() => {
+    if (p.snapshot.main?.axes.chain.reason === 'classicFingerprint') changed.resolve()
+  })
+  try {
+    p.commit(frame('a'))
+    p.readCertificates = async () => path
+    navigation(p)
+    p.web.begin('w',url,p.started,true)
+    p.web.headers('w',url,p.started,200,{state:'secure',certificates:[{fingerprint:{sha256:leaf.fingerprint256}}]})
+    p.commit(frame('b'))
+    assert.equal(p.snapshot.main?.overall,'yellow')
+    await changed.promise
+    assert.equal(p.snapshot.main?.overall,'red')
+    assert.equal(p.snapshot.main?.context.verifiedPath,false)
+    assert.equal(p.snapshot.main?.candidate?.match,'fingerprint')
+  } finally { p.cancelTimers() }
 })
 
 test('stop during attach, restart, explicit cancellation and no automatic retry on conflict', async () => {
@@ -277,5 +496,73 @@ test('stop during attach, restart, explicit cancellation and no automatic retry 
   await s.watch(5)
   assert.equal(s.slots.get(5)?.problem,'conflict')
   assert.equal(s.slots.get(5)?.icon,'yyyy')
+})
+
+test('switching back to automatic waits for the network listener and reinspection keeps both tabs attached', async () => {
+  const configure = Promise.withResolvers<void>()
+  const paint = Promise.withResolvers<void>()
+  const calls:string[] = []
+  const s = new Sessions({
+    attach:async id => { calls.push('attach'+id) },
+    detach:async id => { calls.push('detach'+id) },
+    icon:async () => paint.promise, save:async () => {},
+    configure:async (id,p) => { await configure.promise; p.commit(frame('a')); calls.push('ready'+id) }
+  })
+  await s.set(true,true)
+  await s.set(true,false)
+  const first = s.watch(1)
+  const second = s.watch(2)
+  const waitForTab = s.watch(1).then(() => calls.push('modeReady'))
+  await setImmediate()
+  assert.deepEqual(calls,['attach1','attach2'])
+  configure.resolve()
+  paint.resolve()
+  await Promise.all([first,second,waitForTab])
+  assert.ok(calls.indexOf('modeReady') > calls.indexOf('ready1'))
+  const p = s.slots.get(1)!.page
+  navigation(p)
+  p.commit(frame('b'))
+  assert.ok(p.snapshot.main)
+  await s.inspect(1,async () => {
+    assert.equal(p.snapshot.main,undefined)
+    p.request('',request('c'))
+    p.response('',response('c'))
+    p.commit(frame('c'))
+  })
+  assert.equal(p.snapshot.main?.context.evidence,'network')
+  assert.equal(s.manual,false)
+  assert.ok(s.slots.get(1)?.owned && s.slots.get(2)?.owned)
+  assert.equal(calls.filter(c=>c.startsWith('attach')).length,2)
+  assert.equal(calls.filter(c=>c.startsWith('detach')).length,0)
+  await s.set(false)
+})
+
+test('on demand ignores other tabs and detaches after the main response, failure and timeout', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const calls: string[] = []
+  const s = new Sessions({
+    attach:async id => {calls.push('attach'+id)}, detach:async id => {calls.push('detach'+id)},
+    configure:async (id,p) => { p.commit(frame('a')) },icon:async () => {},save:async () => {}
+  })
+  await s.set(true,true)
+  await s.watch(4)
+  assert.equal(s.slots.size,0)
+  await s.inspect(1,async () => {
+    const p = s.slots.get(1)!.page
+    navigation(p)
+    p.commit(frame('b'))
+  })
+  await setImmediate()
+  assert.equal(s.slots.get(1)?.once,'finished')
+  assert.ok(s.slots.get(1)?.page.snapshot.main)
+  await s.inspect(2,async () => {throw Error()})
+  await s.inspect(3,async () => {})
+  t.mock.timers.tick(15000)
+  await setImmediate()
+  assert.equal(s.slots.get(2)?.problem,'failed')
+  assert.equal(s.slots.get(3)?.problem,'inspectTimeout')
+  assert.deepEqual(calls,['attach1','detach1','attach2','detach2','attach3','detach3'])
+  await s.set(true,false)
+  assert.equal(s.slots.size,0)
 })
 

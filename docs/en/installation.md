@@ -1,6 +1,6 @@
 # Installation
 
-[pqc monitor](../../README.md) · **English** · [日本語](../ja/installation.md)
+[PQC monitor](../../README.md) · **English** · [日本語](../ja/installation.md)
 
 ## Requirements
 
@@ -9,7 +9,7 @@
 
 ## Build the extension
 
-From a local checkout of [pqc monitor](https://github.com/shiromatz/pqc-monitor), run these commands in the directory containing `package.json`.
+From a local checkout of [PQC monitor](https://github.com/shiromatz/pqc-monitor), run these commands in the directory containing `package.json`.
 
 ```sh
 npm ci
@@ -22,12 +22,12 @@ The build replaces `dist/`, copies the extension files, generates the toolbar ic
 
 Monitoring starts automatically in regular windows. Chrome displays a debugging banner while the extension is attached. The `debugger` permission grants broad access to tabs. Review the [monitoring code](../../src/monitor.ts) before loading an unfamiliar build.
 
-| Permission | How pqc monitor uses it |
+| Permission | How PQC monitor uses it |
 | --- | --- |
-| `debugger` | Observe network and navigation events, attach to supported child targets, and request certificate data. |
+| `debugger` | Observe network and navigation events, attach to supported child targets and request certificate data. During explicit HTTPS checks it can temporarily bypass the site's service worker and briefly pause a site icon request. |
 | `tabs` | Identify eligible existing and new tabs and the active tab for the popup. |
 | `webNavigation` | Track top-level navigation, committed document IDs, and load failures. |
-| `webRequest` and `https://*/*` | Match HTTPS responses with available certificate data. Plain HTTP observations come from the debugger. |
+| `https://*/*` | Check site access before looking up the HTTPS certificate chain. The optional test build also requests `webRequest` to match response fingerprints. |
 | `storage` | Save the monitoring preference locally and keep tab IDs and attachment flags in session storage. |
 
 The extension analyzes traffic locally. It has no telemetry, remote analysis service, or remote code. See [data handling](architecture.md#data-handling) for retention limits.
@@ -36,10 +36,10 @@ The extension analyzes traffic locally. It has no telemetry, remote analysis ser
 
 1. Open `chrome://extensions/` and turn on **Developer mode**.
 2. Select **Load unpacked** and choose the **`dist/` directory** containing the built manifest.
-3. Read the welcome page. Open Chrome's Extensions menu and pin **pqc monitor**.
+3. Read the welcome page. Open Chrome's Extensions menu and pin **PQC monitor**.
 4. Open an ordinary HTTPS page. If the first response arrived before monitoring started, reload the page once. The popup shows the origin and observation time when a response is available.
 
-The standard installation requires no experimental flags. For a separate test environment, use a dedicated Chrome profile.
+The standard installation requires no experimental flags. For a separate test environment, use a dedicated Chrome profile. The default build skips the restricted `securityInfo` registration. Only for a test browser that already has `WebRequestSecurityInfo` enabled, use `npm run build -- --security-info`. Run `npm run build` again to restore the standard build, then reload the extension.
 
 ## Update or remove
 

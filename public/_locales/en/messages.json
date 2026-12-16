@@ -1,12 +1,66 @@
 {
+  "automatic": {
+    "message": "Auto-monitor"
+  },
+  "checking": {
+    "message": "Checking this page…"
+  },
+  "manualIdle": {
+    "message": "Ready to inspect"
+  },
+  "inspected": {
+    "message": "One-time check · Main page"
+  },
+  "manualHint": {
+    "message": "Save edits first. Monitoring ends after this check."
+  },
+  "inspectTimeout": {
+    "message": "No main response within 15 seconds. The debugger has disconnected."
+  },
+  "helpTip": {
+    "message": "Select a check name to learn what it measures."
+  },
+  "aboutGroup": {
+    "message": "The browser and server agree on keys to protect the session. A post-quantum exchange helps keep recorded traffic confidential even if a future quantum computer can break classical key exchange."
+  },
+  "aboutHandshake": {
+    "message": "The server signs the TLS handshake to prove it controls the private key for this connection. A post-quantum signature helps prevent impersonation. This signature is separate from the issuer’s signature on the certificate."
+  },
+  "aboutChain": {
+    "message": "The chain links the site’s key to an authority Chrome trusts. We check the public keys and issuer signatures along the path. A classical site key alone can give an estimated red result. Green requires a complete path."
+  },
+  "aboutCipher": {
+    "message": "Once keys are established, this cipher protects the data you send and receive against reading and tampering. Green means it meets the data encryption criteria. Key exchange and identity are assessed separately."
+  },
+  "estimateLabel": {
+    "message": "Estimated"
+  },
+  "allEstimated": {
+    "message": "All four meet criteria · Estimated path"
+  },
+  "estimateCaution": {
+    "message": "The certificate color uses a matching path estimate. Server authentication remains unconfirmed without the verified path."
+  },
+  "mtcClassicEstimate": {
+    "message": "The observed MTC has a classical server key matching the handshake. The mirror decision is separate."
+  },
+  "mtcPolicyMet": {
+    "message": "CA and independent mirror confirmed in this log"
+  },
+  "mtcPolicyUnknown": {
+    "message": "CA and independent mirror requirements unconfirmed"
+  },
+  "mtcAlgorithms": {
+    "message": "A valid MTC proof can accompany a classical site key. The log does not establish the signing algorithms of all trusted cosigners."
+  },
   "appName": {
-    "message": "pqc monitor"
+    "message": "PQC monitor"
   },
   "description": {
     "message": "See the key exchange, handshake signature, certificate chain and cipher used by the current page."
   },
   "neutral": {
-    "message": "Monitoring off or page out of scope"
+    "message": "Idle, paused or out of scope"
   },
   "yellow": {
     "message": "Assessment incomplete"
@@ -21,7 +75,7 @@
     "message": "See what protects this page"
   },
   "welcomeText": {
-    "message": "pqc monitor checks the TLS connection used to load each page. Pin it from the Extensions menu to see all four results in the toolbar."
+    "message": "PQC monitor checks the main page’s TLS connection. Pin the icon to see the four checks. Turn off Auto-monitor in the popup to check a single tab on demand. Select any check below to learn more."
   },
   "warningBar": {
     "message": "Chrome shows a debugging banner during monitoring. Canceling it stops monitoring for all tabs until you resume it here."
@@ -48,7 +102,34 @@
     "message": "Could not monitor this tab. Another debugger may be connected. Stop and resume monitoring to retry."
   },
   "waiting": {
-    "message": "No main page response observed yet. Reloading the page may help."
+    "message": "Chrome did not report a main page response to the monitor. The page may have loaded before monitoring started."
+  },
+  "lateStart": {
+    "message": "The page was already open when monitoring started. Its original response was missed."
+  },
+  "requestOnly": {
+    "message": "The page request was observed, but no matching response arrived."
+  },
+  "unmatchedResponse": {
+    "message": "A response arrived, but its connection could not be linked to this page."
+  },
+  "restored": {
+    "message": "Chrome restored this page from the back/forward cache without a new request."
+  },
+  "responseOnly": {
+    "message": "The request start was missed. These checks use the response matched to this page."
+  },
+  "noTlsDetails": {
+    "message": "Chrome provided no TLS details for this HTTPS response."
+  },
+  "notCaptured": {
+    "message": "Main response unavailable"
+  },
+  "inspectFresh": {
+    "message": "Reload and inspect without cache"
+  },
+  "freshHint": {
+    "message": "Only this tab reloads. Save edits first."
   },
   "monitoring": {
     "message": "Monitoring on · Main page"
@@ -66,6 +147,45 @@
   },
   "cache": {
     "message": "Cached response. Values describe the earlier fetch."
+  },
+  "leafEstimateTitle": {
+    "message": "Estimated server key"
+  },
+  "partialLeaf": {
+    "message": "The root is missing. Two captures match the main response and indicate a classical server key. The rest of the path is unconfirmed."
+  },
+  "parallelLeaf": {
+    "message": "Multiple connections shared the same certificate attributes. Both captures indicate a classical server key. The path remains unconfirmed."
+  },
+  "cachedLeaf": {
+    "message": "Cached resources shared the page’s certificate attributes. Both captures indicate a classical server key. The path remains unconfirmed."
+  },
+  "partialPath": {
+    "message": "The captured path does not reach a root. A post-quantum server key alone cannot establish the whole path."
+  },
+  "invalidIssuer": {
+    "message": "An issuer’s CA constraints or key type do not support this path estimate."
+  },
+  "missingNames": {
+    "message": "The response did not provide the alternative names needed to match the server certificate."
+  },
+  "noCapture": {
+    "message": "Chrome returned no usable certificates for either lookup."
+  },
+  "readTimeout": {
+    "message": "Certificate capture did not finish within three seconds."
+  },
+  "workerNetwork": {
+    "message": "The service worker used the network. Chrome may report TLS details from the worker script, so this page’s connection is unconfirmed."
+  },
+  "workerCache": {
+    "message": "The service worker served cached content. A new TLS connection for this response could not be established."
+  },
+  "workerFallback": {
+    "message": "The service worker supplied a fallback response. The page’s TLS connection is unconfirmed."
+  },
+  "workerRetry": {
+    "message": "Save any edits, then use the inspection button to request the page directly without the service worker."
   },
   "worker": {
     "message": "Service worker response. A fresh TLS connection is unconfirmed."
@@ -154,6 +274,9 @@
   "classicLeaf": {
     "message": "The server certificate for this response uses a classical key."
   },
+  "classicFingerprint": {
+    "message": "The server certificate matching this response’s SHA-256 fingerprint has a classical public key. The issuer path remains unconfirmed."
+  },
   "classicPath": {
     "message": "The verified path requires classical cryptography."
   },
@@ -212,14 +335,143 @@
       }
     }
   },
+  "attributeEstimate": {
+    "message": "Path estimate from matching attributes ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "attributeStatus": {
+    "message": "Attribute estimate · $STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "attributeMatch": {
+    "message": "Both captures agree with the reported leaf attributes. No response fingerprint was available."
+  },
+  "fingerprintMatch": {
+    "message": "Both captures match the SHA-256 fingerprint of the server certificate for this response. This identifies the leaf only."
+  },
+  "estimatedPath": {
+    "message": "The path is estimated. Chrome did not identify the verified path for this response."
+  },
+  "pqLeafOnly": {
+    "message": "The server public key is post-quantum. The rest of the verified path is unconfirmed."
+  },
+  "issuerMismatch": {
+    "message": "An issuer name does not match the next certificate’s subject. The path cannot be estimated."
+  },
+  "mtcProof": {
+    "message": "Merkle Tree Certificate · id-alg-mtcProof"
+  },
+  "mtcLegacy": {
+    "message": "Merkle Tree Certificate · experimental OID"
+  },
+  "mtcStats": {
+    "message": "Inclusion proof nodes · $NODES$ / Cosignature entries · $COUNT$",
+    "placeholders": {
+      "nodes": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "mtcUnverified": {
+    "message": "The proof structure alone cannot identify which cosignatures Chrome accepted. A matching NetLog can show Chrome’s decision."
+  },
+  "logOpen": {
+    "message": "Check MTC cosignatures with NetLog"
+  },
+  "logTitle": {
+    "message": "MTC cosignature report"
+  },
+  "logSelect": {
+    "message": "Choose a Chrome NetLog JSON file (up to 32 MiB)"
+  },
+  "logPrivacy": {
+    "message": "A NetLog can include activity from other tabs. Use only your own log from a dedicated profile. Keep it private. The file is read locally and never saved or uploaded by this extension."
+  },
+  "logInstructions": {
+    "message": "Use the default capture mode at chrome://net-export/ and start logging before a new TLS connection. Stop logging, keep the site open, then open this report from its popup. A cached verification may have no policy record."
+  },
+  "logReading": {
+    "message": "Matching the connection and certificate…"
+  },
+  "logStale": {
+    "message": "The original observation is no longer available. Open the report again from the site’s popup."
+  },
+  "logLarge": {
+    "message": "This file exceeds 32 MiB. Record a shorter session."
+  },
+  "logInvalid": {
+    "message": "Could not read this log. Choose a completed Chrome NetLog JSON export."
+  },
+  "logMismatch": {
+    "message": "Could not uniquely match the page response, TLS connection and certificate. No decision was applied."
+  },
+  "logNoPolicy": {
+    "message": "No unique, supported cosignature decision was found for this connection. A resumed session, cached verification or multiple path attempts can cause this."
+  },
+  "logResult": {
+    "message": "Chrome’s recorded decision"
+  },
+  "mirrorSatisfied": {
+    "message": "Chrome found an independent mirror that satisfied its policy."
+  },
+  "mirrorBypassed": {
+    "message": "Chrome did not enforce the mirror requirement. No mirror is reported as satisfying the policy."
+  },
+  "privateAnchor": {
+    "message": "Chrome used a locally trusted anchor. Its public mirror policy did not apply."
+  },
+  "caVerified": {
+    "message": "Chrome recorded a valid CA signature."
+  },
+  "caNotRecorded": {
+    "message": "No separate CA signature result was found."
+  },
+  "mirrorAccepted": {
+    "message": "Valid signature · satisfied the mirror policy"
+  },
+  "sameOperator": {
+    "message": "Valid signature · same operator as the CA, so it did not qualify"
+  },
+  "mirrorOther": {
+    "message": "Valid signature · did not satisfy the mirror policy"
+  },
+  "mirrorUnchecked": {
+    "message": "Valid signature · no individual policy decision recorded"
+  },
+  "logScope": {
+    "message": "This report describes the selected log. The file cannot prove its own authenticity or the post-quantum status of every key. It does not change the toolbar or overall verdict."
+  },
+  "mtcMalformed": {
+    "message": "An MTC identifier was present, but the proof encoding is malformed or unsupported."
+  },
+  "mtcReference": {
+    "message": "Origin lookups returned an MTC. The verified path for this response is unconfirmed."
+  },
+  "mtcMatched": {
+    "message": "MTC · matched response"
+  },
+  "mtcObserved": {
+    "message": "MTC · reference only"
+  },
   "estimateOnly": {
-    "message": "Both lookups returned the same ordered chain, and the leaf matched the response details. The estimate assumes the last certificate is the trust anchor. The connection is unconfirmed, so the estimate does not affect the verdict."
+    "message": "Two captures match in order and agree with the response. The estimate treats the last certificate as the anchor. Only eligible estimates affect the certificate cell."
   },
   "lateCapture": {
     "message": "The response arrived after navigation committed. A two-stage comparison was unavailable."
   },
   "connectionConflict": {
-    "message": "Connection IDs for this origin differed or were unavailable."
+    "message": "A response from the same origin overlapped the check. Its connection ID or TLS details could not be matched to this page. Use the inspection button to try again."
   },
   "chainChanged": {
     "message": "The certificates or their order changed between response and navigation."

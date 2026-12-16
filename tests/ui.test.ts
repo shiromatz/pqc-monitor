@@ -11,7 +11,7 @@ test('locale choice, paired content keys, substitutions and visible classificati
   assert.deepEqual(['ja','ja-JP','en','en-GB','de','fr'].map(language),['ja','ja','en','en','en','en'])
   const en = messages('en')
   const ja = messages('ja')
-  assert.equal(en.appName.message,'pqc monitor')
+  assert.equal(en.appName.message,'PQC monitor')
   assert.equal(ja.appName.message,en.appName.message)
   assert.deepEqual(Object.keys(en).sort(),Object.keys(ja).sort())
   for (const [key,entry] of Object.entries<any>(en)) {
@@ -29,7 +29,17 @@ test('locale choice, paired content keys, substitutions and visible classificati
   }
   for (const k of ['green','yellow','red','neutral','statusPqc','statusDraft','authGreen','authYellow','authRed',
     'cellg','cellr','celly','gridTitle','brokenTitle','plainTitle','tlsDraft','tlsRfcQueue','tlsPublished',
-    'estimate','lateCapture','connectionConflict','chainChanged','incompleteChain','leafMismatch'])
+    'estimate','lateCapture','connectionConflict','chainChanged','incompleteChain','leafMismatch',
+    'mtcProof','mtcLegacy','mtcStats','mtcMalformed','mtcUnverified','mtcMatched','mtcObserved','mtcReference',
+    'fingerprintMatch','attributeMatch','attributeEstimate','attributeStatus','issuerMismatch','estimatedPath','pqLeafOnly',
+    'classicFingerprint','logInvalid','logMismatch','logNoPolicy','caVerified','caNotRecorded',
+    'mirrorAccepted','sameOperator','mirrorOther','mirrorUnchecked','mirrorSatisfied','mirrorBypassed','privateAnchor',
+    'aboutGroup','aboutHandshake','aboutChain','aboutCipher','allEstimated','inspectTimeout','mtcPolicyMet',
+    'mtcPolicyUnknown','automatic','manualIdle','checking','inspected','manualHint',
+    'notCaptured','inspectFresh','freshHint','lateStart','requestOnly','unmatchedResponse',
+    'restored','responseOnly','noTlsDetails','workerNetwork','workerCache','workerFallback','workerRetry',
+    'leafEstimateTitle','partialLeaf','parallelLeaf','cachedLeaf','partialPath','invalidIssuer',
+    'missingNames','noCapture','readTimeout'])
     assert.ok(ja[k] && en[k])
   assert.equal(ja.yellow.message,'未確認あり')
   assert.equal(en.yellow.message,'Assessment incomplete')
@@ -50,6 +60,9 @@ test('four independent toolbar cells in reading order, with dedicated warnings a
   }
   const axes = {group:axis('hybrid'),handshake:axis('classical'),chain:axis('pqc'),cipher:axis('adequate')}
   assert.equal(iconFor({axes,context:{...context,verifiedPath:false}}),'gryg')
+  const estimated = {...axes,handshake:axis('pqc'),chain:{...axis('pqc'),estimated:true}}
+  assert.equal(iconFor({axes:estimated,context:{...context,verifiedPath:false}}),'gggg')
+  assert.equal(iconFor({axes:estimated,context:{...context,secure:false}}),'ggyg')
   assert.equal(iconFor({axes:{...axes,handshake:axis('draft'),cipher:axis('clear')},context}),'gygr')
   assert.equal(iconFor({axes,context:{...context,plain:true}}),'plain')
   assert.equal(iconFor({axes,context:{...context,broken:true}}),'broken')

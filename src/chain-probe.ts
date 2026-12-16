@@ -1,4 +1,5 @@
 import { candidateChain, noChain, type Chain, type LeafDetails } from './certificates.ts'
+import type { Protocol } from 'devtools-protocol'
 
 export type ReadCertificates = (origin: string) => Promise<string[]>
 
@@ -8,17 +9,21 @@ export class ChainProbe {
   private read: () => Promise<string[]>
   private details: LeafDetails
   private publish: (chain?: Chain) => void
+  private captured: () => void
   private response?: string[]
   private navigation?: string[]
   private committed: boolean
   private web?: Chain
   private reason?: string
+  private overlap?: 'parallelLeaf' | 'cachedLeaf'
   private closed = false
   private cancelled = false
   private timeout: ReturnType<typeof setTimeout>
 
-  constructor(read: () => Promise<string[]>, details: LeafDetails, late: boolean, publish: (chain?: Chain) => void) {
+  constructor(read: () => Promise<string[]>, details: LeafDetails, late: boolean, publish: (chain?: Chain) => void,
+      captured: () => void) {
     this.read = read
+    this.captured = captured
     this.details = details
     this.publish = publish
     this.committed = late
@@ -36,8 +41,22 @@ export class ChainProbe {
     void this.capture('navigation')
   }
 
-  conflict() {
-    if (!this.response || !this.navigation) this.reason ??= 'connectionConflict'
+  conflict(other?: Protocol.Network.Response, cached = false) {
+    if (this.closed || (this.response && this.navigation)) return
+    const a = this.details, b = other?.securityDetails
+    // Never use a subresource to supply missing TLS details. It can only
+    // restrict the two matching captures to a server-key-only estimate.
+    if (!other || other.fromServiceWorker || !b || other.securityState !== 'secure' ||
+        (!cached && !(other.connectionId > 0)) || !a.sanList?.length ||
+        a.subjectName !== b.subjectName || a.issuer !== b.issuer ||
+        a.validFrom !== b.validFrom || a.validTo !== b.validTo ||
+        !a.serverSignatureAlgorithm || a.serverSignatureAlgorithm !== b.serverSignatureAlgorithm ||
+        !b.sanList || a.sanList.length !== b.sanList.length ||
+        JSON.stringify([...a.sanList].sort()) !== JSON.stringify([...b.sanList].sort())) {
+      this.reason ??= 'connectionConflict'
+      return
+    }
+    if (!cached || !this.overlap) this.overlap = cached ? 'cachedLeaf' : 'parallelLeaf'
   }
 
   matched(chain: Chain, secure: boolean) {
@@ -60,6 +79,8 @@ export class ChainProbe {
     } catch { /* A failed lookup can never be upgraded by a later one. */ }
     if (this.closed) return
     this[phase] = values
+    // Do not hold the favicon while waiting for webRequest or parsing DER.
+    if (this.response && this.navigation) this.captured()
     this.finish()
   }
 
@@ -70,10 +91,10 @@ export class ChainProbe {
     const first = this.response ?? []
     const second = this.navigation ?? []
     this.response = this.navigation = undefined
-    if (!first.length && !second.length) return this.publish()
+    if (!first.length && !second.length) return this.publish(noChain(this.reason ?? (expired ? 'readTimeout' : 'noCapture')))
     if (expired || !first.length || !second.length) this.reason ??= 'incompleteChain'
     else if (first.length !== second.length || first.some((v,i) => v !== second[i])) this.reason ??= 'chainChanged'
-    void candidateChain(first.length ? first : second,this.details,this.web ?? noChain(),this.reason)
+    void candidateChain(first.length ? first : second,this.details,this.web ?? noChain(),this.reason,this.overlap)
       .then(c => { if (!this.cancelled) this.publish(c) })
   }
 }

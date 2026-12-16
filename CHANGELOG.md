@@ -6,18 +6,36 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Inspect one tab on demand, detach automatically and explain each of the four checks in the popup.
+
 - Monitor the main document in each eligible Chrome tab. Inspect redirects, frames, and other responses separately.
 - Show key exchange, handshake signature, certificate chain, and symmetric encryption in a four-cell toolbar icon and popup.
 - Show the interface in Japanese for Japanese Chrome users and in English for other UI languages.
 - Provide English and Japanese guides for installation, use, architecture, and troubleshooting.
 - Adopt the [MIT License](LICENSE).
+- Recognize current and experimental Merkle Tree Certificate proof formats and display inclusion proof node and cosignature entry counts.
+- Match an optional local Chrome NetLog to the observed MTC connection. Show the CA signature result, verified additional signers and Chrome’s independent mirror decision separately.
 
 ### Changed
 
+- Label classical server key estimates separately when the root is missing or matching same-origin responses overlap certificate capture. Keep full path checks for green cells.
+- Explain unconfirmed certificate checks below the four cells and distinguish service worker response sources. Explicit HTTPS inspections can temporarily bypass the site's service worker.
+
+- Use one reload button and an Auto-monitor switch. Explain missed requests, unmatched responses and restored pages in the popup.
+- Enlarge the four toolbar marks, label qualifying path estimates and separate MTC server key assessment from CA and mirror policy.
+
 - Display ML-DSA and SLH-DSA as post-quantum handshake signatures. Show the publication status of the TLS specification separately.
-- Capture the certificate chain when the main response arrives and when navigation commits. The popup now shows a high-confidence estimate when both captures and the response metadata agree. Estimates do not change the verdict.
+- Compare certificate captures at response and navigation time. Reserve high-confidence estimates for matching leaf fingerprints and label attribute-only estimates separately.
+- Use an exact response fingerprint to recover a missing server key classification. An estimated path never establishes verified authentication.
 
 ### Fixed
+
+- Briefly pause the same-origin `/favicon.ico` request during explicit HTTPS checks to reduce certificate capture conflicts. Ordinary navigation and browser reloads are unaffected.
+- Check site access before certificate capture to reduce conflicts with later connections to the same origin. Keep both certificate comparisons and the connection ID safeguards.
+- Enable network events first, prioritize new tabs and recover main document responses that match the committed page when the request start is missing.
+- Wait for automatic monitoring to attach before completing a switch. Keep monitoring active during a manual reload.
+
+- Omit the developer-only securityInfo listener and webRequest permission from standard builds.
 
 - Preserve the pending document when Chrome reports navigation events in a different order.
 - Keep later requests to the same origin from replacing the main document's certificate estimate.

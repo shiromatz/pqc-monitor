@@ -1,19 +1,19 @@
-import { cp, rm, writeFile } from 'node:fs/promises'
+import { cp, readFile, rm, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { Resvg } from '@resvg/resvg-js'
 import { colors, icons, positions, sizes } from './src/presentation.ts'
 
-// At 16px each cell has seven pixels and the two-pixel gutter stays transparent.
+// Use the full toolbar canvas. A hairline divider leaves room for bold marks.
 const tile = {
-  g: ['#00845c', '<path d="M1.4 3.5 3 5.1 5.7 2" stroke="white" stroke-width="1.4" fill="none"/>'],
-  y: ['#ffca37', '<circle cx="3.5" cy="3.5" r="1.3" fill="#523505"/>'],
-  r: ['#c72342', '<path d="M1.4 3.5H5.6" stroke="white" stroke-width="1.5"/>']
+  g: ['#00754e', '<path d="M1 3.9 3.1 6 6.9 1.75" stroke="white" stroke-width="1.72" fill="none"/>'],
+  y: ['#ffcc31', '<circle cx="3.84" cy="3.84" r="1.85" fill="#462e00"/>'],
+  r: ['#c71538', '<path d="M1 3.84H6.68" stroke="white" stroke-width="1.95"/>']
 }
 function grid(key) {
   return Array.from(key,(code,i) => {
     const [fill,symbol] = tile[code]
-    return `<g transform="translate(${i%2*9} ${i<2?0:9})">
-      <rect width="7" height="7" rx="1.55" fill="${fill}"/>${symbol}</g>`
+    return `<g transform="translate(${i%2*8.32} ${i<2?0:8.32})">
+      <rect width="7.68" height="7.68" rx=".85" fill="${fill}"/>${symbol}</g>`
   }).join('')
 }
 async function render(key, artwork) {
@@ -27,6 +27,12 @@ async function render(key, artwork) {
 
 await rm('dist', { recursive: true, force: true })
 await cp('public', 'dist', { recursive: true })
+const securityInfo = process.argv.includes('--security-info')
+if (securityInfo) {
+  const manifest = JSON.parse(await readFile('public/manifest.json','utf8'))
+  manifest.permissions.push('webRequest')
+  await writeFile('dist/manifest.json',JSON.stringify(manifest,null,2)+'\n')
+}
 const grids = positions.reduce(keys => keys.flatMap(k => Object.keys(colors).map(c => k+c)), [''])
 for (const key of grids) await render(key,grid(key))
 
@@ -40,6 +46,7 @@ await render('broken', `<path d="M8 0 15 2.3V7Q15 12.7 8 16 1 12.7 1 7V2.3Z" fil
 
 await build({
   entryPoints: ['src/monitor.ts', 'src/popup.ts'],
+  define: {ENABLE_SECURITY_INFO: String(securityInfo)},
   outdir: 'dist', bundle: true, format: 'esm', target: 'chrome144',
   legalComments: 'eof'
 })

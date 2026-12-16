@@ -1,18 +1,18 @@
 # Usage
 
-[pqc monitor](../../README.md) · **English** · [日本語](../ja/usage.md)
+[PQC monitor](../../README.md) · **English** · [日本語](../ja/usage.md)
 
 ## Inspect a page
 
-Open an HTTPS page in a regular window. Hover over the pinned **pqc monitor** icon for a text summary. Click it to see the origin, the time of the main response, and the algorithms Chrome reported. Expand **Assessment details** to see why each cell received its result.
+Open an HTTPS page in a regular window. Hover over the pinned **PQC monitor** icon for a text summary. Click it to see the origin, the time of the main response, and the algorithms Chrome reported. Expand **Assessment details** to see why each cell received its result.
 
-The toolbar and popup use the same layout. Each of the four cells has three possible states, giving 81 combinations.
+The toolbar and popup use the same layout. Each of the four cells has three possible states, giving 81 combinations. Select any of the four names marked **?** to read what that check measures and why it matters.
 
 | Cell | What it describes | Example that meets the criterion |
 | --- | --- | --- |
 | Top left | Key exchange for establishing shared keys | `X25519MLKEM768` |
 | Top right | Server signature on the TLS handshake | `ML-DSA-44` |
-| Bottom left | Server key and signatures along the verified certificate path | A verified, response-specific path with post-quantum keys and signatures |
+| Bottom left | Public keys and certificate signatures on the observed path | A matching, structurally complete path with post-quantum keys and issuer signatures, labeled **Estimated** unless verified |
 | Bottom right | Symmetric encryption for application data | `AES_128_GCM` |
 
 ### Interpret the symbols
@@ -24,11 +24,15 @@ The toolbar and popup use the same layout. Each of the four cells has three poss
 | Red bar | A classical public-key algorithm, weak cipher, or other failing condition was observed. |
 | Red open padlock | The page arrived over unencrypted HTTP. |
 | Red shield with an exclamation mark | Chrome reported a serious connection security issue. |
-| Gray logo | Monitoring is off or the tab is outside the extension's scope. |
+| Gray logo | Waiting for a check, monitoring stopped, or tab outside the extension's scope. |
 
 A red bar alone does not mean the certificate is invalid or someone can decrypt the traffic today. Key exchange affects whether recorded traffic could be decrypted in the future. Server authentication affects resistance to impersonation.
 
-During navigation, or when the monitor lacks a network observation, all four cells are yellow. A cached or service worker response may have earlier TLS details. Expand **Details from the earlier response** to read them.
+During navigation, or when the monitor lacks a network observation, all four cells are yellow. For a cached response, expand **Details from the earlier response** to read any saved TLS details. For a service worker response, the popup explains how the worker supplied the page when Chrome reports the source. It hides TLS details that may belong to the worker script.
+
+If monitoring misses the request start, the popup can still show a response matched to this page. A note identifies these results. If the entire response was missed or came from cache or a service worker, save any edits and select **Reload and inspect without cache**. The same button works with **Auto-monitor** on or off. Only the current tab reloads. Chrome can reuse an existing connection, and some responses still lack network evidence.
+
+With site access on HTTPS, the button temporarily bypasses the site's service worker to request the page directly. Sites that rely on the worker for offline content may load differently. The extension also briefly pauses a request for `/favicon.ico` on the same origin while it reads certificates. A 200 ms timer limits the pause. Regular browsing and Chrome's reload button trigger neither change.
 
 ## Read an example
 
@@ -37,19 +41,37 @@ In a private test setup, Chrome negotiated `X25519MLKEM768`, `ML-DSA-44`, and `A
 | | Left | Right |
 | --- | --- | --- |
 | Top | Green · Hybrid | Green · Post-quantum |
-| Bottom | Yellow · Unconfirmed | Green · Strong |
+| Bottom | Green · Post-quantum · Estimated | Green · Strong |
 
-The certificate section showed **High-confidence estimate · Post-quantum**. The extension could match the certificate data but could not prove which path Chrome verified for that response. The handshake cell identifies the signature algorithm. The popup shows the TLS specification's publication status separately.
+The popup showed **All four meet criteria · Estimated path**. The two chain captures matched the response attributes. This identifies the algorithms without proving which path Chrome verified. The handshake cell shows the signature algorithm, with the publication status of its TLS specification underneath.
 
 **Server authentication** combines the handshake and verified certificate path. Green also requires a published TLS specification. The overall result stays incomplete if required evidence is missing, unless a known failure makes it red.
 
 ## Compare certificate evidence
 
-- **Matched certificates** come from a matching HTTPS response. A classical server public key is sufficient to turn the certificate cell red.
-- **High-confidence path estimate** means the ordered certificates agreed at two points during navigation and matched the response details.
+- **Matched certificates** come from a matching HTTPS response. If Chrome supplies only the SHA-256 fingerprint, the extension can recover the server key from a matching certificate. A confirmed classical server key turns the certificate cell red.
+- **Path estimate from matching attributes** means two snapshots agreed in order, adjacent issuer and subject names matched, and the leaf attributes agreed with the response.
+- **High-confidence path estimate** additionally requires a matching SHA-256 fingerprint from the response. The fingerprint identifies the leaf only.
+- **Estimated server key** means two captures agree with the page's certificate attributes and handshake. A classical key can turn the cell red even if the root is missing or a matching resource overlaps the capture. The rest of the path stays unconfirmed. This check can never turn the cell green.
 - **Reference certificates** may belong to another connection. Expand the section to see why the comparison was inconclusive.
 
-Estimates and reference certificates never change the toolbar, authentication, or overall result.
+An eligible estimate can turn the certificate cell green or red. Hover over the toolbar icon or expand the certificate section to see the evidence. An estimate alone cannot confirm or reject server authentication. See the [path checks](architecture.md#origin-based-estimate).
+
+### Read an MTC proof
+
+The popup distinguishes a Merkle Tree Certificate (MTC) in a matched response from one in reference data. It shows the proof format, inclusion proof node count, and cosignature entry count. Zero entries are possible when the browser already has trusted subtree information. Even several entries cannot tell the extension which signatures Chrome accepted. The server key and handshake signature retain their own assessments. A classical server key can make the certificate cell red. An MTC with a post-quantum server key stays yellow if the trusted cosigners’ algorithms are unknown. A matching report shows whether Chrome recorded a valid CA signature and a qualifying independent mirror.
+
+### NetLog
+
+On a secure main page with a recognized MTC leaf, a connection ID and a fingerprint, you can inspect the decision Chrome recorded. For experimental MTC sites use a dedicated test profile and follow [Chrome’s testing instructions](https://googlechrome.github.io/chromerootprogram/cqrp/testing/). The test root store changes which issuers Chrome trusts. Keep it separate from everyday browsing.
+
+1. Before connecting, open `chrome://net-export/` in another tab. Leave the [capture mode](https://www.chromium.org/for-testers/providing-network-details/) at its default and select **Start Logging to Disk**. Leave that tab open.
+2. Visit the site with monitoring enabled. If the first response was missed, reload while logging. Stop logging and leave the site open.
+3. From the site’s popup, select **Check MTC cosignatures with NetLog**. Confirm the origin and observation time, then select the JSON file (up to 32 MiB).
+
+The report separates the CA result, valid additional signatures and the independent mirror Chrome selected. A policy exemption is shown separately. An earlier verification, a resumed session or a missing connection link can leave the result unknown. Try capturing a fresh connection in a new test profile.
+
+**Keep the file private.** A NetLog can include traffic from other tabs. Use only a log you recorded yourself. The extension reads it locally without uploading or storing it. Chrome’s file remains on disk. The report cannot authenticate that file and does not change the icon or verdict.
 
 ## Inspect other responses
 
@@ -57,7 +79,9 @@ Expand **Other observed traffic** for redirects, frames, and resources. Response
 
 ## Control monitoring and language
 
-**Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. The extension never reloads an existing tab automatically.
+**Auto-monitor** watches eligible tabs and stays connected after a check. Turn it off to release those debugger sessions. You can still use the same button to check the current tab on demand. With the switch off, the debugger disconnects after the main check, on failure or after 15 seconds. Reopen the popup if it closed during navigation. The snapshot stays in memory until the next navigation, switch change, stop, tab closure or worker restart.
+
+**Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. Automatic monitoring does not reload tabs.
 
 The interface follows [Chrome's UI language](https://developer.chrome.com/docs/extensions/reference/api/i18n). Japanese locales use Japanese. Other locales use English. Restart Chrome if prompted after a language change.
 

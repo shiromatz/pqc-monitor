@@ -1,13 +1,15 @@
-import { AsnParser } from '@peculiar/asn1-schema'
-import { Certificate, AlgorithmIdentifier, SubjectAlternativeName } from '@peculiar/asn1-x509'
+import { AsnParser, AsnSerializer } from '@peculiar/asn1-schema'
+import { BasicConstraints, Certificate, AlgorithmIdentifier, SubjectAlternativeName, id_ce_basicConstraints } from '@peculiar/asn1-x509'
 import type { Protocol } from 'devtools-protocol'
 import { RsaSaPssParams, id_RSASSA_PSS, id_mgf1 } from '@peculiar/asn1-rsa'
-import { absent, ml, slh, type Axis } from './assessment.ts'
+import { absent, ml, slh, signature, type Axis } from './assessment.ts'
+import { inspectMtc, mtcIssuerId, type Mtc } from './mtc.ts'
 
 export interface Cert {
   role: 'leaf' | 'intermediate' | 'anchor' | 'unspecified'
   key: Axis
   signature: Axis
+  mtc?: Mtc
   fingerprint?: string
 }
 export interface Chain {
@@ -15,7 +17,10 @@ export interface Chain {
   scope: 'verified' | 'partial' | 'leafOnly' | 'unavailable'
   certs: Cert[]
   reason?: string
+  match?: 'attributes' | 'fingerprint'
   estimate?: Axis['status']
+  eligible?: boolean
+  leafEstimate?: 'partialLeaf' | 'parallelLeaf' | 'cachedLeaf'
 }
 export function noChain(reason = 'noInfo'): Chain {
   return { source: 'none', scope: 'unavailable', certs: [], reason }
@@ -56,19 +61,30 @@ export function algorithm(id: AlgorithmIdentifier, key: boolean): Axis {
   } catch { return absent(oid, 'badParams') }
 }
 
-export function parseDer(der: ArrayBuffer | undefined, role: Cert['role'], fingerprint?: string): Cert {
+function inspectDer(der: ArrayBuffer | undefined, role: Cert['role'], fingerprint?: string):
+    { summary: Cert; tbs?: Certificate['tbsCertificate'] } {
   try {
     if (!der || der.byteLength > 131072) throw Error()
     const cert = AsnParser.parse(der, Certificate)
     const tbs = cert.tbsCertificate
     const key = algorithm(tbs.subjectPublicKeyInfo.algorithm, true)
+    const mtc = inspectMtc(cert,der)
+    if (mtc) {
+      const signature = mtc.format === 'unrecognized'
+        ? absent(undefined,'mtcMalformed') : absent('id-alg-mtcProof','mtcUnverified')
+      return { tbs, summary:{role,fingerprint,key,signature,mtc} }
+    }
     const signature = tbs.signature.isEqual(cert.signatureAlgorithm)
       ? algorithm(cert.signatureAlgorithm, false) : absent(undefined, 'badParams')
-    return { role, fingerprint, key, signature }
+    return { tbs, summary:{role,fingerprint,key,signature} }
   } catch {
     const error = absent(undefined, der ? 'invalidDer' : 'noDer')
-    return { role, fingerprint, key: error, signature: error }
+    return { summary:{role,fingerprint,key:error,signature:error} }
   }
+}
+
+export function parseDer(der: ArrayBuffer | undefined, role: Cert['role'], fingerprint?: string): Cert {
+  return inspectDer(der,role,fingerprint).summary
 }
 
 export function fromWeb(info: chrome.webRequest.SecurityInfo): Chain {
@@ -83,47 +99,149 @@ function decode(data: string) {
   return Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer
 }
 
-export function referenceChain(encoded: string[]): Chain {
-  const certs = encoded.slice(0, 12).map(data => {
-    try { return parseDer(decode(data), 'unspecified') }
-    catch { return parseDer(undefined, 'unspecified') }
+export async function certificateFingerprint(encoded: string) {
+  const hash = await crypto.subtle.digest('SHA-256',decode(encoded))
+  return Array.from(new Uint8Array(hash),n => n.toString(16).padStart(2,'0')).join('')
+}
+
+// Only the report needs the IDs. Do not retain these with ordinary observations.
+export function mtcSignerIds(encoded: string) {
+  const der = decode(encoded)
+  const cert = AsnParser.parse(der,Certificate)
+  const entries = new Set<string>()
+  const proof = inspectMtc(cert,der,entries)
+  const caId = mtcIssuerId(cert)
+  if (proof && proof.format !== 'unrecognized' && caId) return {caId,entries}
+}
+
+function readReference(encoded: string[]) {
+  return encoded.slice(0, 12).map(data => {
+    try { return inspectDer(decode(data), 'unspecified') }
+    catch { return inspectDer(undefined, 'unspecified') }
   })
-  return { source: 'reference', scope: 'partial', certs }
+}
+
+export function referenceChain(encoded: string[]): Chain {
+  return {source:'reference',scope:'partial',certs:readReference(encoded).map(c => c.summary)}
 }
 
 export type LeafDetails = Pick<Protocol.Network.SecurityDetails,
-  'subjectName' | 'issuer' | 'validFrom' | 'validTo' | 'sanList'>
+  'subjectName' | 'issuer' | 'validFrom' | 'validTo' | 'sanList' | 'serverSignatureAlgorithm'>
 
-function matchesLeaf(der: ArrayBuffer, details: LeafDetails) {
-  const tbs = AsnParser.parse(der, Certificate).tbsCertificate
+function matchesLeaf(tbs: Certificate['tbsCertificate'], details: LeafDetails, allowEmptyIssuer: boolean) {
   const cn = (name: typeof tbs.subject) => name.flat().find(a => a.type === '2.5.4.3')?.value.toString() ?? ''
   const ext = tbs.extensions?.find(e => e.extnID === '2.5.29.17')
   const names = ext ? AsnParser.parse(ext.extnValue.buffer,SubjectAlternativeName)
     .map(n => n.dNSName ?? n.iPAddress).filter(Boolean).sort() : []
   const expected = [...details.sanList].sort()
-  return !!details.issuer && !!(details.subjectName || expected.length)
+  return (!!details.issuer || allowEmptyIssuer) && !!(details.subjectName || expected.length)
     && cn(tbs.subject) === details.subjectName && cn(tbs.issuer) === details.issuer
     && tbs.validity.notBefore.getTime().getTime() === details.validFrom * 1000
     && tbs.validity.notAfter.getTime().getTime() === details.validTo * 1000
     && names.length === expected.length && names.every((n,i) => n === expected[i])
 }
 
+// A conservative check for gaps in a candidate path. Name continuity alone
+// cannot establish trust, verify a signature or identify a cross-signed path.
+function sameName(a: Certificate['tbsCertificate']['issuer'], b: Certificate['tbsCertificate']['subject']) {
+  if (!a.length || !b.length) return false
+  const left = new Uint8Array(AsnSerializer.serialize(a))
+  const right = new Uint8Array(AsnSerializer.serialize(b))
+  return left.length === right.length && left.every((v,i) => v === right[i])
+}
+function orderedNames(parsed: ReturnType<typeof readReference>) {
+  for (let i = 1; i < parsed.length; i++) {
+    const prev = parsed[i-1].tbs, next = parsed[i].tbs
+    if (!prev || !next || !sameName(prev.issuer,next.subject)) return false
+  }
+  return true
+}
+
+function fitsKey(key: Axis, signing: Axis) {
+  if (!key.name || !signing.name || signing.status === 'unknown') return false
+  const scheme = signing.name.split(' · ')[0]
+  if (key.status === 'pqc') return signing.status === 'pqc' && key.name === scheme
+  if (key.name === 'EC') return scheme.startsWith('ECDSA ')
+  if (key.name.startsWith('RSA')) return scheme.startsWith('RSA')
+  return key.status === 'classical' && key.name === scheme
+}
+
+// Validate every available issuer even when the root is absent.
+function validIssuers(parsed: ReturnType<typeof readReference>) {
+  return parsed.slice(1).every(({tbs,summary},i) => {
+    const bc = tbs?.extensions?.find(e => e.extnID === id_ce_basicConstraints)
+    if (!bc || !fitsKey(summary.key,parsed[i].summary.signature)) return false
+    const constraints = AsnParser.parse(bc.extnValue.buffer,BasicConstraints)
+    return constraints.cA && (constraints.pathLenConstraint === undefined || constraints.pathLenConstraint >= i)
+  })
+}
+
 // Evaluate a possible leaf-to-anchor ordering separately. Even an exact leaf
 // fingerprint cannot identify which of two cross-signed paths Chrome selected.
-export async function candidateChain(encoded: string[], details: LeafDetails, web: Chain, reason?: string) {
-  const chain = referenceChain(encoded)
-  const reject = (reason: string) => ({...chain,reason})
+export async function candidateChain(encoded: string[], details: LeafDetails, web: Chain, reason?: string,
+    overlap?: 'parallelLeaf' | 'cachedLeaf'): Promise<Chain> {
+  const parsed = readReference(encoded)
+  const chain: Chain = {source:'reference',scope:'partial',certs:parsed.map(c => c.summary)}
+  const reject = (reason: string) => ({...chain,match:undefined,reason})
   if (reason) return reject(reason)
-  if (encoded.length < 2 || encoded.length > 12 || new Set(encoded).size !== encoded.length ||
-    chain.certs.some(c => ['invalidDer','noDer'].includes(c.key.reason))) return reject('incompleteChain')
+  const leaf = parsed[0]?.tbs
+  if (!leaf || encoded.length > 12 || new Set(encoded).size !== encoded.length ||
+    (!chain.certs[0].mtc && parsed.some(c => !c.tbs))) return reject('incompleteChain')
+  if (chain.certs.some(c => c.mtc?.format === 'unrecognized')) return reject('mtcMalformed')
   try {
-    const der = decode(encoded[0])
-    if (!matchesLeaf(der,details)) return reject('leafMismatch')
-    if (web.source === 'web') {
-      const hash = await crypto.subtle.digest('SHA-256',der)
-      const hex = Array.from(new Uint8Array(hash),n => n.toString(16).padStart(2,'0')).join('')
-      if (hex !== web.certs[0]?.fingerprint?.replaceAll(':','').toLowerCase()) return reject('leafMismatch')
+    // Chrome can append an MTC anchor placeholder with no X.509 key or
+    // signature. Only the actual leaf is needed for the NetLog comparison.
+    const first = chain.certs[0]
+    if (first.mtc) {
+      first.fingerprint = await certificateFingerprint(encoded[0])
+      if (parsed.length === 2 && !parsed[1].tbs) {
+        chain.certs = [first]
+        chain.scope = 'leafOnly'
+      }
     }
+    // MTC issuers use CA IDs. The browser may report an empty issuer name.
+    const compatible = fitsKey(first.key,signature(details.serverSignatureAlgorithm))
+    const attributes = !!details.sanList?.length && compatible
+    if (!matchesLeaf(leaf,details,!!first.mtc && (web.source === 'web' || attributes))) return reject('leafMismatch')
+    if (web.source === 'web') {
+      const hex = first.fingerprint ?? await certificateFingerprint(encoded[0])
+      if (hex !== web.certs[0]?.fingerprint?.replaceAll(':','').toLowerCase()) return reject('leafMismatch')
+      chain.certs[0].fingerprint = web.certs[0].fingerprint
+    }
+    const mtc = chain.certs.some(c => c.mtc)
+    if (!mtc && encoded.length < 2 && web.source !== 'web' && !attributes) return reject('incompleteChain')
+    if (!mtc && !orderedNames(parsed)) return reject('issuerMismatch')
+    if (details.serverSignatureAlgorithm && !compatible) return reject('leafMismatch')
+    if (web.reason === 'ambiguous') return reject('ambiguous')
+    chain.match = web.source === 'web' ? 'fingerprint' : 'attributes'
+    // A competing response can disqualify the entire path, even when every
+    // observed response agrees on the attributes of a classical server key.
+    if (overlap && (mtc || !attributes || first.key.status !== 'classical')) return reject('connectionConflict')
+    // Even a well-formed MTC cannot attest the algorithms used by its cosigners.
+    if (mtc) {
+      if (first.mtc && attributes && first.key.status === 'classical') {
+        chain.estimate = 'classical'
+        chain.eligible = true
+      }
+      return chain
+    }
+    const last = parsed.at(-1)!.tbs!
+    const complete = encoded.length > 1 && sameName(last.issuer,last.subject)
+    const issuers = validIssuers(parsed)
+    if ((overlap || !complete) && issuers && attributes && first.key.status === 'classical') {
+      chain.certs = [{...first,role:'leaf'}]
+      chain.scope = 'leafOnly'
+      chain.leafEstimate = overlap ?? 'partialLeaf'
+      return chain
+    }
+    if (overlap) return reject('connectionConflict')
+    if (encoded.length < 2) {
+      if (web.source !== 'web') return reject('partialPath')
+      return chain
+    }
+    chain.eligible = (chain.match === 'fingerprint' || attributes) && complete && issuers
+    if (!chain.eligible) chain.reason = !issuers ? 'invalidIssuer' : !complete ? 'partialPath' :
+      !details.sanList.length ? 'missingNames' : 'noSignature'
   } catch { return reject('leafMismatch') }
   const path = chain.certs.map((c,i): Cert => ({...c,
     role: i === 0 ? 'leaf' : i === encoded.length-1 ? 'anchor' : 'intermediate'}))
@@ -133,21 +251,58 @@ export async function candidateChain(encoded: string[], details: LeafDetails, we
 
 // Only a provider that attests the actual ordered path may set "verified".
 // Neither Chrome adapter currently supplies this guarantee.
-export function chainAxis(chain: Chain): Axis {
-  if (chain.source !== 'web') return absent(undefined, chain.reason ?? 'referenceOnly')
+export function chainAxis(chain: Chain, candidate?: Chain): Axis {
+  const direct = directAxis(chain,candidate)
+  if (direct.status !== 'unknown' || chain.scope === 'verified' || chain.reason === 'ambiguous' ||
+      !candidate?.match || candidate.reason ||
+      (chain.source === 'web' && candidate.match !== 'fingerprint')) return direct
+  const leaf = candidate.certs[0]
+  if (candidate.leafEstimate && candidate.scope === 'leafOnly' && !leaf?.mtc && leaf?.key.status === 'classical')
+    return {status:'classical',estimated:true,name:leaf.key.name,reason:candidate.leafEstimate}
+  if (!candidate.eligible) return direct
+  if (leaf?.mtc) return leaf.mtc.format !== 'unrecognized' && leaf.key.status === 'classical'
+    ? {status:'classical',estimated:true,reason:'mtcClassicEstimate'} : direct
+  if (candidate.estimate === 'pqc' || candidate.estimate === 'classical')
+    return {status:candidate.estimate,estimated:true,reason:'estimatedPath'}
+  return direct
+}
+
+function directAxis(chain: Chain, candidate?: Chain): Axis {
+  if (chain.source !== 'web') {
+    if (candidate?.reason) return absent(undefined,candidate.reason)
+    if (candidate?.estimate) return absent(undefined,'estimatedPath')
+    if (candidate?.match && candidate.certs.some(c => c.mtc)) return absent(undefined,'mtcReference')
+    return absent(undefined,chain.reason ?? 'referenceOnly')
+  }
   const [leaf] = chain.certs
   if (leaf?.role !== 'leaf') return absent(undefined, 'pathUnknown')
+  // Chrome can provide a per-response fingerprint without the DER. Only
+  // the exact matching leaf can supply a missing key, never its issuers.
+  if (leaf.key.reason === 'noDer' && leaf.fingerprint && candidate?.match === 'fingerprint' &&
+      leaf.fingerprint === candidate.certs[0]?.fingerprint) {
+    const matched = candidate.certs[0]
+    if (matched?.key.status === 'classical')
+      return {status:'classical',name:matched.key.name,reason:'classicFingerprint'}
+    if (matched?.mtc) return absent(undefined,'mtcUnverified')
+    if (matched?.key.status === 'pqc') return absent(undefined,'pqLeafOnly')
+  }
   if (leaf.key.status === 'classical') return { status: 'classical', name: leaf.key.name, reason: 'classicLeaf' }
-  if (chain.scope !== 'verified') return absent(undefined, leaf.key.status === 'unknown' ? leaf.key.reason : 'pathUnknown')
+  if (leaf.mtc) return absent(undefined,leaf.signature.reason)
+  if (chain.scope !== 'verified') {
+    if (leaf.key.status === 'unknown') return absent(undefined,leaf.key.reason)
+    return absent(undefined,leaf.key.status === 'pqc' ? 'pqLeafOnly' : 'pathUnknown')
+  }
   return evaluatePath(chain.certs)
 }
 
 function evaluatePath(certs: Cert[]): Axis {
   const issuers = certs.slice(1)
+  if (issuers.at(-1)?.role !== 'anchor' || issuers.slice(0,-1).some(c => c.role !== 'intermediate'))
+    return absent(undefined,'pathUnknown')
+  if (certs.some(c => c.mtc)) return absent(undefined,'mtcUnverified')
   const required = certs.flatMap(c => c.role === 'anchor' ? [c.key] : [c.key, c.signature])
   if (required.some(a => a.status === 'classical')) return { status: 'classical', reason: 'classicPath' }
-  if (issuers.at(-1)?.role !== 'anchor' || issuers.slice(0,-1).some(c => c.role !== 'intermediate')
-    || required.some(a => a.status !== 'pqc')
+  if (required.some(a => a.status !== 'pqc')
     || issuers.some((ca,i) => !ca.key.name || ca.key.name !== certs[i].signature.name))
     return absent(undefined, 'pathUnknown')
   return { status: 'pqc', reason: 'verified' }

@@ -1,8 +1,8 @@
-# pqc monitor
+# PQC monitor
 
 **English** · [日本語](README.ja.md)
 
-pqc monitor is a Manifest V3 extension for desktop Chrome. It shows which parts of the TLS connection that delivered the current page use post-quantum cryptography. It reads Chrome's observations locally, without opening a second connection to the site.
+PQC monitor is a Manifest V3 extension for desktop Chrome. It shows which parts of the TLS connection that delivered the current page use post-quantum cryptography. It reads Chrome's observations locally, without opening a second connection to the site.
 
 ## Read the toolbar icon
 
@@ -15,9 +15,13 @@ Each cell answers a different question about the main document. Hover over the i
 
 A **green check** means the algorithm meets the criterion for that cell. A **yellow dot** means the result is unconfirmed or provisional. A **red bar** means the observed method falls short of the criterion.
 
-For example, Chrome reported `X25519MLKEM768`, ECDSA, and AES-128-GCM on a test page. The top row showed green and red. The bottom row showed yellow and green because the extension could not confirm the certificate path.
+In a private TLS 1.3 test on Chrome 159, all four cells turned green with `X25519MLKEM768`, `ML-DSA-44` for the handshake and certificate chain, and `AES_256_GCM`.
 
-**Why the certificate cell stays yellow even with a post-quantum estimate.** Chrome can return certificates for an origin without identifying the connection they came from. The popup shows a matching path as an estimate. The current APIs cannot establish the full verified path for the main response, so an all-green result is unavailable on live connections.
+**What four green checks mean.** The observed algorithms meet the four criteria. When two consistent certificate captures pass the [path checks](docs/en/architecture.md#origin-based-estimate), the tooltip and popup label the result **Estimated**. Chrome validates the connection. The extension keeps the server authentication and overall verdicts incomplete when it cannot confirm the exact verified path.
+
+PQC monitor recognizes [Merkle Tree Certificate (MTC) proof formats](docs/en/architecture.md#merkle-tree-certificates). The popup shows the proof structure separately from the server key and the TLS handshake signature. Recognizing an MTC alone cannot turn the certificate cell green. On supported connections, [open a local NetLog report](docs/en/usage.md#netlog) to see which cosigner met Chrome’s independent mirror requirement.
+
+When a root is missing or several connections share certificate attributes, the monitor can still flag a classical server key in red. The popup distinguishes this **Estimated server key** from a path estimate and explains why a certificate check stays yellow.
 
 ## Install from source
 
@@ -28,9 +32,9 @@ npm ci
 npm run build
 ```
 
-Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**, and choose `dist/`. Pin **pqc monitor** and reload an HTTPS page.
+Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**, and choose `dist/`. Pin **PQC monitor** and reload an HTTPS page.
 
-Monitoring starts in regular windows. Chrome shows a debugging banner while the extension is attached. Select **Stop monitoring** in the popup to disconnect from all tabs. Chrome's UI language determines the display language. Japanese uses Japanese text and all other languages use English.
+Monitoring starts in regular windows. Chrome shows a debugging banner while the extension is attached. Use **Reload and inspect without cache** to check the current tab. Turn off **Auto-monitor** to connect only during a check. **Stop monitoring** disconnects all tabs and pauses both kinds of checks. Select any check name for an explanation. The popup uses Japanese when Chrome's UI language is Japanese and English otherwise.
 
 ## Documentation
 

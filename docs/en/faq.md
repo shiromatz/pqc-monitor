@@ -1,22 +1,28 @@
 # Frequently asked questions
 
-[pqc monitor](../../README.md) · **English** · [日本語](../ja/faq.md)
+[PQC monitor](../../README.md) · **English** · [日本語](../ja/faq.md)
 
 ## Why are all four cells yellow?
 
-The monitor might have attached after the main response, especially in a new tab. Confirm that monitoring is on, wait for the page to load, and reload it once. A cached response, a `304` response, or a service worker can also leave all four cells yellow. The extension leaves the browser cache enabled.
+If the observation time is missing, check the message below the status. Monitoring may have started after the page opened, the request may lack a matching response, or Chrome may have restored a page from history. A new tab can load before the debugger attaches. If only the request start was missed, a matching main page response can still supply the TLS details.
+
+An observation time with four yellow cells can mean a cached response, a `304`, a service worker, or missing TLS details. Even when Chrome lists the network as the source, a [service worker response can inherit TLS information from its script](https://github.com/chromium/chromium/blob/159.0.8154.107/content/browser/service_worker/service_worker_main_resource_loader.cc#L1313-L1319). The monitor hides those details. Select **Reload and inspect without cache** to request the page directly. With HTTPS site access this temporarily bypasses the service worker. This leaves **Auto-monitor** unchanged. Normal browsing retains its usual cache and service worker behavior.
 
 If the popup reports a debugger conflict, close DevTools or the other debugger for that tab, then stop and resume monitoring. The extension does not take over another debugging session.
 
 ## Why does the certificate cell stay yellow on a trusted site?
 
-Chrome can accept a certificate while the extension lacks enough information to identify the verified path. More than one connection to the same origin can use different chains, even with the same server certificate. Two matching observations support an estimate. The toolbar requires a verified path tied to the response for a green certificate cell.
+Read the reason below the four cells. Chrome may trust the site even if certificate capture timed out, the two readings differed or the response could not be matched. Matching names alone cannot turn this cell green.
+
+If the path stops short of the root, the monitor may still identify a classical server key from two matching readings and the handshake. It labels this red result **Estimated** and explains which evidence was available. The same rule can apply to overlapping connections with matching attributes. Conflicting attributes prevent this estimate.
+
+Even a site icon can use a second connection to the same origin. If its response arrives during certificate capture, the popup may report a connection ID conflict. The [inspection button](usage.md) can briefly delay a request for `/favicon.ico` to reduce this risk. Other resources or a slow certificate lookup can still cause conflicts. The other three checks can still use TLS details from the main response. A conflict alone does not mean Chrome rejected the certificate.
 
 If no certificates appear, check the extension's site access in `chrome://extensions/`. Some Chrome builds restrict the response-specific certificate API even with permission. The [Chrome observations](architecture.md#chrome-observations) describe what was available in the tested build.
 
 ## Can all four cells turn green?
 
-The current Chrome adapters cannot confirm the entire trust path for a response, so a live connection cannot currently earn four green cells. A green handshake cell is possible. We observed one with ML-DSA-44 in a private test environment. Green server authentication also requires a published TLS specification for the signature scheme.
+Yes. Chrome for Testing 159 showed four green cells in the [private TLS test](architecture.md#chrome-observations). The certificate cell was marked **Estimated**. The four cells describe algorithms. Confirmed server authentication separately requires the verified path and a published TLS specification for the signature scheme.
 
 ## Why is key exchange green while authentication is red?
 
@@ -26,11 +32,11 @@ Chrome may omit the signature on a resumed session. A reused connection may carr
 
 ## What does a gray icon mean?
 
-Monitoring is stopped or the tab is outside its scope. The extension excludes Incognito windows, internal Chrome pages, the Chrome Web Store, and non-HTTP(S) URLs. Discarded tabs are detached. Open a regular HTTPS page and select **Resume monitoring** if needed.
+With **Auto-monitor** off, the gray icon can mean the tab is waiting for a check. Otherwise monitoring is stopped or the tab is outside its scope. The extension excludes Incognito windows, internal Chrome pages, the Chrome Web Store, and non-HTTP(S) URLs. Discarded tabs are detached. Open a regular HTTPS page and select **Resume monitoring** if needed.
 
 ## Why is there a debugging banner?
 
-The extension uses Chrome's debugger API to observe TLS details. Chrome controls the warning and the extension leaves it visible. **Stop monitoring** disconnects all tabs. If you dismiss the banner, check the monitoring state in the popup.
+The extension uses Chrome's debugger API to observe TLS details. Chrome controls the warning and the extension leaves it visible. **Stop monitoring** disconnects all tabs. If you dismiss the banner, check the monitoring state in the popup. Turn off **Auto-monitor** to limit the connection to a single inspection. An older extension error mentioning `ExtraInfoSpec.securityInfo` is separate. Reload the [standard build](installation.md) to stop the restricted registration.
 
 ## Does the result cover the entire website?
 
@@ -38,8 +44,10 @@ The icon covers the final main document on the browser's connection to its endpo
 
 Client authentication, delegated credentials, the origin of pre-shared keys, and early data are outside the assessment. The extension does not block traffic.
 
-## Does pqc monitor recognize Merkle Tree Certificates?
+## Does PQC monitor recognize Merkle Tree Certificates?
 
-There is no dedicated MTC assessment yet. Recognizing the certificate format alone would not establish which cosignatures Chrome accepted or how the server signed the handshake. See the [MTC research notes](architecture.md#merkle-tree-certificates).
+Yes, when the extension receives a supported proof in the certificate bytes. It reports malformed or unsupported proofs separately. An MTC can contain a classical server key, and the proof alone cannot identify which cosignatures Chrome accepted. See [MTC recognition and limits](architecture.md#merkle-tree-certificates).
+
+For the main page, use the [NetLog report](usage.md#netlog) to identify the mirror Chrome accepted. A valid cosignature can come from the same operator as the CA and fail the independence requirement. The report needs a log of the original verification. Simply reloading an existing connection may reuse a cached result.
 
 [Installation](installation.md) · [Usage](usage.md) · [Architecture and verification](architecture.md)

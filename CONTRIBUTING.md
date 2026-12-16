@@ -1,4 +1,4 @@
-# Contributing to pqc monitor
+# Contributing to PQC monitor
 
 ## Report a problem
 

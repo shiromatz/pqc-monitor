@@ -5,21 +5,26 @@ export interface Driver {
   attach(id: number): Promise<void>
   detach(id: number): Promise<void>
   configure(id: number, page: Page): Promise<void>
-  icon(id: number, value: Icon): Promise<void>
-  save(enabled: boolean): Promise<void>
+  icon(id: number, value: Icon, estimated?: boolean): Promise<void>
+  save(enabled: boolean, manual: boolean): Promise<void>
 }
 interface Slot {
   page: Page
   owned: boolean
   problem?: string
   icon?: Icon
+  estimated?: boolean
+  once?: 'running' | 'finished'
+  deadline?: ReturnType<typeof setTimeout>
 }
 
 export class Sessions {
   enabled = false
+  manual = false
   slots = new Map<number, Slot>()
   private work = new Map<number,Promise<void>>()
   private waiting: (() => void)[] = []
+  private background: (() => void)[] = []
   private active = 0
   private driver: Driver
   private saving = Promise.resolve()
@@ -37,9 +42,11 @@ export class Sessions {
   private async paint(id: number, slot: Slot) {
     if (this.slots.get(id) !== slot) return
     const icon = iconFor(slot.page.snapshot.main)
-    if (slot.icon === icon) return
+    const estimated = !!slot.page.snapshot.main?.axes.chain.estimated
+    if (slot.icon === icon && slot.estimated === estimated) return
     slot.icon = icon
-    await this.driver.icon(id,icon).catch(() => { slot.icon = undefined })
+    slot.estimated = estimated
+    await this.driver.icon(id,icon,estimated).catch(() => { slot.icon = undefined })
   }
 
   repaint(id: number) {
@@ -50,21 +57,63 @@ export class Sessions {
     void this.paint(id,slot)
   }
 
-  watch(id: number, recover = false) {
-    if (!this.enabled || this.slots.has(id)) return Promise.resolve()
-    const page = new Page(() => void this.paint(id,slot))
-    const slot: Slot = {page,owned:recover}
+  private finish(id:number, slot:Slot, issue?:string) {
+    if (this.slots.get(id) !== slot || slot.once !== 'running') return
+    slot.once = 'finished'
+    clearTimeout(slot.deadline)
+    if (issue) {
+      slot.problem = issue
+      slot.page.reset()
+    }
+    slot.page.finish()
+    void this.serial(id,() => this.release(id,slot))
+  }
+
+  async inspect(id:number, reload:() => Promise<void>) {
+    if (!this.enabled || this.slots.get(id)?.once === 'running') return
+    const once = this.manual
+    if (once) {
+      await this.remove(id)
+      if (!this.manual || !this.enabled || this.slots.has(id)) return
+    }
+    const pending = this.watch(id,{once})
+    const slot = this.slots.get(id)
+    if (!slot) return
+    if (once) slot.deadline = setTimeout(() => this.finish(id,slot,'inspectTimeout'),15000)
+    await pending
+    if (this.slots.get(id) !== slot || !slot.owned || slot.problem || slot.once === 'finished' ||
+        once !== this.manual || !this.enabled) return
+    // Both kinds of inspection start with a fresh navigation. Do not attribute
+    // the document seen during attachment to the user's explicit reload.
+    slot.page.reset()
+    try { await reload() } catch {
+      if (this.slots.get(id) === slot && !slot.page.snapshot.main) slot.page.failedNavigation()
+    }
+  }
+
+  watch(id: number, {recover = false, once = false, background = false} = {}) {
+    if (!this.enabled || this.manual !== once) return Promise.resolve()
+    // A slot exists while attach and Network.enable are still pending.
+    if (this.slots.has(id)) return this.work.get(id) ?? Promise.resolve()
+    const page:Page = new Page(() => {
+      void this.paint(id,slot)
+      if (page.settled || page.snapshot.issue) this.finish(id,slot,page.snapshot.issue)
+    })
+    const slot: Slot = {page,owned:recover,once:once ? 'running' : undefined}
     this.slots.set(id,slot)
     return this.serial(id,async () => {
-      const current = () => this.slots.get(id) === slot
+      const current = () => this.slots.get(id) === slot && slot.once !== 'finished'
       if (!current()) return
-      await this.paint(id,slot)
-      if (this.active >= 4) await new Promise<void>(resolve => this.waiting.push(resolve))
+      // Live navigations take precedence over the backlog of already open tabs.
+      const queue = background ? this.background : this.waiting
+      if (this.active >= 4) await new Promise<void>(resolve => queue.push(resolve))
       else this.active++
       try {
         if (!current()) return
-        if (!slot.owned) {
-          await this.driver.attach(id)
+        const attaching = slot.owned ? undefined : this.driver.attach(id)
+        void this.paint(id,slot)
+        if (attaching) {
+          await attaching
           slot.owned = true
         }
         if (current()) await this.driver.configure(id,page)
@@ -72,10 +121,11 @@ export class Sessions {
         if (current()) {
           slot.problem = 'conflict'
           page.reset()
+          this.finish(id,slot,'conflict')
           if (slot.owned) await this.release(id,slot)
         }
       } finally {
-        const resume = this.waiting.shift()
+        const resume = this.waiting.shift() ?? this.background.shift()
         if (resume) resume()
         else this.active--
       }
@@ -92,6 +142,7 @@ export class Sessions {
     const slot = this.slots.get(id)
     if (!slot) return Promise.resolve()
     this.slots.delete(id)
+    clearTimeout(slot.deadline)
     slot.page.cancelTimers()
     if (!closed) void this.driver.icon(id,'neutral').catch(() => {})
     return this.serial(id,async () => {
@@ -103,17 +154,21 @@ export class Sessions {
   detached(id: number, reason: string) {
     const slot = this.slots.get(id)
     if (!slot) return Promise.resolve()
+    if (slot.once === 'finished') return Promise.resolve()
     slot.owned = false
     if (reason === 'canceled_by_user') return this.set(false)
     slot.problem = 'conflict'
     slot.page.reset()
+    this.finish(id,slot,'conflict')
     return Promise.resolve()
   }
 
-  async set(enabled: boolean) {
+  async set(enabled: boolean, manual = this.manual) {
+    const changed = manual !== this.manual
+    this.manual = manual
     this.enabled = enabled
-    this.saving = this.saving.catch(() => {}).then(() => this.driver.save(enabled))
-    const jobs = enabled ? [] : [...this.slots.keys()].map(id => this.remove(id))
+    this.saving = this.saving.catch(() => {}).then(() => this.driver.save(enabled,manual))
+    const jobs = enabled && !changed ? [] : [...this.slots.keys()].map(id => this.remove(id))
     await Promise.all([this.saving,...jobs])
   }
 }

@@ -4,6 +4,7 @@ export interface Axis {
   status: Status
   name?: string
   reason: string
+  estimated?: boolean
   tlsSpec?: 'rfcQueue' | 'draft' | 'published'
 }
 export type Verdict = 'red' | 'yellow' | 'green'
@@ -79,8 +80,8 @@ export interface Context {
 const fails = (a: Axis) => ['classical', 'weak', 'clear'].includes(a.status)
 export function authentication(a: Axes, c: Context): Verdict {
   if (c.evidence !== 'network') return 'yellow'
-  if (c.broken || fails(a.handshake) || fails(a.chain)) return 'red'
-  return c.secure && c.verifiedPath && a.handshake.status === 'pqc' &&
+  if (c.broken || fails(a.handshake) || (!a.chain.estimated && fails(a.chain))) return 'red'
+  return c.secure && c.verifiedPath && !a.chain.estimated && a.handshake.status === 'pqc' &&
     a.handshake.tlsSpec === 'published' && a.chain.status === 'pqc'
     ? 'green' : 'yellow'
 }

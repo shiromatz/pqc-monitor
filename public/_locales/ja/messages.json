@@ -1,12 +1,66 @@
 {
+  "automatic": {
+    "message": "常時監視"
+  },
+  "checking": {
+    "message": "ページを検査中…"
+  },
+  "manualIdle": {
+    "message": "検査待ち"
+  },
+  "inspected": {
+    "message": "今回の検査・ページ本体"
+  },
+  "manualHint": {
+    "message": "先に入力内容を保存してください。検査後に監視を終了します。"
+  },
+  "inspectTimeout": {
+    "message": "15 秒以内にページ本体の検査が完了せず、デバッガーを切断しました。"
+  },
+  "helpTip": {
+    "message": "各項目の名前を選ぶと、何を調べるのか確認できます。"
+  },
+  "aboutGroup": {
+    "message": "ブラウザーとサーバーが、この通信に使う秘密の鍵を共有する仕組みです。耐量子方式を使うと、今記録された通信が将来の量子コンピューターで解読されるリスクを抑えられます。"
+  },
+  "aboutHandshake": {
+    "message": "接続時のやりとりにサーバーが署名し、秘密鍵を持っていることを証明します。耐量子署名は将来のなりすまし対策になります。証明書を発行した認証局の署名とは別に調べます。"
+  },
+  "aboutChain": {
+    "message": "サイトの公開鍵から Chrome が信頼する認証局までの経路をたどり、公開鍵と発行者の署名を調べます。サイトの公開鍵だけでも従来方式と推定できれば赤で示します。緑には経路全体の情報が必要です。"
+  },
+  "aboutCipher": {
+    "message": "共有した鍵で送受信するデータを暗号化し、盗み見や改ざんを防ぎます。緑はデータを保護する方式が基準を満たすことを示します。鍵の共有方法や相手の身元は別の項目で確認します。"
+  },
+  "estimateLabel": {
+    "message": "推定"
+  },
+  "allEstimated": {
+    "message": "4項目が適合・証明書は推定"
+  },
+  "estimateCaution": {
+    "message": "証明書の色は一致した経路からの推定です。検証済み経路を確定できないため、サーバー認証の適合は未確認です。"
+  },
+  "mtcClassicEstimate": {
+    "message": "観測した MTC のサーバー公開鍵は従来方式で、接続時の署名と整合します。ミラーの判定は別に表示します。"
+  },
+  "mtcPolicyMet": {
+    "message": "ログ上で CA と独立ミラーの要件を確認"
+  },
+  "mtcPolicyUnknown": {
+    "message": "CA と独立ミラーの要件は未確認"
+  },
+  "mtcAlgorithms": {
+    "message": "MTC の検証に成功しても、サイトの鍵が従来方式の場合があります。ログだけでは採用された共同署名者すべての署名方式を特定できません。"
+  },
   "appName": {
-    "message": "pqc monitor"
+    "message": "PQC monitor"
   },
   "description": {
     "message": "現在のページで使われた鍵交換、ハンドシェイク署名、証明書チェーン、共通鍵暗号の耐量子対応を表示します。"
   },
   "neutral": {
-    "message": "監視停止中または対象外"
+    "message": "検査待ち・監視停止中または対象外"
   },
   "yellow": {
     "message": "未確認あり"
@@ -21,7 +75,7 @@
     "message": "このページの通信を調べる"
   },
   "welcomeText": {
-    "message": "pqc monitor はページ本体のTLS通信を自動で調べます。拡張機能メニューからピン留めすると、4つの判定がツールバーに表示されます。"
+    "message": "ページ本体の TLS 通信を調べます。ピン留めすると 4 項目をツールバーで確認できます。ポップアップの「常時監視」をオフにすると、必要なときだけ今のタブを検査できます。下の項目名を選ぶと解説を読めます。"
   },
   "warningBar": {
     "message": "監視中はChromeのデバッグ警告バーが表示されます。バーでキャンセルすると全タブの監視が停止します。再開するには拡張機能を開いてください。"
@@ -48,7 +102,34 @@
     "message": "このタブを監視できません。別のデバッガーが接続している可能性があります。監視を停止してから再開すると再試行できます。"
   },
   "waiting": {
-    "message": "ページ本体の応答はまだ観測されていません。再読み込みすると取得できる場合があります。"
+    "message": "ページ本体の応答を観測できませんでした。監視開始前に読み込みが始まった可能性があります。"
+  },
+  "lateStart": {
+    "message": "監視開始時にページはすでに開かれていたため、最初の応答を取得できませんでした。"
+  },
+  "requestOnly": {
+    "message": "ページ本体のリクエストを観測しましたが、対応する応答を取得できませんでした。"
+  },
+  "unmatchedResponse": {
+    "message": "応答は届きましたが、このページの通信かどうかを特定できませんでした。"
+  },
+  "restored": {
+    "message": "戻る・進む操作でページが復元されたため、新しい通信はありません。"
+  },
+  "responseOnly": {
+    "message": "通信開始を観測できなかったため、ページ本体と一致した応答から判定しました。"
+  },
+  "noTlsDetails": {
+    "message": "この HTTPS 応答には Chrome から TLS 情報が提供されませんでした。"
+  },
+  "notCaptured": {
+    "message": "ページ本体を未取得"
+  },
+  "inspectFresh": {
+    "message": "キャッシュを使わずに再読み込みして検査"
+  },
+  "freshHint": {
+    "message": "このタブだけが対象です。先に入力内容を保存してください。"
   },
   "monitoring": {
     "message": "監視中・ページ本体"
@@ -66,6 +147,45 @@
   },
   "cache": {
     "message": "キャッシュからの応答です。取得時の情報を表示しています。"
+  },
+  "leafEstimateTitle": {
+    "message": "サーバー公開鍵の推定"
+  },
+  "partialLeaf": {
+    "message": "ルートまでの経路は未確認です。2 回の取得結果がページ本体の応答と一致したため、サーバー公開鍵だけを従来方式と推定しました。"
+  },
+  "parallelLeaf": {
+    "message": "別接続でも証明書の属性と署名方式が一致しました。2 回の取得結果からサーバー公開鍵だけを従来方式と推定し、経路は未確認としました。"
+  },
+  "cachedLeaf": {
+    "message": "キャッシュの応答でも証明書の属性と署名方式が一致しました。2 回の取得結果からサーバー公開鍵だけを従来方式と推定し、経路は未確認としました。"
+  },
+  "partialPath": {
+    "message": "取得した経路がルートまで届いていません。サーバー公開鍵だけでは経路全体の耐量子対応を判定できません。"
+  },
+  "invalidIssuer": {
+    "message": "発行者の CA 制約または公開鍵の種類が経路の推定条件を満たしません。"
+  },
+  "missingNames": {
+    "message": "サーバー証明書の照合に必要なサブジェクト代替名（SAN）を応答から取得できませんでした。"
+  },
+  "noCapture": {
+    "message": "2 回とも Chrome から照合に使える証明書を取得できませんでした。"
+  },
+  "readTimeout": {
+    "message": "3 秒以内に証明書の取得が完了しませんでした。"
+  },
+  "workerNetwork": {
+    "message": "Service Worker はネットワークを利用しましたが、Chrome が返す TLS 情報はスクリプト取得時のものかもしれません。ページ本体の接続は未確認です。"
+  },
+  "workerCache": {
+    "message": "Service Worker がキャッシュの内容を返しました。この応答で新たな TLS 通信があったかは未確認です。"
+  },
+  "workerFallback": {
+    "message": "Service Worker が代替の応答を返したため、ページ本体の TLS 接続は未確認です。"
+  },
+  "workerRetry": {
+    "message": "入力内容を保存してから検査ボタンを押すと、Service Worker を経由せずにページ本体の取得を試みます。"
   },
   "worker": {
     "message": "Service Workerによる応答です。新しいTLS接続は確認できません。"
@@ -154,6 +274,9 @@
   "classicLeaf": {
     "message": "この応答に紐づいたサーバー証明書の公開鍵は従来方式です。"
   },
+  "classicFingerprint": {
+    "message": "応答の SHA-256 指紋と一致したサーバー証明書の公開鍵は従来方式です。発行者の経路は未確認です。"
+  },
   "classicPath": {
     "message": "検証済み経路の必須要素に従来方式があります。"
   },
@@ -212,14 +335,143 @@
       }
     }
   },
+  "attributeEstimate": {
+    "message": "属性一致による推定経路（$COUNT$ 枚）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "attributeStatus": {
+    "message": "属性一致の推定・$STATUS$",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "attributeMatch": {
+    "message": "2 回の取得結果と応答の証明書属性が一致しました。応答の指紋は取得できませんでした。"
+  },
+  "fingerprintMatch": {
+    "message": "2 回とも応答のサーバー証明書と SHA-256 指紋が一致しました。特定できるのは先頭の証明書だけです。"
+  },
+  "estimatedPath": {
+    "message": "経路は推定です。Chrome がこの応答で検証した経路は確定できません。"
+  },
+  "pqLeafOnly": {
+    "message": "サーバー証明書の公開鍵は耐量子方式です。検証済みの経路全体は未確認です。"
+  },
+  "issuerMismatch": {
+    "message": "発行者名と次の証明書の主体名が一致しないため、経路を推定できません。"
+  },
+  "mtcProof": {
+    "message": "Merkle Tree Certificate · id-alg-mtcProof"
+  },
+  "mtcLegacy": {
+    "message": "Merkle Tree Certificate・実験用 OID"
+  },
+  "mtcStats": {
+    "message": "包含証明のノード数 $NODES$ 件・共同署名のエントリー数 $COUNT$ 件",
+    "placeholders": {
+      "nodes": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  },
+  "mtcUnverified": {
+    "message": "証明の構造だけでは Chrome が採用した共同署名を特定できません。対応する NetLog に判定が記録されている場合があります。"
+  },
+  "logOpen": {
+    "message": "NetLog で MTC の共同署名を確認"
+  },
+  "logTitle": {
+    "message": "MTC 共同署名の照合"
+  },
+  "logSelect": {
+    "message": "Chrome の NetLog を選択（JSON、32 MiB まで）"
+  },
+  "logPrivacy": {
+    "message": "NetLog には他のタブの通信も含まれます。専用プロファイルで自分が記録したログだけを使い、共有しないでください。拡張はファイルを端末内で読み取り、保存・送信しません。"
+  },
+  "logInstructions": {
+    "message": "新しい TLS 接続の前に chrome://net-export/ で既定の記録モードを選び、記録を開始します。記録停止後も対象タブを残し、そのポップアップからこの画面を開いてください。検証結果の再利用時は記録がない場合があります。"
+  },
+  "logReading": {
+    "message": "接続と証明書を照合中…"
+  },
+  "logStale": {
+    "message": "元の観測結果を参照できません。対象タブのポップアップから開き直してください。"
+  },
+  "logLarge": {
+    "message": "ファイルが 32 MiB を超えています。記録時間を短くしてください。"
+  },
+  "logInvalid": {
+    "message": "ログを読み取れません。記録を停止してから、Chrome の NetLog の JSON ファイルを選んでください。"
+  },
+  "logMismatch": {
+    "message": "ページ本体の応答、TLS 接続、証明書の対応を一意に確認できませんでした。判定には使用しません。"
+  },
+  "logNoPolicy": {
+    "message": "この接続に対応する共同署名の判定を特定できません。セッション再開、検証結果の再利用、複数経路の試行などが考えられます。"
+  },
+  "logResult": {
+    "message": "Chrome が記録した判定"
+  },
+  "mirrorSatisfied": {
+    "message": "Chrome はポリシーの要件を満たす独立したミラーを確認しました。"
+  },
+  "mirrorBypassed": {
+    "message": "Chrome はミラー要件の適用を見送りました。要件を満たしたと記録されたミラーはありません。"
+  },
+  "privateAnchor": {
+    "message": "Chrome はローカルで信頼されたアンカーを使用しました。公開ミラーのポリシーは適用されません。"
+  },
+  "caVerified": {
+    "message": "Chrome は CA 署名を有効と記録しました。"
+  },
+  "caNotRecorded": {
+    "message": "CA 署名単独の検証結果は記録されていません。"
+  },
+  "mirrorAccepted": {
+    "message": "有効な署名・ミラー要件を満たした署名者"
+  },
+  "sameOperator": {
+    "message": "有効な署名・CA と同じ運営者のため要件の対象外"
+  },
+  "mirrorOther": {
+    "message": "有効な署名・ミラー要件を満たさず"
+  },
+  "mirrorUnchecked": {
+    "message": "有効な署名・個別のポリシー判定は記録なし"
+  },
+  "logScope": {
+    "message": "選択したログの記録を表示しています。ファイルの真正性や、すべての鍵の耐量子性までは確認できません。アイコンや総合判定は変更しません。"
+  },
+  "mtcMalformed": {
+    "message": "MTC の識別子がありますが、証明の形式が不正または未対応です。"
+  },
+  "mtcReference": {
+    "message": "接続先の照会で MTC 形式を検出しました。この応答の検証済み経路は未確認です。"
+  },
+  "mtcMatched": {
+    "message": "MTC 形式・応答に一致"
+  },
+  "mtcObserved": {
+    "message": "MTC 形式・参考情報"
+  },
   "estimateOnly": {
-    "message": "応答直後とページ確定時の全証明書が順序も含めて一致し、サーバー証明書の情報も一致しました。末尾を信頼アンカーと仮定した推定です。接続との対応を保証できないため、判定には使いません。"
+    "message": "2 回の取得で証明書の順序と応答の情報が一致しました。末尾を信頼アンカーと仮定します。追加の照合条件を満たした推定だけを証明書のマスに反映します。"
   },
   "lateCapture": {
     "message": "ページ確定後に応答を観測したため、2時点で照合できませんでした。"
   },
   "connectionConflict": {
-    "message": "同じ接続先への通信で接続IDが異なるか、IDを取得できませんでした。"
+    "message": "同じ接続先への通信が重なり、接続 ID または TLS 情報をページ本体と照合できませんでした。検査ボタンで再試行できます。"
   },
   "chainChanged": {
     "message": "応答直後とページ確定時で、証明書または順序が異なりました。"

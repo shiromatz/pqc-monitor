@@ -1,6 +1,6 @@
 # 導入方法
 
-[pqc monitor](../../README.ja.md) · [English](../en/installation.md) · **日本語**
+[PQC monitor](../../README.ja.md) · [English](../en/installation.md) · **日本語**
 
 ## 必要な環境
 
@@ -9,7 +9,7 @@
 
 ## ビルド
 
-[pqc monitor](https://github.com/shiromatz/pqc-monitor) をローカルに用意し、`package.json` のあるディレクトリで次のコマンドを実行します。
+[PQC monitor](https://github.com/shiromatz/pqc-monitor) をローカルに用意し、`package.json` のあるディレクトリで次のコマンドを実行します。
 
 ```sh
 npm ci
@@ -24,10 +24,10 @@ npm run build
 
 | 権限 | 用途 |
 | --- | --- |
-| `debugger` | 通信と画面遷移の観測、対応する子ターゲットへの接続、証明書情報の取得 |
+| `debugger` | 通信と画面遷移の観測、対応する子ターゲットへの接続、証明書情報の取得。HTTPS ページで検査ボタンを押したときは、サイトの Service Worker の一時的な迂回とサイトアイコン取得の短時間の保留にも使用 |
 | `tabs` | 既存タブと新規タブの監視対象の判別、ポップアップで表示するタブの特定 |
 | `webNavigation` | トップページの遷移、確定した文書 ID、読み込み失敗の検知 |
-| `webRequest` と `https://*/*` | HTTPS 応答と証明書情報の照合。平文 HTTP はデバッガーで観測 |
+| `https://*/*` | HTTPS の証明書照会前にサイトへのアクセス権を確認。試験ビルドのみ `webRequest` を追加し、応答の指紋を照合 |
 | `storage` | 監視設定をローカルに保存。タブ ID と接続の復元用フラグはセッション内に保存 |
 
 解析はブラウザー内で完結します。テレメトリー、外部解析サービス、リモートコードは使用しません。保持期間は[データの取り扱い](architecture.md#データの取り扱い)を参照してください。
@@ -36,10 +36,10 @@ npm run build
 
 1. `chrome://extensions/` で「デベロッパー モード」をオンにします。
 2. 「パッケージ化されていない拡張機能を読み込む」を押し、ビルドしたマニフェストがある **`dist/` ディレクトリ**を選びます。
-3. 初回説明を読み、Chrome の拡張機能メニューで **pqc monitor** をピン留めします。
+3. 初回説明を読み、Chrome の拡張機能メニューで **PQC monitor** をピン留めします。
 4. 通常の HTTPS ページを開きます。監視開始前に最初の応答が届いた場合は、一度再読み込みしてください。応答を観測できると、ポップアップに接続先と観測時刻が表示されます。
 
-通常の導入では実験用フラグの変更は不要です。試験用に環境を分ける場合は専用の Chrome プロファイルを使用します。
+通常の導入では実験用フラグの変更は不要です。試験用に環境を分ける場合は専用の Chrome プロファイルを使用します。通常ビルドは利用制限のある `securityInfo` を登録しません。`WebRequestSecurityInfo` を有効にした試験ブラウザーでのみ `npm run build -- --security-info` を使えます。通常版に戻すには `npm run build` を実行し、拡張を再読み込みします。
 
 ## 更新と削除
 

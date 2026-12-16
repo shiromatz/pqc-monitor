@@ -2,11 +2,52 @@ import type { Protocol } from 'devtools-protocol'
 import { Page, site } from './page.ts'
 import { icons, iconTitle, type Icon } from './presentation.ts'
 import { Sessions } from './sessions.ts'
+import { FaviconHold } from './favicon.ts'
 
 const send = <T extends object = object>(target: chrome.debugger.DebuggerSession, method: string, args = {}) =>
   chrome.debugger.sendCommand<object,T>(target,method,args)
 const permitted = (origin: string) =>
   chrome.permissions.contains({origins:['https://'+new URL(origin).hostname+'/*']})
+
+// Resolve site access before the response whenever possible. A lookup belongs
+// to a single navigation, including the two certificate reads for that page.
+type Access = {origin:string; epoch:number; allowed:Promise<boolean>}
+const access = new WeakMap<Page,Access>()
+function prepareAccess(page:Page, origin:string) {
+  const previous = access.get(page)
+  if (previous?.origin === origin && previous.epoch === page.epoch) return previous
+  const check = {origin,epoch:page.epoch,allowed:permitted(origin).catch(() => false)}
+  access.set(page,check)
+  return check
+}
+function prepareNavigation(page:Page, url:string) {
+  const origin = site(url)
+  if (origin.startsWith('https://')) prepareAccess(page,origin)
+}
+function invalidateAccess() {
+  for (const {page} of sessions.slots.values()) {
+    access.delete(page)
+    page.favicon?.release()
+    page.restoreWorker?.()
+  }
+}
+chrome.permissions.onRemoved.addListener(invalidateAccess)
+chrome.permissions.onAdded.addListener(invalidateAccess)
+
+// Limit the worker bypass to a user-requested navigation. Reset it as soon as
+// the main response arrives, including when the inspection ends prematurely.
+async function bypassWorker(target:chrome.debugger.Debuggee, page:Page) {
+  const restore = () => {
+    if (page.restoreWorker !== restore) return
+    page.restoreWorker = undefined
+    clearTimeout(timer)
+    void send(target,'Network.setBypassServiceWorker',{bypass:false}).catch(() => {})
+  }
+  const timer = setTimeout(restore,15000)
+  page.restoreWorker = restore
+  try { await send(target,'Network.setBypassServiceWorker',{bypass:true}) }
+  catch { restore() }
+}
 
 const autoAttach = {autoAttach:true, waitForDebuggerOnStart:false, flatten:true,
   filter:[{type:'iframe'},{type:'worker'},{type:'shared_worker'},{exclude:true}]}
@@ -18,13 +59,13 @@ async function children(target: chrome.debugger.DebuggerSession, page: Page) {
 // PNGs load asynchronously. Keep the most recent action last across rapid
 // navigation, certificate updates and stopping the monitor.
 const painting = new Map<number,Promise<void>>()
-function setAction(tabId: number, value: Icon) {
+function setAction(tabId: number, value: Icon, estimated = false) {
   const previous = painting.get(tabId) ?? Promise.resolve()
   const update = previous.catch(() => {}).then(async () => {
     if (painting.get(tabId) !== update) return
     await Promise.all([
       chrome.action.setIcon({tabId,path:icons(value)}),
-      chrome.action.setTitle({tabId,title:iconTitle(value)})
+      chrome.action.setTitle({tabId,title:iconTitle(value,estimated)})
     ])
   })
   painting.set(tabId,update)
@@ -42,27 +83,37 @@ const sessions = new Sessions({
   configure: async (tabId,page) => {
     const target = {tabId}
     page.readCertificates = async origin => {
-      const epoch = page.epoch
-      if (!await permitted(origin) || current(tabId) !== page || page.epoch !== epoch) return []
+      const check = prepareAccess(page,origin)
+      const valid = () => current(tabId) === page && page.epoch === check.epoch && access.get(page) === check
+      if (!await check.allowed || !valid()) return []
       const result = await send<Protocol.Network.GetCertificateResponse>(target,'Network.getCertificate',{origin})
-      return result?.tableNames ?? []
+      return valid() ? result?.tableNames ?? [] : []
     }
-    await send(target,'Page.enable')
     const epoch = page.epoch
-    const tree = await send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree')
+    // Subscribe first. Do not spend two protocol round trips waiting for the
+    // frame tree while the first document is already in flight.
+    const [,,tree] = await Promise.all([
+      send(target,'Network.enable'),
+      send(target,'Page.enable'),
+      send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree')
+    ])
+    if (current(tabId) !== page) return
     if (tree && !page.root) {
-      if (epoch === page.epoch) page.commit(tree.frameTree.frame)
-      else page.root = tree.frameTree.frame.id
+      const frame = tree.frameTree.frame
+      if (epoch === page.epoch) page.commit(frame,false,true)
+      else page.root = frame.id
     }
-    await send(target,'Network.enable')
     await children(target,page)
     await chrome.storage.session.set({[String(tabId)]:true})
   },
   icon: setAction,
-  save: enabled => chrome.storage.local.set({enabled})
+  save: (enabled,manual) => chrome.storage.local.set({enabled,manual})
 })
-const current = (id: number) => sessions.slots.get(id)?.page
-function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl ?? tab.url) {
+function current(id:number) {
+  const slot = sessions.slots.get(id)
+  return slot?.once === 'finished' ? undefined : slot?.page
+}
+function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl || tab.url) {
   if (tab.id === undefined) return
   if (tab.incognito || tab.discarded || !site(url)) {
     void sessions.remove(tab.id)
@@ -71,21 +122,29 @@ function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl ?? tab.url) {
   void sessions.watch(tab.id)
 }
 
-async function scan() {
+async function scan(priority?: number) {
   const [tabs, targets, stored] = await Promise.all([
     chrome.tabs.query({}), chrome.debugger.getTargets(), chrome.storage.session.get(null)
   ])
   const attached = new Set(targets.filter(t => t.attached).map(t => t.tabId))
+  // Configure the tab that initiated a mode change before resolving the popup
+  // request. Other tabs can finish attaching in the background.
+  if (priority !== undefined) tabs.sort((a,b) => Number(b.id === priority) - Number(a.id === priority))
   for (const t of tabs) {
     if (t.id === undefined || t.incognito) continue
+    if (sessions.slots.has(t.id)) {
+      if (t.id === priority) await sessions.watch(t.id)
+      continue
+    }
     // A target can also belong to DevTools. Never detach or take over that session.
     let owned = false
     if (stored[String(t.id)] && attached.has(t.id) && !sessions.slots.has(t.id)) {
       owned = await send({tabId:t.id},'Page.getFrameTree').then(() => true,() => false)
     }
-    if (sessions.enabled && !t.discarded && site(t.pendingUrl ?? t.url))
-      void sessions.watch(t.id, owned)
-    else {
+    if (sessions.enabled && !sessions.manual && !t.discarded && site(t.pendingUrl || t.url)) {
+      const watching = sessions.watch(t.id,{recover:owned,background:t.id !== priority})
+      if (t.id === priority) await watching
+    } else {
       if (owned) await chrome.debugger.detach({tabId:t.id}).catch(() => {})
       void setAction(t.id,'neutral').catch(() => {})
     }
@@ -93,15 +152,17 @@ async function scan() {
 }
 
 let canceled = false
-const ready = chrome.storage.local.get({enabled:true}).then(async s => {
+const ready = chrome.storage.local.get({enabled:true,manual:false}).then(s => {
+  sessions.manual = !!s.manual
   sessions.enabled = !!s.enabled && !canceled
-  await scan()
 })
+// Newly created tabs only need the user's preference, not the startup scan.
+void ready.then(() => scan())
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') void chrome.tabs.create({url:chrome.runtime.getURL('popup.html?welcome')})
-  void ready.then(scan)
+  void ready.then(() => scan())
 })
-chrome.runtime.onStartup.addListener(() => void ready.then(scan))
+chrome.runtime.onStartup.addListener(() => void ready.then(() => scan()))
 chrome.tabs.onCreated.addListener(t => void ready.then(() => targetTab(t)))
 chrome.tabs.onUpdated.addListener((id,change,t) => {
   if (change.url !== undefined || change.discarded !== undefined || change.status === 'loading')
@@ -119,6 +180,10 @@ chrome.tabs.onReplaced.addListener((added,removed) => {
 })
 chrome.webNavigation.onBeforeNavigate.addListener(d => {
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
+  if (sessions.slots.get(d.tabId)?.once === 'finished') {
+    void sessions.remove(d.tabId)
+    return
+  }
   const page = current(d.tabId)
   if (!site(d.url)) {
     void sessions.remove(d.tabId)
@@ -137,25 +202,26 @@ chrome.webNavigation.onCommitted.addListener(d => {
 chrome.webNavigation.onErrorOccurred.addListener(d => {
   const page = current(d.tabId)
   if (page && d.frameId === 0 && !page.snapshot.main && d.timeStamp >= page.started)
-    page.snapshot.issue = 'failed'
+    page.failedNavigation()
 })
 
-const filter = {urls:['https://*/*']}
-chrome.webRequest.onBeforeRequest.addListener(d => {
-  const page = current(d.tabId)
-  if (page && d.frameId === 0 && d.timeStamp >= page.started - 150) {
-    page.web.begin(d.requestId,d.url,d.timeStamp,d.type === 'main_frame',d.documentId)
-    page.scheduleExpiry()
-  }
-  return undefined
-},filter)
-let infoApi = true
-try {
+// Chrome reports a disabled feature outside JS. Only request it in test builds.
+declare const ENABLE_SECURITY_INFO: boolean
+if (ENABLE_SECURITY_INFO) {
+  const filter = {urls:['https://*/*']}
+  chrome.webRequest.onBeforeRequest.addListener(d => {
+    const page = current(d.tabId)
+    if (page && d.frameId === 0 && d.timeStamp >= page.started - 150) {
+      page.web.begin(d.requestId,d.url,d.timeStamp,d.type === 'main_frame',d.documentId)
+      page.scheduleExpiry()
+    }
+    return undefined
+  },filter)
   chrome.webRequest.onHeadersReceived.addListener(d => {
     if (d.frameId === 0) current(d.tabId)?.web.headers(d.requestId,d.url,d.timeStamp,d.statusCode,d.securityInfo)
     return undefined
   },filter,['securityInfo','securityInfoRawDer'])
-} catch { infoApi = false }
+}
 
 chrome.debugger.onDetach.addListener(({tabId},reason) => {
   if (tabId === undefined) return
@@ -168,6 +234,14 @@ chrome.debugger.onDetach.addListener(({tabId},reason) => {
 
 chrome.debugger.onEvent.addListener((s,method,params) => {
   const page = s.tabId === undefined ? undefined : current(s.tabId)
+  // An event already in transit can arrive after cancellation or timeout.
+  if (method === 'Fetch.requestPaused' && params && !s.sessionId) {
+    const event = params as unknown as Protocol.Fetch.RequestPausedEvent
+    if (page?.loader && page.root === event.frameId && page.favicon?.pause(event)) return
+    if (page?.favicon) void page.favicon.resume(event.requestId)
+    else void send(s,'Fetch.continueRequest',{requestId:event.requestId}).catch(() => {})
+    return
+  }
   if (!page || !params) return
   const session = s.sessionId ?? ''
   if (session && !page.children.has(session)) return
@@ -185,8 +259,12 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       break
     case 'Page.frameStartedNavigating': {
       const n = params as unknown as Protocol.Page.FrameStartedNavigatingEvent
-      if (!session && n.frameId === page.root && !['sameDocument','historySameDocument'].includes(n.navigationType))
-        page.start(n.loaderId,Date.now())
+      if (!session && !['sameDocument','historySameDocument'].includes(n.navigationType)) {
+        page.navigating(n.frameId,n.loaderId,Date.now())
+        // A new tab can miss requestWillBeSent while the frame tree is loading.
+        if (!page.root || (n.frameId === page.root && n.loaderId === page.loader))
+          prepareNavigation(page,n.url)
+      }
       break
     }
     case 'Page.frameNavigated': {
@@ -200,9 +278,13 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
     case 'Page.frameDetached':
       page.frames.delete(String(params.frameId))
       break
-    case 'Network.requestWillBeSent':
-      page.request(session,params as unknown as Protocol.Network.RequestWillBeSentEvent)
+    case 'Network.requestWillBeSent': {
+      const request = params as unknown as Protocol.Network.RequestWillBeSentEvent
+      page.request(session,request)
+      if (!session && request.type === 'Document' && request.frameId === page.root && request.loaderId === page.loader)
+        prepareNavigation(page,request.request.url)
       break
+    }
     case 'Network.requestServedFromCache':
       page.cached(session,String(params.requestId))
       break
@@ -217,31 +299,60 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
 
 async function details(id: number) {
   const tab = await chrome.tabs.get(id)
-  const origin = site(tab.pendingUrl ?? tab.url)
+  const origin = site(tab.pendingUrl || tab.url)
+  if (sessions.enabled && !sessions.manual && !tab.incognito && !tab.discarded && origin)
+    await sessions.watch(id)
   const slot = sessions.slots.get(id)
-  const base = {enabled:sessions.enabled, origin, issue:!sessions.enabled ? 'stopped' :
-    !origin || tab.incognito ? 'outside' : slot?.problem ?? slot?.page.snapshot.issue}
+  const loading = sessions.enabled && !!origin && (tab.status === 'loading' || !!tab.pendingUrl)
+  const base = {enabled:sessions.enabled, manual:sessions.manual, running:slot?.once === 'running', loading, origin, issue:!sessions.enabled ? 'stopped' :
+    !origin || tab.incognito || tab.discarded ? 'outside' : slot?.problem ?? slot?.page.snapshot.issue}
   if (!slot || !sessions.enabled || !origin || tab.incognito) return base
   const page = slot.page
   const main = page.snapshot.main
   const epoch = page.epoch
   let warning
   if (main && main.origin !== origin) return {...base,issue:'waiting'}
-  if (main?.origin.startsWith('https://') && main.context.evidence === 'network' && main.chain.source !== 'web') {
-    warning = !await permitted(origin) ? 'noPermission' : !infoApi ? 'noApi' : main.chain.reason
+  if (page.settled && main?.origin.startsWith('https://') && main.context.evidence === 'network' && main.chain.source !== 'web') {
+    warning = !await permitted(origin) ? 'noPermission' : ENABLE_SECURITY_INFO ? main.chain.reason : undefined
   }
-  if (current(id) !== page || epoch !== page.epoch || main !== page.snapshot.main)
-    return {enabled:sessions.enabled,issue:'waiting'}
-  return {...base,...page.snapshot,issue:base.issue,warning}
+  if (sessions.slots.get(id) !== slot || epoch !== page.epoch || main !== page.snapshot.main)
+    return {...base,issue:'waiting'}
+  const pending = !sessions.manual && !base.issue && (main?.context.evidence === 'network'
+    ? !page.settled : tab.status === 'loading')
+  const issue = base.issue ?? (!pending && !main && !sessions.manual ? page.missingReason : undefined)
+  return {...base,...page.snapshot,issue,warning,pending}
 }
 chrome.runtime.onMessage.addListener((message,sender,respond) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('popup.html'))) return
   void ready.then(async () => {
-    if (typeof message.enabled === 'boolean') {
-      await sessions.set(message.enabled)
-      if (message.enabled) await scan()
+    if (typeof message.enabled === 'boolean' || typeof message.manual === 'boolean') {
+      await sessions.set(message.enabled ?? sessions.enabled,message.manual ?? sessions.manual)
+      if (sessions.enabled && !sessions.manual) await scan(message.id)
+    } else if (message.inspect === true && sessions.enabled) {
+      const tab = await chrome.tabs.get(message.id)
+      if (!tab.incognito && !tab.discarded && site(tab.url) && !tab.pendingUrl && tab.status !== 'loading') {
+        const manual = sessions.manual
+        await sessions.inspect(message.id,async () => {
+          const page = current(message.id)
+          if (!page) return
+          const epoch = page.epoch
+          const origin = site(tab.url)
+          if (origin.startsWith('https://')) {
+            const check = prepareAccess(page,origin)
+            if (await check.allowed && access.get(page) === check && current(message.id) === page && page.epoch === epoch) {
+              const target = {tabId:message.id}
+              page.favicon = new FaviconHold(origin,(method,args) => send(target,method,args))
+              await Promise.all([page.favicon.enable(),bypassWorker(target,page)])
+            }
+          }
+          const live = await chrome.tabs.get(message.id)
+          if (current(message.id) !== page || page.epoch !== epoch || live.url !== tab.url || live.pendingUrl ||
+              sessions.manual !== manual || !sessions.enabled) throw Error()
+          await chrome.tabs.reload(message.id,{bypassCache:true})
+        })
+      } else return {...await details(message.id),issue:'waiting'}
     }
     return details(message.id)
-  }).then(respond,() => respond({enabled:sessions.enabled,issue:'failed'}))
+  }).then(respond,() => respond({enabled:sessions.enabled,manual:sessions.manual,issue:'failed'}))
   return true
 })

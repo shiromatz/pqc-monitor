@@ -23,8 +23,8 @@ const marks: Record<Status,Mark> = {
 export function mark(item: Reading | undefined, key: keyof Axes): Mark {
   if (!item || item.context.evidence !== 'network') return 'y'
   const status = item.axes[key].status
-  if (key === 'chain' && status === 'pqc' &&
-    (!item.context.verifiedPath || !item.context.secure)) return 'y'
+  if (key === 'chain' && (!item.context.secure || item.context.broken ||
+    (status === 'pqc' && !item.context.verifiedPath && !item.axes.chain.estimated))) return 'y'
   return marks[status]
 }
 
@@ -36,9 +36,10 @@ export function iconFor(item?: Reading): Icon {
   return positions.map(k => mark(item,k)).join('') as Grid
 }
 
-export function iconTitle(value: Icon) {
+export function iconTitle(value: Icon, estimated = false) {
   if (value === 'neutral' || value === 'plain' || value === 'broken') return msg(value)
-  return msg('gridTitle', ...Array.from(value, code => msg('cell'+code)))
+  return msg('gridTitle', ...Array.from(value, (code,i) =>
+    msg('cell'+code) + (estimated && i === 2 ? ' · '+msg('estimateLabel') : '')))
 }
 
 export const sizes = [16,32,48,128] as const
