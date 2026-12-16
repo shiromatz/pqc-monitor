@@ -94,6 +94,7 @@ export class Page {
   private previous?: DocumentCapture
   private retired = new Set<string>()
   private earlyStart?: {frame:string; loader:string; time:number}
+  private reload?: {unchanged:()=>Promise<boolean>; timer?:ReturnType<typeof setTimeout>; dialog?:string}
   private update: () => void
   private securityInfo: boolean
   epoch = 0
@@ -144,6 +145,7 @@ export class Page {
   }
 
   private replace(loader:string, time:number, retain:boolean) {
+    this.endReloadWait()
     const old = this.active
     if (retain && old.confirmed) {
       this.retire(this.previous)
@@ -167,12 +169,46 @@ export class Page {
   reset(loader = '', time = Date.now()) { this.replace(loader,time,false) }
   beginInspection() { this.replace('',Date.now(),true) }
 
+  // A successful tabs.reload call does not mean a request was sent. Only
+  // watch the gap before the main request, never the server response time.
+  waitForReload(unchanged:()=>Promise<boolean>) {
+    this.endReloadWait()
+    if (!this.navigatingAway || this.active.mainRequest || this.active.confirmed) return
+    const wait:NonNullable<Page['reload']> = {unchanged}
+    this.reload = wait
+    wait.timer = setTimeout(async () => {
+      const idle = await unchanged().catch(() => false)
+      if (this.reload === wait && !wait.dialog && this.navigatingAway && idle)
+        this.failedNavigation()
+    },5000)
+  }
+
+  beforeUnloadOpened(frame:string) {
+    if (!this.reload) return
+    clearTimeout(this.reload.timer)
+    this.reload.dialog = frame
+  }
+
+  dialogClosed(frame:string, accepted:boolean) {
+    const wait = this.reload
+    if (!wait || wait.dialog !== frame) return
+    if (accepted) this.waitForReload(wait.unchanged)
+    else this.failedNavigation()
+  }
+
+  private endReloadWait() {
+    clearTimeout(this.reload?.timer)
+    this.reload = undefined
+  }
+
   finish() {
+    this.endReloadWait()
     this.retire(this.previous)
     this.previous = undefined
     this.active.finish()
   }
   cancelTimers() {
+    this.endReloadWait()
     this.active.cancelTimers()
     this.previous?.cancelTimers()
   }
@@ -215,12 +251,14 @@ export class Page {
       if (this.retired.has(frame.loaderId) || this.previous?.loader === frame.loaderId) return
       this.start(frame.loaderId,Date.now())
     }
+    this.endReloadWait()
     this.retire(this.previous)
     this.previous = undefined
     this.active.commit(frame,restored,initial)
   }
 
   failedNavigation() {
+    this.endReloadWait()
     if (this.previous && !this.active.documentId && !this.active.confirmed) {
       this.retire(this.active)
       this.active = this.previous
@@ -279,6 +317,7 @@ export class Page {
     const doc = this.owner(session,p.loaderId,p.frameId)
     doc.readCertificates = this.readCertificates
     doc.request(session,p)
+    if (doc === this.active && doc.mainRequest) this.endReloadWait()
   }
   cached(session:string, id:string) {
     this.requestOwner(identify(session,id)).cached(session,id)
@@ -291,6 +330,7 @@ export class Page {
     // an origin lookup. Never borrow their TLS evidence for the new page.
     if (doc !== this.active) this.active.connection(site(p.response.url),p.response)
     doc.response(session,p)
+    if (doc === this.active && doc.mainRequest) this.endReloadWait()
   }
 }
 

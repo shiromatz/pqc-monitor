@@ -7,8 +7,8 @@ import type { ProtocolMapping } from 'devtools-protocol/types/protocol-mapping.j
 type Commands = ProtocolMapping.Commands
 type Reply = {id:number; result:unknown; error?:{message:string}}
 
-export async function until<T>(description:string, read:()=>Promise<T>) {
-  const end = Date.now()+12_000
+export async function until<T>(description:string, read:()=>Promise<T>,timeout=12_000) {
+  const end = Date.now()+timeout
   do {
     const value = await read()
     if (value) return value as Exclude<T,false|null|undefined>
@@ -72,12 +72,13 @@ export function launch(executable:string,profile:string) {
     const target = await until(suffix,async()=>(await send('Target.getTargets')).targetInfos.find(t=>
       t.type===type && t.url.startsWith('chrome-extension://') && t.url.endsWith(suffix)))
     const {sessionId} = await send('Target.attachToTarget',{targetId:target.targetId,flatten:true})
-    return async function evaluate<T=unknown>(expression:string) {
+    async function evaluate<T=unknown>(expression:string) {
       const result = await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},sessionId)
       if (result.exceptionDetails)
         throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
       return result.result.value as T
     }
+    return Object.assign(evaluate,{detach:()=>send('Target.detachFromTarget',{sessionId})})
   }
   async function close() {
     const timer = setTimeout(()=>child.kill(),4000)

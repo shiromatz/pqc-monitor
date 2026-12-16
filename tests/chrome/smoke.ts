@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 import test from 'node:test'
 import type { Snapshot } from '../../src/page.ts'
 import { launch, until } from './browser.ts'
 import { startSite } from './site.ts'
 
-type Model = Partial<Snapshot> & {manual:boolean; loading:boolean; running?:boolean; pending?:boolean}
+type Model = Partial<Snapshot> & {manual:boolean; loading:boolean; running?:boolean; pending?:boolean; summaryOnly?:boolean}
 
-test('built extension in Chrome for Testing',{timeout:90_000},async t=>{
+test('built extension in Chrome for Testing',{timeout:150_000},async t=>{
   const executable = process.env.CHROME_PATH
   assert.ok(executable,'Set CHROME_PATH to the Chrome for Testing executable')
   const dir = await mkdtemp(join(tmpdir(),'pqc-monitor-'))
@@ -195,6 +196,51 @@ test('built extension in Chrome for Testing',{timeout:90_000},async t=>{
     assert.equal(await attached(),true)
   })
 
+  await t.test('cancelling beforeunload restores the live page and allows a second check',async()=>{
+    const initial = await go('/edited')
+    await visible("document.querySelector('.inspect')?.disabled===false")
+    const command = (method:string,params:object)=>worker(`chrome.debugger.sendCommand(
+      {tabId:${id}},'${method}',${JSON.stringify(params)}).then(()=>true)`)
+    // Chrome requires user activation before it shows a real leave prompt.
+    for (const type of ['mousePressed','mouseReleased'])
+      await command('Input.dispatchMouseEvent',{type,x:30,y:30,button:'left',clickCount:1})
+    await worker(`(()=>{
+      globalThis.prompts=0
+      function count(s,event,p) {
+        if (s.tabId===${id} && event==='Page.javascriptDialogOpening' && p.type==='beforeunload')
+          prompts++
+      }
+      chrome.debugger.onEvent.addListener(count)
+      globalThis.stopCounting=()=>chrome.debugger.onEvent.removeListener(count)
+    })()`)
+    try {
+      await popup("document.querySelector('.inspect').click()")
+      await until('first leave prompt',()=>worker('prompts===1'))
+      await wait(5300)
+      assert.equal((await read()).pending,true)
+      await command('Page.handleJavaScriptDialog',{accept:false})
+      const restored = await until('cancelled check to settle',async()=>{
+        const d = await read()
+        return !d.pending && !d.loading && d
+      },3000)
+      assert.equal(restored.issue,undefined)
+      assert.equal(restored.main?.at,initial.main?.at)
+      assert.deepEqual(restored.main?.axes,initial.main?.axes)
+      await fetchResource()
+      await visible("document.querySelector('.inspect')?.disabled===false")
+      await popup("document.querySelector('.inspect').click()")
+      await until('second leave prompt',()=>worker('prompts===2'))
+      await command('Page.handleJavaScriptDialog',{accept:true})
+      assert.equal((await observed(initial.main?.at)).main?.context.secure,true)
+      assert.equal(await attached(),true)
+    } finally {
+      await worker('stopCounting()')
+      await command('Page.handleJavaScriptDialog',{accept:true}).catch(()=>{})
+    }
+    await command('Runtime.evaluate',{expression:'onbeforeunload=null'})
+    await go('/after-edit')
+  })
+
   await t.test('on-demand inspection detaches, retains its snapshot on 204 and clears it on commit',async()=>{
     await visible("document.querySelector('.inspect')?.disabled===false")
     await popup("document.querySelector('.automatic').click()")
@@ -230,5 +276,55 @@ test('built extension in Chrome for Testing',{timeout:90_000},async t=>{
     assert.equal(reconnected.loading,false)
     assert.notEqual(reconnected.issue,'conflict')
     assert.equal((await go('/after-retry')).main?.context.secure,true)
+  })
+
+  // This must run last. Debugging monitor.js itself would prevent idle shutdown.
+  await t.test('a one-time summary survives natural worker shutdown only for the same document',async t=>{
+    await visible("document.querySelector('.inspect')?.disabled===false")
+    await popup("document.querySelector('.automatic').click()")
+    await visible(`document.querySelector('.automatic')?.getAttribute('aria-checked')==='false'`)
+    await until('automatic detach',async()=>!await attached())
+    await popup("document.querySelector('.inspect').click()")
+    const before = await observed()
+    await until('one-time detach',async()=>!await attached())
+    const title = ()=>control<string>(`chrome.action.getTitle({tabId:${id}})`)
+    const key = 'summary.'+id
+    const saved = ()=>control(`chrome.storage.session.get('${key}').then(s=>s['${key}']??null)`)
+    const entry = await until('session summary',saved)
+    assert.doesNotMatch(JSON.stringify(entry),/fixture\.invalid|connectionId|fingerprint|certs|rows/)
+    const cells = `[...document.querySelector('.matrix').querySelectorAll('.tile')].map(e=>[e.className,e.textContent])`
+    await visible(`document.querySelector('.inspect')?.disabled===false &&
+      document.querySelector('.hero')?.textContent.includes(chrome.i18n.getMessage('inspected'))`)
+    const icon = await title()
+    const originalCells = await popup<string[][]>(cells)
+    assert.equal(originalCells.length,4)
+    const popupId = await popup<number>('chrome.tabs.getCurrent().then(t=>t.id)')
+    await control(`chrome.tabs.remove(${popupId})`)
+    for (const path of ['/download','/204','/205']) assert.equal((await abort(path)).main?.at,before.main?.at)
+    await worker.detach()
+    const start = Date.now()
+    await until('natural worker shutdown',async()=>{
+      await wait(500)
+      return !(await send('Target.getTargets')).targetInfos.some(t=>t.type==='service_worker' && t.url.endsWith('/monitor.js'))
+    },60_000)
+    t.diagnostic('Worker stopped after '+((Date.now()-start)/1000).toFixed(1)+' seconds')
+    const restoredId = await control<number>("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(t=>t.id)")
+    await until('popup load',()=>control(`chrome.tabs.get(${restoredId}).then(t=>t.status==='complete')`))
+    const reopened = await attach('page','/popup.html')
+    await until('restored summary in popup',()=>reopened(`document.readyState==='complete' &&
+      document.body?.textContent.includes(chrome.i18n.getMessage('summaryOnly'))`))
+    const after = await read()
+    assert.equal(after.summaryOnly,true)
+    assert.equal(after.main?.at,before.main?.at)
+    assert.deepEqual(after.main?.axes,before.main?.axes)
+    assert.equal(after.main?.overall,before.main?.overall)
+    assert.equal(after.main?.auth,before.main?.auth)
+    assert.equal(await title(),icon)
+    assert.deepEqual(await reopened(cells),originalCells)
+    assert.equal(await attached(),false)
+    assert.equal((await abort('/204')).main?.at,before.main?.at)
+    await control(`chrome.tabs.reload(${id})`)
+    await until('same URL with a new document',async()=>!await saved())
+    assert.equal((await read()).main,undefined)
   })
 })

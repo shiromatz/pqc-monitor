@@ -1,5 +1,6 @@
 import { Page } from './page.ts'
 import { iconFor, type Icon } from './presentation.ts'
+import { fromSummary, summarize, type Summary } from './summary.ts'
 
 export interface Driver {
   securityInfo?: boolean
@@ -8,6 +9,7 @@ export interface Driver {
   configure(id: number, page: Page): Promise<void>
   icon(id: number, value: Icon, estimated?: boolean): Promise<void>
   save(enabled: boolean, manual: boolean): Promise<void>
+  saveSummary?(id:number, summary?:Summary): Promise<void>
 }
 interface Slot {
   page: Page
@@ -16,6 +18,7 @@ interface Slot {
   icon?: Icon
   estimated?: boolean
   once?: 'running' | 'finished'
+  summaryOnly?: boolean
   deadline?: ReturnType<typeof setTimeout>
 }
 
@@ -59,6 +62,38 @@ export class Sessions {
     void this.paint(id,slot)
   }
 
+  restore(id:number, origin:string, documentId:string, saved:Summary) {
+    if (!this.enabled || !this.manual || this.slots.has(id) || !origin || saved.documentId !== documentId) return false
+    const page = new Page(() => {})
+    page.documentId = documentId
+    page.snapshot.main = fromSummary(saved,origin)
+    const slot:Slot = {page,owned:false,once:'finished',summaryOnly:true}
+    this.slots.set(id,slot)
+    void this.paint(id,slot)
+    return true
+  }
+
+  private remember(id:number, slot:Slot) {
+    const {documentId,snapshot} = slot.page
+    const save = this.driver.saveSummary
+    if (!documentId || !snapshot.main || !save) return
+    const summary = summarize(documentId,snapshot.main)
+    void this.serial(id,() => save(id,summary))
+  }
+
+  // The CDP result and webNavigation commit may arrive in either order.
+  committed(id:number, documentId:string) {
+    const slot = this.slots.get(id)
+    if (!slot) return
+    if (slot.once === 'finished' && slot.page.documentId) {
+      if (slot.page.documentId !== documentId) void this.remove(id)
+      return
+    }
+    slot.page.documentId = documentId
+    if (slot.once === 'finished') this.remember(id,slot)
+    this.repaint(id)
+  }
+
   private finish(id:number, slot:Slot, issue?:string) {
     if (this.slots.get(id) !== slot || slot.once !== 'running') return
     slot.once = 'finished'
@@ -68,6 +103,7 @@ export class Sessions {
       slot.page.reset()
     }
     slot.page.finish()
+    if (!issue) this.remember(id,slot)
     void this.serial(id,() => this.release(id,slot))
   }
 
@@ -158,6 +194,8 @@ export class Sessions {
     this.slots.delete(id)
     clearTimeout(slot.deadline)
     slot.page.cancelTimers()
+    const save = this.driver.saveSummary
+    if (slot.once === 'finished' && save) void this.serial(id,() => save(id))
     if (!closed) void this.driver.icon(id,'neutral').catch(() => {})
     return this.serial(id,async () => {
       await this.release(id,slot)

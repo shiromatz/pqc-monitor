@@ -85,7 +85,11 @@ New tabs can attach as soon as the monitoring preference is available. They take
 
 If `Network.requestWillBeSent` is missing, a top-level `Document` response can still match the committed page by frame ID, loader ID and URL excluding the fragment. The monitor keeps the matching key in memory for up to 30 seconds. It requires a connection ID and response time for direct network evidence. It never invents a request time for certificate matching. Only a known main navigation with both certificate captures can yield an estimate. Restored pages, cached responses and service worker responses cannot establish a new network result.
 
-The popup has one cache-bypassing reload button. With **Auto-monitor** on, the selected tab stays attached. With it off, the session releases its debugger after the main response and certificate comparison, on failure, or after 15 seconds. The detached snapshot lives in worker memory until the next document commits, stop, switch change, tab closure or worker restart. Switching on waits for the selected tab’s listener or an attachment error. Only the button explicitly reloads the tab.
+Only the inspection button requests a cache-bypassing reload. With **Auto-monitor** on, the selected tab stays attached. Switching on waits for that tab’s listener or an attachment error. If the user cancels a `beforeunload` prompt, the monitor discards the provisional navigation and resumes tracking the original document. It pauses the five-second start timer while the prompt is open. If no main request starts, it checks that the previous frame and loader are still active and no new URL is pending before restoring the result. The timer ends when the main request starts.
+
+With **Auto-monitor** off, the debugger disconnects after the main response and certificate comparison, on failure or after 15 seconds. The extension saves a [summary](../../src/summary.ts) of a completed check in [session storage](https://developer.chrome.com/docs/extensions/reference/api/storage#property-session). It includes the tab and document IDs, observation time, protocol and algorithm labels, assessment reasons, estimates and verdicts. URLs, origins, other requests, connection IDs, certificates, fingerprints and NetLog data stay out of the summary.
+
+When the extension worker restarts, it checks the active top frame’s document ID in the same tab before restoring the popup and icon. A new document, another inspection, a mode change, stopping monitoring or closing the tab clears the previous result. A cancelled navigation, download or no-content response can leave the same document in place. Chrome clears session storage on browser restart and when the extension is disabled, reloaded or updated.
 
 For an explicit HTTPS check with site access the extension requests [Network.setBypassServiceWorker](https://chromedevtools.github.io/devtools-protocol/tot/Network/#method-setBypassServiceWorker) on that tab. It requests restoration on the main response or commit, cancellation, a change of origin or permissions, failure, or a 15-second timeout. Ordinary reloads leave service worker routing alone. A worker response can carry the script's TLS information even when Chrome reports a network source. The popup explains the source and suppresses those TLS details.
 
@@ -231,21 +235,23 @@ Chrome's [diagnostic](https://chromium.googlesource.com/chromium/src/+/25e6f1fd8
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 35 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 37 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
 The [CI workflow](../../.github/workflows/ci.yml) runs the standard build in a separate browser test after the Node.js tests. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
 
-On Windows, all seven [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
+On Windows, all nine [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
 
 - A tab and a dedicated worker both used the configured network limits. Chrome omitted the 1 KiB POST payloads from the observed events while both responses reached the page and appeared in the traffic count.
 - An attachment response and HTTP 204 and 205 kept the original observation and subsequent resource tracking. Chrome denied downloads for this test, so it did not check file saving.
 - A cookie redirect to the same URL produced the same classical certificate estimate as a direct response.
 - The popup kept its open details, explanation, keyboard focus and scroll position through a resource update and load completion. The test opened the popup page in an inactive tab.
 - With a 400 ms server delay, both certificate commands ran between enabling and disabling Fetch.
+- Chrome kept the leave prompt open for over five seconds. Cancelling restored the previous assessment and observation time. The page continued to report resources, and accepting the second prompt produced a new HTTPS observation.
 - An on-demand check detached the debugger, kept the result on HTTP 204 and cleared it on the next document commit.
 - A debugger session opened from the extension’s control page blocked a second attachment. After we released the first session, **Reconnect this tab** restored monitoring without a reload. The next navigation produced a secure observation.
+- With the test debugger detached from the extension worker, the worker stopped after 30.3 seconds. Reopening the popup restored the same four cells, observation time, authentication and overall verdicts, and toolbar title. A download and HTTP 204 and 205 left the document in place. Reloading the same URL cleared the summary.
 
 In a separate local TLS 1.2 test with the same browser, `TLS_RSA_WITH_AES_128_GCM_SHA256` and `TLS_RSA_WITH_AES_128_CBC_SHA` both showed red for static RSA. The cipher cell was green for GCM and yellow for CBC. For `TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`, Chrome reported X25519 and an RSA-PSS signature. Only the cipher cell was yellow.
 

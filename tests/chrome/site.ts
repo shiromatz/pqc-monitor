@@ -73,6 +73,7 @@ export async function startSite(dir:string) {
     res.writeHead(200,{'Content-Type':'text/html'})
     const icon = path === '/slow' ? '/favicon.ico' : 'data:,'
     res.end('<!doctype html><link rel="icon" href="'+icon+'"><p>Local test</p>'+
+      (path === '/edited' ? '<script>onbeforeunload=e=>{e.preventDefault();e.returnValue=true}</script>' : '')+
       (path === '/loading' ? '<img src="/hold.png">' : ''))
   })
   await new Promise<void>((resolve,reject)=>{

@@ -11,6 +11,9 @@
   "inspected": {
     "message": "One-time check · Main page"
   },
+  "summaryOnly": {
+    "message": "Showing the saved summary for this page. Check again to see certificate details and other traffic."
+  },
   "manualHint": {
     "message": "Save edits first. Monitoring ends after this check."
   },

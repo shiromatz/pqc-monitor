@@ -3,6 +3,7 @@ import { Page, site } from './page.ts'
 import { icons, iconTitle, type Icon } from './presentation.ts'
 import { Sessions } from './sessions.ts'
 import { FaviconHold } from './favicon.ts'
+import type { Summary } from './summary.ts'
 
 const send = <T extends object = object>(target: chrome.debugger.DebuggerSession, method: string, args = {}) =>
   chrome.debugger.sendCommand<object,T>(target,method,args)
@@ -83,6 +84,12 @@ function setAction(tabId: number, value: Icon, estimated = false) {
 }
 
 declare const ENABLE_SECURITY_INFO: boolean
+// Debugger ownership uses bare tab IDs. Detaching must leave results intact.
+const summaryKey = (id:number) => 'summary.'+id
+function saveSummary(id:number, summary?:Summary) {
+  const key = summaryKey(id)
+  return summary ? chrome.storage.session.set({[key]:summary}) : chrome.storage.session.remove(key)
+}
 const sessions = new Sessions({
   securityInfo: ENABLE_SECURITY_INFO,
   attach: id => chrome.debugger.attach({tabId:id},'1.3'),
@@ -117,6 +124,7 @@ const sessions = new Sessions({
     await chrome.storage.session.set({[String(tabId)]:true})
   },
   icon: setAction,
+  saveSummary,
   save: (enabled,manual) => chrome.storage.local.set({enabled,manual})
 })
 function current(id:number) {
@@ -162,9 +170,21 @@ async function scan(priority?: number) {
 }
 
 let canceled = false
-const ready = chrome.storage.local.get({enabled:true,manual:false}).then(s => {
+const ready = chrome.storage.local.get({enabled:true,manual:false}).then(async s => {
   sessions.manual = !!s.manual
   sessions.enabled = !!s.enabled && !canceled
+  if (!sessions.enabled || !sessions.manual) return
+  // Restore before either the startup scan or a popup can reset the icon.
+  const stored = await chrome.storage.session.get(null).catch(() => ({}))
+  await Promise.all(Object.entries(stored).map(async ([key,value]) => {
+    if (!key.startsWith('summary.')) return
+    const id = Number(key.slice('summary.'.length))
+    const frame = await chrome.webNavigation.getFrame({tabId:id,frameId:0}).catch(() => null)
+    // A cancelled navigation can set errorOccurred without replacing the document.
+    if (frame?.documentLifecycle === 'active' &&
+        sessions.restore(id,site(frame.url),frame.documentId,value as Summary)) return
+    await saveSummary(id).catch(() => {})
+  }))
 })
 // Newly created tabs only need the user's preference, not the startup scan.
 void ready.then(() => scan())
@@ -179,7 +199,7 @@ chrome.tabs.onUpdated.addListener((id,change,t) => {
     void ready.then(() => targetTab(t))
 })
 function closed(id: number) {
-  void sessions.remove(id,true)
+  void ready.then(() => sessions.remove(id,true))
   void chrome.storage.session.remove(String(id))
 }
 chrome.tabs.onRemoved.addListener(closed)
@@ -207,31 +227,38 @@ chrome.webNavigation.onBeforeNavigate.addListener(d => {
 chrome.webNavigation.onCommitted.addListener(d => {
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
   const slot = sessions.slots.get(d.tabId)
-  if (slot?.once === 'finished' && leavingSnapshot.has(slot.page)) {
+  if (!slot) {
+    // A navigation can itself wake the worker while getFrame is in flight.
+    void ready.then(() => {
+      const restored = sessions.slots.get(d.tabId)
+      if (restored?.summaryOnly && restored.page.documentId !== d.documentId) void sessions.remove(d.tabId)
+    })
+    return
+  }
+  if (!site(d.url) || (slot.once === 'finished' && leavingSnapshot.has(slot.page))) {
     void sessions.remove(d.tabId)
     return
   }
-  const page = current(d.tabId)
-  if (!page) return
-  if (!site(d.url)) { void sessions.remove(d.tabId); return }
-  page.documentId = d.documentId
-  sessions.repaint(d.tabId)
+  sessions.committed(d.tabId,d.documentId)
 })
+async function stillOnPrevious(id:number, page:Page) {
+  const epoch = page.epoch
+  const [tab,tree] = await Promise.all([chrome.tabs.get(id),
+    send<Protocol.Page.GetFrameTreeResponse>({tabId:id},'Page.getFrameTree')
+  ])
+  const frame = tree?.frameTree.frame
+  return current(id) === page && page.epoch === epoch && page.navigatingAway &&
+    !tab.pendingUrl && !!frame && frame.id === page.root && frame.loaderId === page.priorLoader
+}
+
 chrome.webNavigation.onErrorOccurred.addListener(d => {
   const page = current(d.tabId)
   if (!page || d.frameId !== 0 || page.snapshot.main || d.timeStamp < page.started) return
   // A late error for a superseded request has no CDP request ID. Verify
   // that the previous document is still live and no newer load is pending.
   if (page.navigatingAway) {
-    const epoch = page.epoch
-    void Promise.all([chrome.tabs.get(d.tabId),
-      send<Protocol.Page.GetFrameTreeResponse>({tabId:d.tabId},'Page.getFrameTree')
-    ]).then(([tab,tree]) => {
-      if (!tree) return
-      const frame = tree.frameTree.frame
-      if (current(d.tabId) === page && page.epoch === epoch && page.navigatingAway &&
-          !tab.pendingUrl && frame.id === page.root && frame.loaderId === page.priorLoader)
-        page.failedNavigation()
+    void stillOnPrevious(d.tabId,page).then(same => {
+      if (same) page.failedNavigation()
     }).catch(() => {})
   } else if (!page.documentId) page.failedNavigation()
 })
@@ -278,6 +305,12 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
   const session = s.sessionId ?? ''
   if (session && !page.hasChild(session)) return
   switch (method) {
+    case 'Page.javascriptDialogOpening':
+      if (!session && params.type === 'beforeunload') page.beforeUnloadOpened(String(params.frameId))
+      break
+    case 'Page.javascriptDialogClosed':
+      if (!session) page.dialogClosed(String(params.frameId),params.result === true)
+      break
     case 'Target.attachedToTarget': {
       const {sessionId} = params as unknown as Protocol.Target.AttachedToTargetEvent
       page.children.add(sessionId)
@@ -353,7 +386,7 @@ async function details(id: number) {
   const pending = !sessions.manual && !base.issue && (page.navigatingAway ||
     (main?.context.evidence === 'network' ? !page.settled : tab.status === 'loading'))
   const issue = base.issue ?? (!pending && !main && !sessions.manual ? page.missingReason : undefined)
-  return {...base,...snapshot,issue,warning,pending}
+  return {...base,...snapshot,summaryOnly:slot.summaryOnly,issue,warning,pending}
 }
 chrome.runtime.onMessage.addListener((message,sender,respond) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('popup.html'))) return
@@ -385,6 +418,7 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
           const live = await chrome.tabs.get(message.id)
           if (current(message.id) !== page || page.epoch !== epoch || live.url !== tab.url || live.pendingUrl ||
               sessions.manual !== manual || !sessions.enabled) throw Error()
+          if (!manual) page.waitForReload(() => stillOnPrevious(message.id,page))
           await chrome.tabs.reload(message.id,{bypassCache:true})
         })
       } else return {...await details(message.id),issue:'waiting'}

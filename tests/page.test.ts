@@ -11,6 +11,7 @@ import { FaviconHold } from '../src/favicon.ts'
 import { Collector, limit } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
 import { Sessions, type Driver } from '../src/sessions.ts'
+import { summarize, type Summary } from '../src/summary.ts'
 
 const url = 'https://example.org/a?token=private'
 const frame = (loaderId: string) => ({id:'root',loaderId,url} as Protocol.Page.Frame)
@@ -757,6 +758,103 @@ test('switching back to automatic waits for the network listener and reinspectio
   assert.equal(calls.filter(c=>c.startsWith('attach')).length,2)
   assert.equal(calls.filter(c=>c.startsWith('detach')).length,0)
   await s.set(false)
+})
+
+test('reload recovery waits for a decision and never rolls back a slow or superseding request', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const p = page()
+  navigation(p)
+  p.commit(frame('b'))
+  const original = p.snapshot
+  let resets = 0
+  p.beginInspection()
+  p.restoreWorker = () => { resets++ }
+  p.waitForReload(async()=>true)
+  p.beforeUnloadOpened('root')
+  t.mock.timers.tick(10000)
+  p.dialogClosed('other',false)
+  assert.equal(p.navigatingAway,true)
+  p.dialogClosed('root',false)
+  assert.equal(p.snapshot,original)
+  assert.equal(resets,1)
+
+  p.beginInspection()
+  p.waitForReload(async()=>true)
+  t.mock.timers.tick(5000)
+  await setImmediate()
+  assert.equal(p.snapshot,original)
+  assert.equal(p.navigatingAway,false)
+
+  p.beginInspection()
+  const delayed = Promise.withResolvers<boolean>()
+  p.waitForReload(()=>delayed.promise)
+  t.mock.timers.tick(5000)
+  p.request('',request('c'))
+  delayed.resolve(true)
+  await setImmediate()
+  t.mock.timers.tick(6000)
+  assert.equal(p.navigatingAway,true)
+  p.response('',liveResponse('c'))
+  p.commit(frame('c'))
+  assert.ok(p.snapshot.main)
+  assert.notEqual(p.snapshot,original)
+
+  p.beginInspection()
+  p.waitForReload(async()=>true)
+  p.beforeUnloadOpened('root')
+  p.dialogClosed('root',true)
+  p.request('',request('d'))
+  p.request('',request('e'))
+  t.mock.timers.tick(6000)
+  await setImmediate()
+  assert.equal(p.loader,'e')
+  p.finish()
+})
+
+test('only the main assessment survives restart, bound to the tab and committed document', async () => {
+  const store = new Map<number,Summary>()
+  const driver:Driver = {
+    attach:async()=>{}, detach:async()=>{}, configure:async(_,p)=>p.commit(frame('a')),
+    icon:async()=>{}, save:async()=>{},
+    saveSummary:async(id,summary)=>{ if (summary) store.set(id,summary); else store.delete(id) }
+  }
+  const s = new Sessions(driver)
+  await s.set(true,true)
+  for (const id of [1,2]) {
+    await s.inspect(id,async()=>{
+      const p = s.slots.get(id)!.page
+      if (id===1) s.committed(id,'doc1')
+      navigation(p)
+      p.commit(frame('b'))
+    })
+    if (id===2) s.committed(id,'doc2')
+  }
+  await setImmediate()
+  assert.equal(store.size,2)
+  const main = s.slots.get(1)!.page.snapshot.main!
+  const summary = summarize('doc1',{...main,candidate:{...noChain(),certs:[
+    {role:'leaf',fingerprint:'private',key:main.axes.group,signature:main.axes.handshake}
+  ]}})
+  assert.deepEqual(store.get(1),summary)
+  assert.doesNotMatch(JSON.stringify(summary),/example\.org|private|secret|connectionId|fingerprint|certs|rows/)
+  const next = new Sessions(driver)
+  await next.set(true,true)
+  assert.equal(next.restore(1,main.origin,'new-document',summary),false)
+  assert.equal(next.restore(1,main.origin,'doc1',summary),true)
+  assert.equal(next.restore(2,main.origin,'doc2',store.get(2)!),true)
+  const slot = next.slots.get(1)!
+  assert.equal(slot.summaryOnly,true)
+  assert.equal(slot.owned,false)
+  assert.deepEqual(slot.page.snapshot.main?.axes,main.axes)
+  assert.equal(slot.page.snapshot.main?.connectionId,undefined)
+  next.committed(1,'doc1')
+  assert.equal(next.slots.get(1),slot)
+  next.committed(1,'different')
+  await setImmediate()
+  assert.equal(store.has(1),false)
+  assert.equal(store.has(2),true)
+  await next.set(true,false)
+  assert.equal(store.size,0)
 })
 
 test('on demand ignores other tabs and detaches after the main response, failure and timeout', async t => {

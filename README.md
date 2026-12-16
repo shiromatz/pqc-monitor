@@ -36,6 +36,8 @@ Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**
 
 Monitoring starts in regular windows. Chrome shows a debugging banner while the extension is attached. Use **Reload and inspect without cache** to check the current tab. Turn off **Auto-monitor** to connect only during a check. **Stop monitoring** disconnects all tabs and pauses both kinds of checks. Select any check name for an explanation. The popup uses Japanese when Chrome's UI language is Japanese and English otherwise.
 
+After a one-time check, the four results remain available for that document even if Chrome stops the extension worker. See [data handling](docs/en/architecture.md#data-handling) for what the session summary contains and when it is cleared.
+
 ## Documentation
 
 English is the authoritative version. Each guide links to its Japanese translation.

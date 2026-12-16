@@ -37,6 +37,9 @@ The manifest and package currently use version `0.1.0`.
 
 ### Fixed
 
+- Restore the main assessment and observation time for the same document after the extension worker stops. Save only a one-time summary in session storage.
+- Restore the previous observation and allow another check when the user cancels Chrome's leave prompt during automatic monitoring.
+
 - Recognize static RSA key exchange in TLS 1.2 when Chrome reports RSA without a group. Keep the absent handshake signature unconfirmed.
 - Skip the 250 ms response matching delay in standard builds. Preserve the two certificate reads and the optional securityInfo build’s matching interval.
 - Keep the current page’s result and continue monitoring its requests when a download, cancellation or HTTP 204 or 205 response leaves that page in place.
