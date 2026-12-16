@@ -1,0 +1,331 @@
+{
+  "appName": {
+    "message": "QuantumLens"
+  },
+  "description": {
+    "message": "See the key exchange, handshake signature, certificate chain and cipher used by the current page."
+  },
+  "neutral": {
+    "message": "Monitoring off or page out of scope"
+  },
+  "yellow": {
+    "message": "Assessment incomplete"
+  },
+  "green": {
+    "message": "Post-quantum readiness confirmed"
+  },
+  "red": {
+    "message": "Component or connection failed assessment"
+  },
+  "intro": {
+    "message": "See what protects this page"
+  },
+  "welcomeText": {
+    "message": "QuantumLens automatically checks four parts of the page’s TLS connection for post-quantum readiness. Pin it from the Extensions menu to see the result as you browse."
+  },
+  "warningBar": {
+    "message": "Chrome shows a debugging banner during monitoring. Canceling it stops monitoring for all tabs until you resume it here."
+  },
+  "welcomePrivacy": {
+    "message": "Analysis stays in this browser. Open the icon to see the evidence. If the first response was missed, reload the page when convenient."
+  },
+  "stop": {
+    "message": "Stop monitoring"
+  },
+  "resume": {
+    "message": "Resume monitoring"
+  },
+  "stopped": {
+    "message": "Monitoring is off for all tabs."
+  },
+  "outside": {
+    "message": "This page is outside the monitoring scope."
+  },
+  "failed": {
+    "message": "The page or its connection could not be read."
+  },
+  "conflict": {
+    "message": "Could not monitor this tab. Another debugger may be connected. Stop and resume monitoring to retry."
+  },
+  "waiting": {
+    "message": "No main page response observed yet. Reloading the page may help."
+  },
+  "monitoring": {
+    "message": "Monitoring on · Main page"
+  },
+  "observed": {
+    "message": "Last observed $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "network": {
+    "message": "Network response"
+  },
+  "cache": {
+    "message": "Cached response. Values describe the earlier fetch."
+  },
+  "worker": {
+    "message": "Service worker response. A fresh TLS connection is unconfirmed."
+  },
+  "unobserved": {
+    "message": "No direct network evidence."
+  },
+  "plain": {
+    "message": "This response was received over unencrypted HTTP."
+  },
+  "broken": {
+    "message": "Chrome reported a connection security problem. This is separate from quantum resistance."
+  },
+  "reused": {
+    "message": "Chrome reused a connection. The signature may relate to an earlier handshake."
+  },
+  "group": {
+    "message": "Key exchange"
+  },
+  "handshake": {
+    "message": "Handshake signature"
+  },
+  "chain": {
+    "message": "Certificate chain"
+  },
+  "cipher": {
+    "message": "Symmetric encryption"
+  },
+  "auth": {
+    "message": "Server authentication"
+  },
+  "authGreen": {
+    "message": "Confirmed"
+  },
+  "authRed": {
+    "message": "Issue found"
+  },
+  "authYellow": {
+    "message": "Incomplete"
+  },
+  "hybrid": {
+    "message": "Hybrid exchange with standardized ML-KEM."
+  },
+  "legacy": {
+    "message": "Earlier Kyber draft. Standard compliance unconfirmed."
+  },
+  "classical": {
+    "message": "This scheme uses classical public-key cryptography."
+  },
+  "tlsDraft": {
+    "message": "Post-quantum signature. Final TLS specification unconfirmed."
+  },
+  "pqAlgorithm": {
+    "message": "Standardized post-quantum algorithm."
+  },
+  "missing": {
+    "message": "Chrome did not report the algorithm."
+  },
+  "unlisted": {
+    "message": "Unrecognized algorithm or code."
+  },
+  "noSignature": {
+    "message": "No signature reported. The session may have resumed or used a PSK."
+  },
+  "noCipher": {
+    "message": "No encryption."
+  },
+  "weak": {
+    "message": "This obsolete cipher fails the assessment."
+  },
+  "aes128": {
+    "message": "128-bit AES key. Meets the symmetric criterion."
+  },
+  "aes256": {
+    "message": "256-bit AES key. Larger key-search margin."
+  },
+  "chacha": {
+    "message": "256-bit AEAD. Evaluated separately from AES categories."
+  },
+  "classicLeaf": {
+    "message": "The server certificate for this response uses a classical key."
+  },
+  "classicPath": {
+    "message": "The verified path requires classical cryptography."
+  },
+  "pathUnknown": {
+    "message": "Chrome’s actual trust path could not be confirmed."
+  },
+  "verified": {
+    "message": "All necessary links in the verified path meet the criteria."
+  },
+  "referenceOnly": {
+    "message": "Origin lookup only. These certificates cannot determine this response’s verdict."
+  },
+  "noInfo": {
+    "message": "No matching certificate data. Chrome or site access may restrict this API."
+  },
+  "ambiguous": {
+    "message": "Certificate could not be uniquely matched to this response."
+  },
+  "noPermission": {
+    "message": "Site access was not granted."
+  },
+  "noApi": {
+    "message": "Chrome did not accept the certificate API."
+  },
+  "badParams": {
+    "message": "Invalid or unsupported algorithm parameters."
+  },
+  "noDer": {
+    "message": "Certificate bytes unavailable."
+  },
+  "invalidDer": {
+    "message": "Could not parse the certificate."
+  },
+  "leafOnly": {
+    "message": "Server certificate only"
+  },
+  "partial": {
+    "message": "Path unconfirmed"
+  },
+  "unavailable": {
+    "message": "Unavailable"
+  },
+  "web": {
+    "message": "Matched certificates ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "reference": {
+    "message": "Reference certificates ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "leaf": {
+    "message": "Server certificate"
+  },
+  "intermediate": {
+    "message": "Intermediate CA"
+  },
+  "anchor": {
+    "message": "Trust anchor"
+  },
+  "unspecified": {
+    "message": "Role unconfirmed"
+  },
+  "certTitle": {
+    "message": "$INDEX$ · $ROLE$",
+    "placeholders": {
+      "index": {
+        "content": "$1"
+      },
+      "role": {
+        "content": "$2"
+      }
+    }
+  },
+  "publicKey": {
+    "message": "Public key"
+  },
+  "certSignature": {
+    "message": "Certificate signature"
+  },
+  "algorithm": {
+    "message": "$FIELD$ · $NAME$ · $STATUS$",
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      },
+      "status": {
+        "content": "$3"
+      }
+    }
+  },
+  "statusClassical": {
+    "message": "Classical"
+  },
+  "statusUnknown": {
+    "message": "Unknown"
+  },
+  "statusPqc": {
+    "message": "Post-quantum"
+  },
+  "statusHybrid": {
+    "message": "Hybrid"
+  },
+  "statusDraft": {
+    "message": "Provisional"
+  },
+  "statusWeak": {
+    "message": "Weak"
+  },
+  "statusClear": {
+    "message": "Unencrypted"
+  },
+  "statusAdequate": {
+    "message": "Adequate"
+  },
+  "statusStrong": {
+    "message": "Strong"
+  },
+  "scope": {
+    "message": "Only the browser-to-endpoint connection is assessed. Key exchange matters for future decryption. Authentication matters for impersonation. A reported signature need not be new."
+  },
+  "limits": {
+    "message": "Frames, workers, WebSocket and WebTransport may be incomplete. Client certificates, delegated credentials, PSK origin and early data are not assessed."
+  },
+  "observations": {
+    "message": "Other observed traffic ($COUNT$ groups)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "resource": {
+    "message": "Resource"
+  },
+  "frame": {
+    "message": "Frame"
+  },
+  "redirect": {
+    "message": "Redirect"
+  },
+  "main": {
+    "message": "Main page"
+  },
+  "row": {
+    "message": "$ROLE$ · $COUNT$ responses · $VERDICT$",
+    "placeholders": {
+      "role": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "verdict": {
+        "content": "$3"
+      }
+    }
+  },
+  "mixed": {
+    "message": "Some other responses failed or lack evidence. They do not change the main icon."
+  },
+  "omitted": {
+    "message": "Some observations were omitted."
+  },
+  "partialAuth": {
+    "message": "Key exchange is hybrid, but server authentication has a known issue."
+  },
+  "oldTls": {
+    "message": "Legacy TLS protocol detected."
+  }
+}

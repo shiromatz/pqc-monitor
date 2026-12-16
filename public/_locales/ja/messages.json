@@ -1,0 +1,331 @@
+{
+  "appName": {
+    "message": "QuantumLens"
+  },
+  "description": {
+    "message": "現在のページで使われた鍵交換、ハンドシェイク署名、証明書チェーン、共通鍵暗号の耐量子対応を表示します。"
+  },
+  "neutral": {
+    "message": "監視停止中または対象外"
+  },
+  "yellow": {
+    "message": "未確認あり"
+  },
+  "green": {
+    "message": "耐量子対応を確認"
+  },
+  "red": {
+    "message": "非対応または接続に問題あり"
+  },
+  "intro": {
+    "message": "このページの通信を調べる"
+  },
+  "welcomeText": {
+    "message": "QuantumLens はページ本体のTLS通信について、4つの項目から耐量子対応を自動判定します。拡張機能メニューからピン留めすると、結果をいつでも確認できます。"
+  },
+  "warningBar": {
+    "message": "監視中はChromeのデバッグ警告バーが表示されます。バーでキャンセルすると全タブの監視が停止します。再開するには拡張機能を開いてください。"
+  },
+  "welcomePrivacy": {
+    "message": "解析はブラウザー内で行います。アイコンをクリックすると根拠が表示されます。最初の応答を観測できなかった場合は、必要に応じてページを再読み込みしてください。"
+  },
+  "stop": {
+    "message": "監視を停止"
+  },
+  "resume": {
+    "message": "監視を再開"
+  },
+  "stopped": {
+    "message": "すべてのタブで監視を停止しています。"
+  },
+  "outside": {
+    "message": "このページは監視対象外です。"
+  },
+  "failed": {
+    "message": "ページまたは接続情報を取得できませんでした。"
+  },
+  "conflict": {
+    "message": "このタブを監視できません。別のデバッガーが接続している可能性があります。監視を停止してから再開すると再試行できます。"
+  },
+  "waiting": {
+    "message": "ページ本体の応答はまだ観測されていません。再読み込みすると取得できる場合があります。"
+  },
+  "monitoring": {
+    "message": "監視中・ページ本体"
+  },
+  "observed": {
+    "message": "最終観測 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "network": {
+    "message": "ネットワーク応答"
+  },
+  "cache": {
+    "message": "キャッシュからの応答です。取得時の情報を表示しています。"
+  },
+  "worker": {
+    "message": "Service Workerによる応答です。新しいTLS接続は確認できません。"
+  },
+  "unobserved": {
+    "message": "ネットワークからの取得を確認できません。"
+  },
+  "plain": {
+    "message": "この応答は平文HTTPで取得されました。"
+  },
+  "broken": {
+    "message": "Chromeが接続の安全性に問題を検出しました。耐量子性とは別の問題です。"
+  },
+  "reused": {
+    "message": "接続が再利用されました。署名は以前のハンドシェイクに関連する可能性があります。"
+  },
+  "group": {
+    "message": "鍵交換"
+  },
+  "handshake": {
+    "message": "ハンドシェイク署名"
+  },
+  "chain": {
+    "message": "証明書チェーン"
+  },
+  "cipher": {
+    "message": "共通鍵暗号"
+  },
+  "auth": {
+    "message": "サーバー認証"
+  },
+  "authGreen": {
+    "message": "適合を確認"
+  },
+  "authRed": {
+    "message": "非対応・問題あり"
+  },
+  "authYellow": {
+    "message": "未確認あり"
+  },
+  "hybrid": {
+    "message": "標準のML-KEMを組み合わせたハイブリッド鍵交換です。"
+  },
+  "legacy": {
+    "message": "旧Kyberドラフトです。標準への適合は未確認です。"
+  },
+  "classical": {
+    "message": "従来型の公開鍵暗号を使っています。"
+  },
+  "tlsDraft": {
+    "message": "耐量子署名ですが、TLSでの適用仕様の確定を確認できません。"
+  },
+  "pqAlgorithm": {
+    "message": "標準化された耐量子方式です。"
+  },
+  "missing": {
+    "message": "Chromeから方式を取得できませんでした。"
+  },
+  "unlisted": {
+    "message": "未登録の方式またはコードです。"
+  },
+  "noSignature": {
+    "message": "署名情報がありません。セッション再開や事前共有鍵（PSK）の可能性があります。"
+  },
+  "noCipher": {
+    "message": "暗号化されていません。"
+  },
+  "weak": {
+    "message": "評価基準を満たさない旧式の暗号です。"
+  },
+  "aes128": {
+    "message": "128ビットのAES鍵です。共通鍵暗号の基準に適合します。"
+  },
+  "aes256": {
+    "message": "256ビットのAES鍵です。鍵探索に対する余裕が大きい方式です。"
+  },
+  "chacha": {
+    "message": "256ビット鍵の認証付き暗号です。AESのカテゴリとは別に評価します。"
+  },
+  "classicLeaf": {
+    "message": "この応答に紐づいたサーバー証明書の公開鍵は従来方式です。"
+  },
+  "classicPath": {
+    "message": "検証済み経路の必須要素に従来方式があります。"
+  },
+  "pathUnknown": {
+    "message": "Chromeが検証した信頼経路は確認できません。"
+  },
+  "verified": {
+    "message": "検証済み経路の必須要素はすべて適合しています。"
+  },
+  "referenceOnly": {
+    "message": "接続先から検索した参考証明書です。この応答の判定には使いません。"
+  },
+  "noInfo": {
+    "message": "対応する証明書情報がありません。Chromeの機能やサイトへのアクセス権による制限が考えられます。"
+  },
+  "ambiguous": {
+    "message": "証明書と応答を一意に対応付けられませんでした。"
+  },
+  "noPermission": {
+    "message": "サイトへのアクセス権が付与されていません。"
+  },
+  "noApi": {
+    "message": "Chromeで証明書取得APIを利用できません。"
+  },
+  "badParams": {
+    "message": "方式のパラメーターが不正または未対応です。"
+  },
+  "noDer": {
+    "message": "証明書のDERデータを取得できません。"
+  },
+  "invalidDer": {
+    "message": "証明書を解析できませんでした。"
+  },
+  "leafOnly": {
+    "message": "サーバー証明書のみ"
+  },
+  "partial": {
+    "message": "経路未確認"
+  },
+  "unavailable": {
+    "message": "未取得"
+  },
+  "web": {
+    "message": "応答に紐づいた証明書（$COUNT$ 枚）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "reference": {
+    "message": "参考証明書（$COUNT$ 枚）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "leaf": {
+    "message": "サーバー証明書"
+  },
+  "intermediate": {
+    "message": "中間CA"
+  },
+  "anchor": {
+    "message": "信頼アンカー"
+  },
+  "unspecified": {
+    "message": "役割未確認"
+  },
+  "certTitle": {
+    "message": "$INDEX$ 枚目・$ROLE$",
+    "placeholders": {
+      "index": {
+        "content": "$1"
+      },
+      "role": {
+        "content": "$2"
+      }
+    }
+  },
+  "publicKey": {
+    "message": "公開鍵"
+  },
+  "certSignature": {
+    "message": "証明書の署名"
+  },
+  "algorithm": {
+    "message": "$FIELD$・$NAME$・$STATUS$",
+    "placeholders": {
+      "field": {
+        "content": "$1"
+      },
+      "name": {
+        "content": "$2"
+      },
+      "status": {
+        "content": "$3"
+      }
+    }
+  },
+  "statusClassical": {
+    "message": "従来方式"
+  },
+  "statusUnknown": {
+    "message": "不明"
+  },
+  "statusPqc": {
+    "message": "耐量子"
+  },
+  "statusHybrid": {
+    "message": "ハイブリッド"
+  },
+  "statusDraft": {
+    "message": "暫定方式"
+  },
+  "statusWeak": {
+    "message": "弱い方式"
+  },
+  "statusClear": {
+    "message": "平文"
+  },
+  "statusAdequate": {
+    "message": "適合"
+  },
+  "statusStrong": {
+    "message": "適合・余裕大"
+  },
+  "scope": {
+    "message": "観測範囲はブラウザーから接続先までです。鍵交換は将来の解読、認証はなりすましへの耐性に関わります。署名が毎回新しく生成されたとは限りません。"
+  },
+  "limits": {
+    "message": "別プロセスのフレーム、ワーカー、WebSocket、WebTransportなどには観測漏れがあり得ます。クライアント認証、委任資格情報、PSKの由来、早期データは評価対象外です。"
+  },
+  "observations": {
+    "message": "その他の観測した通信（$COUNT$ グループ）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "resource": {
+    "message": "リソース"
+  },
+  "frame": {
+    "message": "フレーム"
+  },
+  "redirect": {
+    "message": "リダイレクト"
+  },
+  "main": {
+    "message": "ページ本体"
+  },
+  "row": {
+    "message": "$ROLE$・$COUNT$ 件・$VERDICT$",
+    "placeholders": {
+      "role": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "verdict": {
+        "content": "$3"
+      }
+    }
+  },
+  "mixed": {
+    "message": "ほかの通信に非対応または未確認の項目があります。ページ本体のアイコンには反映されません。"
+  },
+  "omitted": {
+    "message": "一部の観測結果を省略しました。"
+  },
+  "partialAuth": {
+    "message": "鍵交換はハイブリッドですが、サーバー認証には問題があります。"
+  },
+  "oldTls": {
+    "message": "旧式のTLSプロトコルを検出しました。"
+  }
+}
