@@ -49,6 +49,14 @@ async function bypassWorker(target:chrome.debugger.Debuggee, page:Page) {
   catch { restore() }
 }
 
+// We need response metadata and certificates, never the buffered bodies.
+// Blink treats a zero POST limit as unlimited. Use the smallest positive cap.
+const networkOptions: Protocol.Network.EnableRequest = {
+  maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 1
+}
+const enableNetwork = (target:chrome.debugger.DebuggerSession) =>
+  send(target,'Network.enable',networkOptions)
+
 const autoAttach = {autoAttach:true, waitForDebuggerOnStart:false, flatten:true,
   filter:[{type:'iframe'},{type:'worker'},{type:'shared_worker'},{exclude:true}]}
 async function children(target: chrome.debugger.DebuggerSession, page: Page) {
@@ -95,7 +103,7 @@ const sessions = new Sessions({
     // Subscribe first. Do not spend two protocol round trips waiting for the
     // frame tree while the first document is already in flight.
     const [,,tree] = await Promise.all([
-      send(target,'Network.enable'),
+      enableNetwork(target),
       send(target,'Page.enable'),
       send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree')
     ])
@@ -274,7 +282,7 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       const {sessionId} = params as unknown as Protocol.Target.AttachedToTargetEvent
       page.children.add(sessionId)
       const child = {tabId:s.tabId,sessionId}
-      void send(child,'Network.enable').then(() => children(child,page))
+      void enableNetwork(child).then(() => children(child,page))
         .catch(() => { page.snapshot.omitted = true })
       break
     }

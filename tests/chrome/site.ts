@@ -57,7 +57,18 @@ export async function startSite(dir:string) {
     }
     if (path === '/slow') await wait(400)
     if (path === '/hold.png') { image = res; return }
-    if (path === '/data') return res.writeHead(200,{'Content-Type':'text/plain'}).end('ok')
+    if (path === '/post.js') {
+      return res.writeHead(200,{'Content-Type':'text/javascript'}).end(`
+        onmessage = async () => {
+          const response = await fetch('/data',{method:'POST',body:'x'.repeat(1024)})
+          postMessage(await response.text())
+        }
+      `)
+    }
+    if (path === '/data') {
+      req.resume()
+      return res.writeHead(200,{'Content-Type':'text/plain'}).end('ok')
+    }
     if (path === '/favicon.ico') return res.writeHead(204).end()
     res.writeHead(200,{'Content-Type':'text/html'})
     const icon = path === '/slow' ? '/favicon.ico' : 'data:,'

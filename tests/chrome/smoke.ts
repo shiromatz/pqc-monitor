@@ -31,6 +31,28 @@ test('built extension in Chrome for Testing',{timeout:90_000},async t=>{
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
   await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))
+  // Observe successful subscriptions and payload presence, never body contents.
+  await worker(`(()=>{
+    const send=chrome.debugger.sendCommand
+    const trace=globalThis.networkTrace={subscriptions:[],posts:[]}
+    chrome.debugger.sendCommand=function(target,method,...args){
+      const reply=send.call(this,target,method,...args)
+      if (method==='Network.enable') reply.then(()=>{
+        trace.subscriptions.push({child:!!target.sessionId,options:args[0]})
+      },()=>{})
+      return reply
+    }
+    const observe=(s,method,p)=>{
+      if (method!=='Network.requestWillBeSent' || p.request.method!=='POST') return
+      trace.posts.push({child:!!s.sessionId,body:p.request.postData!==undefined || !!p.request.postDataEntries?.length})
+    }
+    chrome.debugger.onEvent.addListener(observe)
+    globalThis.stopNetworkTrace=()=>{
+      chrome.debugger.sendCommand=send
+      chrome.debugger.onEvent.removeListener(observe)
+      return trace
+    }
+  })()`)
   const id = await control<number>(`chrome.tabs.create({url:'${origin}/',active:true}).then(t=>t.id)`)
   const read = ()=>control<Model>(`chrome.runtime.sendMessage({id:${id}})`)
   const attached = ()=>control<boolean>(`chrome.debugger.getTargets().then(ts=>ts.some(t=>t.tabId===${id} && t.attached))`)
@@ -74,6 +96,28 @@ test('built extension in Chrome for Testing',{timeout:90_000},async t=>{
   }
   await until('automatic monitoring',attached)
   await until('first load',()=>control(`chrome.tabs.get(${id}).then(t=>t.status==='complete' && !t.pendingUrl)`))
+
+  await t.test('tabs and child workers observe requests without buffering the test payloads',async()=>{
+    const evaluate = (expression:string)=>worker(`chrome.debugger.sendCommand({tabId:${id}},'Runtime.evaluate',{
+      expression:${JSON.stringify(expression)},awaitPromise:true,returnByValue:true
+    }).then(r=>r.result.value)`)
+    let trace
+    try {
+      await go('/buffers')
+      await evaluate("globalThis.probe=new Worker('/post.js');true")
+      await until('worker subscription',()=>worker('networkTrace.subscriptions.some(s=>s.child)'))
+      const before = resources(await read())
+      assert.equal(await evaluate("fetch('/data',{method:'POST',body:'x'.repeat(1024)}).then(r=>r.text())"),'ok')
+      assert.equal(await evaluate("new Promise(resolve=>{probe.onmessage=e=>resolve(e.data);probe.postMessage(1)})"),'ok')
+      await until('both responses in the traffic list',async()=>resources(await read())>=before+2)
+    } finally {
+      trace = await worker<{subscriptions:{child:boolean;options:object}[];posts:object[]}>('stopNetworkTrace()')
+    }
+    const options = {maxTotalBufferSize:0,maxResourceBufferSize:0,maxPostDataSize:1}
+    for (const child of [false,true])
+      assert.deepEqual(trace.subscriptions.find(s=>s.child===child)?.options,options)
+    assert.deepEqual(trace.posts,[{child:false,body:false},{child:true,body:false}])
+  })
 
   await t.test('downloads and no-content navigations keep the live document',async()=>{
     const initial = await go('/ready')

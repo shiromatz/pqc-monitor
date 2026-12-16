@@ -20,6 +20,7 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Set the debugger’s response body buffers to zero for tabs and child targets. Limit inline POST data to one byte while retaining TLS observations and response counts.
 - Show a warning for other traffic only when a response has a red overall result. Keep incomplete results in the list.
 - Explain why AES-CBC remains unconfirmed and remove the unused certificate API message.
 - Group the two confidentiality checks in the top row and the two server authentication checks in the bottom row. The tooltip and assessment details follow the same order.

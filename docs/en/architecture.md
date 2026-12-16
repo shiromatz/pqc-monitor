@@ -91,6 +91,8 @@ For an explicit HTTPS check with site access the extension requests [Network.set
 
 The extension does not request or log response bodies, cookies, or authorization headers. URLs used for matching remain in memory until matching or expiry. Pending requests are limited to 256 per API per document and expire after about 30 seconds. Certificate comparisons wait up to 3 seconds. Raw DER is discarded after analysis. Each certificate set is limited to 12 entries, and other traffic to 60 groups. A new document commit, stopping, and tab closure clear the previous observations.
 
+For tabs and attached child targets, the monitor sets both [CDP network buffer limits](https://github.com/ChromeDevTools/devtools-protocol/blob/master/pdl/domains/Network.pdl#L994-L1001) to zero (`maxTotalBufferSize` and `maxResourceBufferSize`). The monitor needs TLS metadata and certificates, so it never requests buffered response bodies. It sets `maxPostDataSize` to one byte because [Blink treats zero as unlimited](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/inspector/inspector_network_agent.cc#L1393-L1406). Very short POST bodies can still appear in events. The extension ignores them. These settings apply to the debugger session. They leave the page’s data stream and Chrome’s HTTP cache policies unchanged.
+
 ## Merkle Tree Certificates
 
 [Chrome's testing instructions](https://googlechrome.github.io/chromerootprogram/cqrp/testing/) describe a test root store for Chrome Canary 152 and later. Test cosigning keys must use ML-DSA-44. Subscriber keys have no equivalent restriction, so identifying an MTC does not identify the handshake signature.
@@ -114,6 +116,23 @@ The optional [local report](usage.md#netlog) reads a user-selected NetLog in the
 ## Chrome observations
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
+
+### Network buffer measurements on 2026-12-16
+
+We compared the standard build at `b9af96f` with the revised build on Windows using headless Chrome for Testing 159.0.8154.107. Each build ran twice with fresh profiles. Four monitored tabs each sent a 1 KiB test POST and then streamed 16 separate 4 MiB binary responses from a loopback HTTPS server. Each response used `Cache-Control: no-store`. The page counted bytes as it consumed the stream and discarded the chunks.
+
+The table shows mean Windows private bytes in MiB, sampled two seconds after each stage. We used `SystemInfo.getProcessInfo` to select processes belonging to the test browser. The renderer columns are a subset of the Chrome totals.
+
+| Measurement | Chrome before | Chrome after | Renderers before | Renderers after |
+| --- | ---: | ---: | ---: | ---: |
+| Before the binary transfers | 501.7 | 513.6 | 246.2 | 258.8 |
+| After 128 MiB | 727.8 | 538.3 | 471.8 | 282.7 |
+| After 256 MiB | 867.7 | 514.2 | 634.7 | 270.6 |
+| After navigating all four tabs | 881.8 | 525.5 | 629.1 | 273.3 |
+
+Renderer growth from baseline to 256 MiB averaged 388.5 MiB before and 11.8 MiB after. The original build started with one fewer renderer. Both builds had 11 renderers at the end of the transfers. These short measurements include other browser allocations and do not predict savings on arbitrary sites or long sessions.
+
+Both builds received all 64 binary responses per run. Each tab counted 17 resources including the POST, kept the same four cells and path estimate, then reset the count on navigation. The POST event included the 1 KiB body with default settings and only indicated its presence with the revised settings.
 
 ### Navigation and popup checks on 2026-12-16
 
@@ -218,8 +237,9 @@ The [project commands](../../CONTRIBUTING.md) passed type checking, 35 Node.js t
 
 The [CI workflow](../../.github/workflows/ci.yml) runs the standard build in a separate browser test after the Node.js tests. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
 
-On Windows, all six [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
+On Windows, all seven [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
 
+- A tab and a dedicated worker both used the configured network limits. Chrome omitted the 1 KiB POST payloads from the observed events while both responses reached the page and appeared in the traffic count.
 - An attachment response and HTTP 204 and 205 kept the original observation and subsequent resource tracking. Chrome denied downloads for this test, so it did not check file saving.
 - A cookie redirect to the same URL produced the same classical certificate estimate as a direct response.
 - The popup kept its open details, explanation, keyboard focus and scroll position through a resource update and load completion. The test opened the popup page in an inactive tab.
