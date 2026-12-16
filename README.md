@@ -1,139 +1,50 @@
 # pqc monitor
 
-デスクトップ版 Chrome で、**現在のページ本体を取得した通信**の耐量子対応を調べる Manifest V3 拡張です。TLS の鍵交換、ハンドシェイク署名、証明書チェーン、共通鍵暗号を個別に表示します。サーバーへの試験接続は行いません。
+**English** · [日本語](README.ja.md)
 
-**現時点の制約**　Chrome が検証した証明書の信頼経路とページ本体の応答を確実に対応付けられないため、実通信で4マスすべてが緑になることはありません。鍵交換、ハンドシェイク署名、共通鍵暗号は個別に緑になります。証明書の経路を高い確度で推定できた場合は、ポップアップに推定結果を併記します。
+pqc monitor is a Manifest V3 extension for desktop Chrome. It shows which parts of the TLS connection that delivered the current page use post-quantum cryptography. It reads Chrome's observations locally, without opening a second connection to the site.
 
-## ローカル導入
+## Read the toolbar icon
 
-ビルド済みの `dist` がある場合は手順 2 から始めます。
+Each cell answers a different question about the main document. Hover over the icon to read the four results, or open the popup to see algorithm names and the time of the observation.
 
-1. Node.js 24 以降と npm を用意し、プロジェクト直下で `npm ci`、`npm run build` を順に実行します。ビルド時に `dist` は再作成されます。
-2. Chrome 144 以降で `chrome://extensions/` を開き、デベロッパーモードをオンにします。
-3. 「パッケージ化されていない拡張機能を読み込む」から **`dist` フォルダ**を選びます。初回は説明ページが開き、通常ウィンドウで監視が始まります。
-4. 拡張機能メニューで pqc monitor をピン留めします。既に開いていたページや新規タブの最初の応答を取り逃した場合は、必要に応じてページを再読み込みします。
-5. 更新時はビルドし直し、`chrome://extensions/` で拡張の再読み込みボタンを押します。
-
-監視中は Chrome のデバッグ警告バーが表示されます。拡張は警告を隠しません。アイコンをクリックすると、最終観測時刻と判定の根拠を読めます。「監視を停止」で全タブから切断します。バーのキャンセルで `canceled_by_user` が届いた場合も停止します。再開は「監視を再開」から行います。停止設定は再起動後も残ります。
-
-表示は [Chrome の UI 言語](https://developer.chrome.com/docs/extensions/reference/api/i18n) に従います。日本語では日本語、英語とその他の言語では英語です。言語変更後は Chrome の指示に従って再起動してください。
-
-## アイコンの読み方
-
-ツールバーとポップアップは同じ配置です。各マスを3色で示し、4マスで81通りの組み合わせになります。アイコンにポインターを合わせると、各項目の判定を文字でも読めます。
-
-| 位置 | 左 | 右 |
+| Position | Left | Right |
 | --- | --- | --- |
-| 上段 | 鍵交換 | ハンドシェイク署名 |
-| 下段 | 証明書チェーン | 共通鍵暗号 |
+| Top | Key exchange | Handshake signature |
+| Bottom | Certificate chain | Symmetric encryption |
 
-- **緑のチェック** はその項目の基準に適合、**黄の点** は未確認または暫定方式、**赤の横線** は従来型の公開鍵暗号や弱い方式などの非対応を示します。
-- 移動中、未観測、キャッシュや Service Worker 由来の応答では4マスとも黄です。取得時の情報があればポップアップで確認できます。
-- 平文 HTTP は赤い開いた錠前、重大な接続エラーは赤い盾と感嘆符で警告します。停止中と対象外では灰色のロゴに戻ります。シークレット、Chrome 内部ページ、Chrome ウェブストアなどは対象外です。
+A **green check** means the algorithm meets the criterion for that cell. A **yellow dot** means the result is unconfirmed or provisional. A **red bar** means the observed method falls short of the criterion.
 
-例えば、ハイブリッド鍵交換、ECDSA 署名、未確認の証明書チェーン、AES-128-GCM の場合、上段は緑・赤、下段は黄・緑です。ポップアップの総合判定は非対応を優先し、すべての条件を満たした場合だけ適合とします。「判定の根拠」を開くと項目ごとの理由を確認できます。
+For example, Chrome reported `X25519MLKEM768`, ECDSA, and AES-128-GCM on a test page. The top row showed green and red. The bottom row showed yellow and green because the extension could not confirm the certificate path.
 
-右上の緑は、Chrome が報告したハンドシェイク署名の方式が耐量子であることを示します。TLS での適用仕様の発行状況は別に表示します。サーバー認証と総合判定を緑にするには、TLS 仕様の RFC 発行と、応答に対応する検証済みの信頼経路の確認も必要です。左下に「高確度の推定・耐量子」と表示されても、経路が未確認ならマスは黄です。
+**Why the certificate cell stays yellow even with a post-quantum estimate.** Chrome can return certificates for an origin without identifying the connection they came from. The popup shows a matching path as an estimate. The current APIs cannot establish the full verified path for the main response, so an all-green result is unavailable on live connections.
 
-赤だけで証明書の無効や現在の通信の解読を意味するわけではありません。鍵交換は記録された通信の将来の解読、認証は将来のなりすましに関係します。観測範囲はブラウザーから接続先までです。CDN の先の経路は含みません。
+## Install from source
 
-「その他の観測した通信」では、リダイレクト、フレーム、リソースなどを接続先・方式・判定ごとに集計します。同じ接続先に複数の結果があれば別々に表示します。件数は応答数で、TLS 接続の本数とは異なります。メインのアイコンは最終ページ本体の判定だけを反映します。詳細は開いた時点の内容です。通信が続く間は開き直すと最新の集計が表示されます。
-
-## 取得方法と判定根拠
-
-- [chrome.debugger](https://developer.chrome.com/docs/extensions/reference/api/debugger) から CDP の [Network](https://chromedevtools.github.io/devtools-protocol/tot/Network/) と Page を利用します。トップフレーム、ローダー、セッション内のリクエスト ID とページ世代を区別します。子ターゲットは flat session で可能な範囲を観測します。既存タブを自動再読み込みせず、キャッシュも無効にしません。
-- [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) の `X25519MLKEM768`、`SecP256r1MLKEM768`、`SecP384r1MLKEM1024` を完全一致でハイブリッドとします。`X25519Kyber768Draft00` は[旧方式](https://developers.cloudflare.com/ssl/post-quantum-cryptography/)。未知のグループを名前の一部から分類しません。
-- [IANA の TLS 登録表](https://www.iana.org/assignments/tls-parameters#tls-signaturescheme) に基づき、[ML-DSA](https://csrc.nist.gov/pubs/fips/204/final)（`0x0904–0x0906`）と [SLH-DSA](https://csrc.nist.gov/pubs/fips/205/final)（`0x0911–0x091c`）を耐量子署名とします。2026-12-15 時点で [ML-DSA の TLS 仕様](https://datatracker.ietf.org/doc/draft-ietf-tls-mldsa/) は RFC 発行待ち、[SLH-DSA の TLS 草案](https://datatracker.ietf.org/doc/draft-reddy-tls-slhdsa/) は期限切れです。発行状況は拡張に同梱した方式表に基づきます。署名コードがなくても証明書の署名で穴埋めしません。接続再利用や再開時の値から新しい署名が行われたとは断定できません。
-- [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo) の DER を優先します。最低対象を 144 とした根拠は同 API の記載です。実際の利用可否はバージョン番号だけでは保証できません。CDP とは ID を直接比較せず、タブ、ページ世代、トップフレーム、リソースの文書 ID、URL、リダイレクト段階、開始・応答時刻（各 150 ms 以内）、HTTP ステータスで照合します。250 ms 待っても不明な場合や並行要求の競合時には結合しません。子フレーム・ワーカーの証明書は結合対象外です。
-- 証明書の公開鍵と署名は別々に解析します。RSA-PSS のパラメーター、[ML-DSA](https://www.rfc-editor.org/rfc/rfc9881.html) と [SLH-DSA](https://www.rfc-editor.org/rfc/rfc9909.html) の純粋方式の OID を扱います。未対応の複合方式などは不明です。[信頼アンカーの自己署名](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1) だけで不適合にはしません。Chrome の信頼検証の代行はしません。
-- [NIST の共通鍵暗号に関する説明](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs) を踏まえ、AES-128-GCM と AES-256-GCM はいずれも適合とし、鍵長の余裕を区別します。ChaCha20-Poly1305 は 256 ビット鍵の AEAD として別に評価します。TLS 1.3、HTTP/3、AES の使用だけでは緑になりません。
-
-方式表の参照日と実測環境は下記のとおりです。表に登録した方式のうち、実測欄にないものは当該 Chrome での表記を確認していません。
-
-### 証明書チェーンの推定
-
-[Network.getCertificate](https://chromedevtools.github.io/devtools-protocol/tot/Network/#method-getCertificate) は origin を指定する API で、リクエスト ID や接続 ID を指定できません。そこで、ページ本体の HTTPS 応答を観測した時点（`Network.responseReceived`）と、そのページの確定時（`Page.frameNavigated`）に取得します。ポップアップを開いたときや後続リソースの読み込み時に再取得しません。
-
-「高確度の推定」は、次の条件を満たした場合に表示します。
-
-1. Chrome が安全と報告したネットワーク応答で、照合中に同じ origin への異なる接続 ID や不明な接続 ID を観測していない。
-2. 2回とも解析できる証明書が 2〜12 枚あり、すべての DER が順序も含めて一致する。
-3. 先頭の証明書と応答の主体名、発行者名、有効期間、SAN が一致する。`webRequest` で対応する証明書を取得できた場合は、リーフの SHA-256 指紋も一致する。
-
-推定では先頭をサーバー証明書、末尾を信頼アンカーと仮定します。片方しか取得できなかった場合や競合がある場合は、取得できた最初の組を参考情報として表示します。見えない接続や同じリーフから異なる経路が選ばれる可能性が残るため、推定は4マス、サーバー認証、総合判定に反映しません。応答に対応する `webRequest` のリーフ公開鍵が従来方式の場合は、従来どおり左下が赤になります。
-
-### Merkle Tree Certificates（調査のみ）
-
-[Chrome の試験手順](https://googlechrome.github.io/chromerootprogram/cqrp/testing/) では、MTC の試験用ルートストアは Chrome Canary 152 以降が対象です。共同署名鍵は ML-DSA-44 に限定されますが、サイトの公開鍵には同じ制限がありません。MTC の使用だけではハンドシェイク署名の耐量子性は判断できません。
-
-[IETF 草案 -09 の 6.2 節](https://datatracker.ietf.org/doc/html/draft-ietf-plants-merkle-tree-certs-09#section-6.2) によると、DER が取得できれば、内外の署名アルゴリズム識別子 `id-alg-mtcProof`（`1.3.6.1.5.5.7.6.67`、パラメーターなし）と `signatureValue` 内の証明構造から MTC 形式を識別できます。Chrome の試験対象には別の草案版もあるため、実際に返る形式との照合が必要です。
-
-Chrome 159 の [CDP Network](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/third_party/blink/public/devtools_protocol/domains/Network.pdl) と [webRequest](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/extensions/common/api/web_request.json) に、当該応答の MTC 検証結果や採用された共同署名を直接返す項目は見当たりません。将来は形式の識別を参考表示に分け、Chrome がその接続で検証した証拠を取得できるまで、識別だけで証明書のマスを緑にしない方針が適切です。今回の実装に MTC 専用の判定は含みません。
-
-## 権限とプライバシー
-
-| 権限 | 用途 |
-| --- | --- |
-| `debugger` | ページの通信情報、子セッション、参考証明書の取得。強い権限なので利用前にソースを確認できます |
-| `tabs` | 既存タブと新規タブの対象 URL、アクティブタブの判別 |
-| `webNavigation` | トップページの遷移、確定した文書 ID、読み込み失敗の検知 |
-| `webRequest`、`https://*/*` | HTTPS 応答の証明書と対応付け情報の取得。平文 HTTP は CDP で観測 |
-| `storage` | 監視設定を local、接続の復元用のタブ ID とフラグを session に保存 |
-
-解析はローカルで完結し、外部 API、テレメトリー、リモートコードはありません。本文、Cookie、認証ヘッダーを要求・記録しません。照合用 URL はメモリーだけで扱い、照合後または期限切れで破棄します。CDP の証明書はメモリー内で最大 3 秒間照合を待ち、解析後に生の DER を保持しません。未処理要求は各 API でタブごとに最大 256 件、期限は約 30 秒、証明書は 1 組最大 12 枚、集計は最大 60 行です。ページ遷移、停止、タブを閉じたときに以前の集計を破棄します。
-
-## 検証記録
-
-### 耐量子署名と証明書の照合（実機）
-
-2026-12-15、Chrome for Testing 159.0.8154.107 の専用プロファイルでビルド済み拡張を使用しました。
-
-- ローカルのプライベート PKI で ML-DSA-44 のルートとサーバー証明書を使用しました。Chrome のページの証明書 2 枚が試験用 DER と一致しました。TLS 1.3、X25519MLKEM768、ML-DSA-44（`0x0904`）、AES_256_GCM で、上段は緑・緑、下段は黄・緑でした。ポップアップは「高確度の推定・耐量子」、サーバー認証と総合判定は黄でした。公開サイトや MTC での観測ではありません。
-- 同一 origin でページ本体の後に別チェーンでリソースを 3 件取得しました。異なるリーフの組と、リーフが同一で中間 CA が異なる組をそれぞれ双方向に切り替えました。4 条件すべてで、拡張が取得した 2 組は外部の試験用 CDP セッションで観測した `Security.visibleSecurityStateChanged` のページ本体の経路と一致しました。後続通信後に別途検索すると 2 条件で別経路が返りましたが、拡張の表示用データは全条件で変わりませんでした。2 回の取得前に競合する場合の一致率を示す試験ではありません。
-- 通常設定の example.com、www.wikipedia.org、badssl.com では、いずれも証明書 4 枚で「高確度の推定・従来方式」、左下は黄でした。別プロファイルで `WebRequestSecurityInfo` を有効にした Wikipedia では、リーフの指紋も一致し、応答に対応する EC 公開鍵で左下は赤でした。
-
-### 4分割アイコンとポップアップ
-
-Chrome for Testing 159.0.8154.107 の専用プロファイルで、81 通り × 4 サイズ（16・32・48・128 px）の PNG を読み込みました。324 枚の寸法と各マスの色を配置表と照合し、不一致はありませんでした。日本語と英語の初回説明、実際の拡張ポップアップと詳細の展開、停止・再開も確認しました。
-
-通常設定で www.wikipedia.org と example.com では上段が緑・赤、下段が黄・緑、badssl.com では上段が赤・赤、下段が黄・緑になり、観測値と一致しました。ローカル HTTP では平文の警告、再開直後は全マス未確認です。重大な接続エラーのアイコン選択は合成データでテストしました。
-
-### TLS と監視機能の初期検証
-
-以下の赤・黄は総合判定を指します。
-
-2026-12-15、Windows NT 10.0.26300、Chrome for Testing 159.0.8154.107（win64）、Node.js 24.20.0。専用プロファイルにビルド済み拡張を読み込み、拡張自身の `chrome.debugger`、メッセージ応答、タブ別タイトル、ポップアップ用 HTML を調べました。通常の利用プロファイルにはインストールしていません。
-
-| 観測対象 | 結果 |
-| --- | --- |
-| www.wikipedia.org | TLS 1.3 / h2、X25519MLKEM768、ECDSA P-256 SHA-256（0x0403）、AES_128_GCM。事前の小規模拡張による観測と一致し赤 |
-| www.cloudflare.com、www.iana.org | h3、X25519MLKEM768、0x0403、AES_128_GCM。赤 |
-| developer.chrome.com、csrc.nist.gov | h2、X25519MLKEM768、0x0403、AES_128_GCM。赤 |
-| badssl.com | TLS 1.2、P-256、RSA PKCS#1 SHA-512（0x0601）、AES_128_GCM。赤 |
-| 通常設定の証明書 | `securityInfo` が開発用機能に制限されている旨の [Chromium の診断](https://chromium.googlesource.com/chromium/src/+/25e6f1fd89b7cd0285e6b529ddc356055d711781/extensions/browser/api/web_request/web_request_api_constants.cc) を観測。Wikipedia では CDP の参考証明書 4 枚を EC 公開鍵・ECDSA SHA-384 署名と解析。チェーン判定は不明 |
-| 実験用プロファイルのみ | `WebRequestSecurityInfo` を有効にした別の試験で、Wikipedia のリーフ 1 枚（DER 1,635 バイト）を取得。拡張で EC 公開鍵と ECDSA SHA-384 署名を表示し、実経路は未確認。通常の導入でフラグ変更は不要 |
-| ローカル HTTP | 初回取り逃しは黄、再読み込みで赤。SPA 内の遷移は維持し、302 と最終ページ、別フレームを分離。キャッシュ、履歴で戻った際の未観測、Service Worker 応答は黄 |
-| 監視状態 | 8 タブに接続。停止で無彩色、再開直後は黄。再停止して Chrome を起動し直しても設定は無効のまま、新規タブへの接続なし。対象外のタブのタイトルは停止・対象外 |
-| 言語 | 日本語と英語の初回説明、ポップアップ用ページ、タブ別タイトルを確認。フランス語で再起動すると停止中の画面が英語になった |
-
-初回の実機試験では CDP の遷移開始直後に webNavigation の通知が重なり、同じページのローダーを破棄していました。未確定のローダーを保持し、ページ確定時にアイコンを再設定するよう修正しました。上記は修正後の結果です。接続先の設定は変化するため、ドメイン名を判定に使いません。
-
-### 自動テストと再現方法
+Use desktop Chrome 144 or later, Node.js 24 or later, and npm. From the repository root, run the following commands.
 
 ```sh
 npm ci
-npm run typecheck
-npm test
 npm run build
 ```
 
-型チェック、Node.js テスト 16 件、ビルドが成功しました。テストには 192 通りの判定の組み合わせ、耐量子署名 15 コード、公開鍵と署名、未知・破損 DER、合成した信頼経路、順序違い、証明書の誤結合、同一 origin の接続競合、中間証明書の変更、照合のタイムアウト、停止中の接続完了、日英のメッセージとアイコンを含みます。`tests/fixtures` は OpenSSL 3.6.0 で作成したテスト用自己署名証明書です。秘密鍵は同梱しません。
+Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**, and choose `dist/`. Pin **pqc monitor** and reload an HTTPS page.
 
-実機で再現するには、通常の HTTPS ページを開き、監視開始後に再読み込みして、Chrome が示す鍵交換、署名、暗号と拡張の表示を照合します。DevTools との競合があれば閉じて監視を停止・再開します。証明書ビューアーを使う場合も、同じホスト名だけを根拠に同じ接続とみなさないでください。
+Monitoring starts in regular windows. Chrome shows a debugging banner while the extension is attached. Select **Stop monitoring** in the popup to disconnect from all tabs. Chrome's UI language determines the display language. Japanese uses Japanese text and all other languages use English.
 
-### 未確認事項とトラブルシューティング
+## Documentation
 
-- 通常版 Chrome 144 での動作、総合判定が緑となる実接続、SLH-DSA と MTC の実通信、拡張による検証済み信頼経路の確定、ブラウザーの証明書ビューアーとの全項目照合は未確認です。証明書が表示されない場合はサイトへのアクセス権を確認してください。権限があっても Chrome 側の制限で取得できない場合があります。
-- ピン留め後のツールバーの外観、警告バーの実際の文言とキャンセル、DevTools 競合は手動確認が残っています。バーをキャンセルし、ほかのタブや新規タブでも監視が再開されないことを確認してください。切断や競合のテストはモックで行いました。競合時は原因を断定せず、自動で接続を奪い返しません。
-- 拡張リロード、ワーカー異常終了、権限を外した実機試験、PSK 再開、長時間のメモリー負荷、すべてのエラーの多言語表示は未確認です。戻る操作の試験では BFCache の利用自体は確定していません。
-- OOPIF、共有ワーカー、Service Worker、WebSocket、WebTransport などは網羅できません。クライアント認証、委任資格情報、PSK の由来、early data は評価範囲外です。ページ全体の監査や通信のブロックは行いません。
+English is the authoritative version. Each guide links to its Japanese translation.
+
+| Guide | What it covers |
+| --- | --- |
+| [Installation](docs/en/installation.md) | Build, permissions, updates, and removal |
+| [Usage](docs/en/usage.md) | Icon states, certificate evidence, and controls |
+| [Architecture](docs/en/architecture.md) | Event matching, assessment rules, Chrome 159 observations, and test coverage |
+| [FAQ](docs/en/faq.md) | Missing data, certificate estimates, and troubleshooting |
+
+## Project
+
+[Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md)
+
+[MIT License](LICENSE) © 2026 shiromatz

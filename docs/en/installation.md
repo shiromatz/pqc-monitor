@@ -1,0 +1,50 @@
+# Installation
+
+[pqc monitor](../../README.md) · **English** · [日本語](../ja/installation.md)
+
+## Requirements
+
+- Desktop Chrome 144 or later. The [manifest](../../public/manifest.json) sets 144 as the minimum based on Chrome's documentation for [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo). Availability depends on the Chrome build and settings. We tested Chrome for Testing 159.0.8154.107 on Windows.
+- Node.js 24 or later and npm to build from source. If you already have a trusted build, skip to the Chrome steps.
+
+## Build the extension
+
+From a local checkout of [pqc monitor](https://github.com/shiromatz/pqc-monitor), run these commands in the directory containing `package.json`.
+
+```sh
+npm ci
+npm run build
+```
+
+The build replaces `dist/`, copies the extension files, generates the toolbar icons, and bundles the background worker and popup. The result includes `dist/manifest.json`. Keep this directory in place while Chrome uses it.
+
+## Review permissions
+
+Monitoring starts automatically in regular windows. Chrome displays a debugging banner while the extension is attached. The `debugger` permission grants broad access to tabs. Review the [monitoring code](../../src/monitor.ts) before loading an unfamiliar build.
+
+| Permission | How pqc monitor uses it |
+| --- | --- |
+| `debugger` | Observe network and navigation events, attach to supported child targets, and request certificate data. |
+| `tabs` | Identify eligible existing and new tabs and the active tab for the popup. |
+| `webNavigation` | Track top-level navigation, committed document IDs, and load failures. |
+| `webRequest` and `https://*/*` | Match HTTPS responses with available certificate data. Plain HTTP observations come from the debugger. |
+| `storage` | Save the monitoring preference locally and keep tab IDs and attachment flags in session storage. |
+
+The extension analyzes traffic locally. It has no telemetry, remote analysis service, or remote code. See [data handling](architecture.md#data-handling) for retention limits.
+
+## Load in Chrome
+
+1. Open `chrome://extensions/` and turn on **Developer mode**.
+2. Select **Load unpacked** and choose the **`dist/` directory** containing the built manifest.
+3. Read the welcome page. Open Chrome's Extensions menu and pin **pqc monitor**.
+4. Open an ordinary HTTPS page. If the first response arrived before monitoring started, reload the page once. The popup shows the origin and observation time when a response is available.
+
+The standard installation requires no experimental flags. For a separate test environment, use a dedicated Chrome profile.
+
+## Update or remove
+
+After updating the source, run the build commands again. On `chrome://extensions/`, select the extension's reload button, then reload the page you want to inspect.
+
+To pause across tabs, select **Stop monitoring** in the popup. The preference survives a browser restart. To uninstall, select **Remove** on the extension's card in `chrome://extensions/`.
+
+[Usage](usage.md) · [Architecture and verification](architecture.md) · [Frequently asked questions](faq.md)
