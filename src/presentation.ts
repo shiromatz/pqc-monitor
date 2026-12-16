@@ -1,10 +1,47 @@
-import type { Verdict } from './assessment.ts'
+import type { Axes, Context, Status } from './assessment.ts'
+
 export function language(locale: string) {
   return /^ja(?:-|$)/i.test(locale) ? 'ja' : 'en'
 }
-export function icons(value: Verdict | 'neutral') {
-  return Object.fromEntries([16,32,48,128].map(size => [size, `icons/${value}-${size}.png`]))
-}
 export function msg(key: string, ...args: string[]) {
   return chrome.i18n.getMessage(key,args)
+}
+
+// Row-major order shared by the toolbar, tooltip, popup and welcome page.
+export const positions = ['group','handshake','chain','cipher'] as const
+export const colors = { g:'green', y:'yellow', r:'red' } as const
+export type Mark = keyof typeof colors
+export type Grid = `${Mark}${Mark}${Mark}${Mark}`
+export type Icon = Grid | 'plain' | 'broken' | 'neutral'
+type Reading = { axes: Axes; context: Context }
+
+const marks: Record<Status,Mark> = {
+  hybrid:'g', pqc:'g', adequate:'g', strong:'g',
+  classical:'r', weak:'r', clear:'r', unknown:'y', draft:'y'
+}
+
+export function mark(item: Reading | undefined, key: keyof Axes): Mark {
+  if (!item || item.context.evidence !== 'network') return 'y'
+  const status = item.axes[key].status
+  if (key === 'chain' && status === 'pqc' &&
+    (!item.context.verifiedPath || !item.context.secure)) return 'y'
+  return marks[status]
+}
+
+export function iconFor(item?: Reading): Icon {
+  if (item?.context.evidence === 'network') {
+    if (item.context.broken) return 'broken'
+    if (item.context.plain) return 'plain'
+  }
+  return positions.map(k => mark(item,k)).join('') as Grid
+}
+
+export function iconTitle(value: Icon) {
+  if (value === 'neutral' || value === 'plain' || value === 'broken') return msg(value)
+  return msg('gridTitle', ...Array.from(value, code => msg('cell'+code)))
+}
+
+export const sizes = [16,32,48,128] as const
+export function icons(value: Icon) {
+  return Object.fromEntries(sizes.map(size => [size, `icons/${value}-${size}.png`]))
 }

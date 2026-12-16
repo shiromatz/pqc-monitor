@@ -1,7 +1,6 @@
 import { Page } from './page.ts'
-import type { Verdict } from './assessment.ts'
+import { iconFor, type Icon } from './presentation.ts'
 
-type Icon = Verdict | 'neutral'
 export interface Driver {
   attach(id: number): Promise<void>
   detach(id: number): Promise<void>
@@ -37,7 +36,7 @@ export class Sessions {
 
   private async paint(id: number, slot: Slot) {
     if (this.slots.get(id) !== slot) return
-    const icon = slot.page.snapshot.main?.overall ?? 'yellow'
+    const icon = iconFor(slot.page.snapshot.main)
     if (slot.icon === icon) return
     slot.icon = icon
     await this.driver.icon(id,icon).catch(() => { slot.icon = undefined })

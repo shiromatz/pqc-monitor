@@ -1,7 +1,8 @@
 import {readFileSync,existsSync} from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {icons,language} from '../src/presentation.ts'
+import {iconFor,icons,language} from '../src/presentation.ts'
+import type {Axis,Context,Status} from '../src/assessment.ts'
 
 function messages(locale:string) {
   return JSON.parse(readFileSync(`public/_locales/${locale}/messages.json`,'utf8'))
@@ -10,6 +11,8 @@ test('locale choice, paired content keys, substitutions and visible classificati
   assert.deepEqual(['ja','ja-JP','en','en-GB','de','fr'].map(language),['ja','ja','en','en','en','en'])
   const en = messages('en')
   const ja = messages('ja')
+  assert.equal(en.appName.message,'pqc monitor')
+  assert.equal(ja.appName.message,en.appName.message)
   assert.deepEqual(Object.keys(en).sort(),Object.keys(ja).sort())
   for (const [key,entry] of Object.entries<any>(en)) {
     assert.deepEqual(ja[key].placeholders,entry.placeholders)
@@ -24,16 +27,32 @@ test('locale choice, paired content keys, substitutions and visible classificati
     for (const [,key] of source.matchAll(/(?:msg\(|reason: |issue = |missing\(|noChain\()'(\w+)'(?!\+)/g))
       assert.ok(en[key],key)
   }
-  for (const k of ['green','yellow','red','neutral','statusPqc','statusDraft','authGreen','authYellow','authRed'])
+  for (const k of ['green','yellow','red','neutral','statusPqc','statusDraft','authGreen','authYellow','authRed',
+    'cellg','cellr','celly','gridTitle','brokenTitle','plainTitle'])
     assert.ok(ja[k] && en[k])
   assert.equal(ja.yellow.message,'未確認あり')
   assert.equal(en.yellow.message,'Assessment incomplete')
 })
-test('icons exist for each scale and verdict, default is neutral with no badge', () => {
+test('four independent toolbar cells in reading order, with dedicated warnings and neutral default', () => {
   const manifest = JSON.parse(readFileSync('public/manifest.json','utf8'))
   assert.equal(manifest.default_locale,'en')
   assert.deepEqual(manifest.icons,icons('neutral'))
-  for (const key of ['green','red','yellow','neutral'] as const) {
-    for (const path of Object.values(icons(key))) assert.ok(existsSync('public/'+path))
+  for (const path of Object.values(icons('neutral'))) assert.ok(existsSync('public/'+path))
+  const context: Context = {evidence:'network',secure:true,verifiedPath:true,plain:false,broken:false}
+  const axis = (status:Status):Axis => ({status,reason:'fixture'})
+  const states = ['g','y','r'] as const
+  const status = {g:'pqc',y:'unknown',r:'classical'} as const
+  const cipher = {g:'strong',y:'unknown',r:'weak'} as const
+  for (const a of states) for (const b of states) for (const c of states) for (const d of states) {
+    const axes = {group:axis(status[a]),handshake:axis(status[b]),chain:axis(status[c]),cipher:axis(cipher[d])}
+    assert.equal(iconFor({axes,context}),a+b+c+d)
   }
+  const axes = {group:axis('hybrid'),handshake:axis('classical'),chain:axis('pqc'),cipher:axis('adequate')}
+  assert.equal(iconFor({axes,context:{...context,verifiedPath:false}}),'gryg')
+  assert.equal(iconFor({axes:{...axes,handshake:axis('draft'),cipher:axis('clear')},context}),'gygr')
+  assert.equal(iconFor({axes,context:{...context,plain:true}}),'plain')
+  assert.equal(iconFor({axes,context:{...context,broken:true}}),'broken')
+  assert.equal(iconFor(),'yyyy')
+  for (const evidence of ['cache','worker','unobserved'] as const)
+    assert.equal(iconFor({axes,context:{...context,evidence}}),'yyyy')
 })

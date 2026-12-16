@@ -175,6 +175,6 @@ test('stop during attach, restart, explicit cancellation and no automatic retry 
   driver.attach = async () => {throw Error()}
   await s.watch(5)
   assert.equal(s.slots.get(5)?.problem,'conflict')
-  assert.equal(s.slots.get(5)?.icon,'yellow')
+  assert.equal(s.slots.get(5)?.icon,'yyyy')
 })
 

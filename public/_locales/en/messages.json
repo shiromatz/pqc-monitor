@@ -1,6 +1,6 @@
 {
   "appName": {
-    "message": "QuantumLens"
+    "message": "pqc monitor"
   },
   "description": {
     "message": "See the key exchange, handshake signature, certificate chain and cipher used by the current page."
@@ -15,13 +15,13 @@
     "message": "Post-quantum readiness confirmed"
   },
   "red": {
-    "message": "Component or connection failed assessment"
+    "message": "One or more checks failed"
   },
   "intro": {
     "message": "See what protects this page"
   },
   "welcomeText": {
-    "message": "QuantumLens automatically checks four parts of the page’s TLS connection for post-quantum readiness. Pin it from the Extensions menu to see the result as you browse."
+    "message": "pqc monitor checks the TLS connection used to load each page. Pin it from the Extensions menu to see all four results in the toolbar."
   },
   "warningBar": {
     "message": "Chrome shows a debugging banner during monitoring. Canceling it stops monitoring for all tabs until you resume it here."
@@ -317,7 +317,7 @@
     }
   },
   "mixed": {
-    "message": "Some other responses failed or lack evidence. They do not change the main icon."
+    "message": "Some other responses failed or lack evidence. They do not affect the four squares."
   },
   "omitted": {
     "message": "Some observations were omitted."
@@ -327,5 +327,49 @@
   },
   "oldTls": {
     "message": "Legacy TLS protocol detected."
+  },
+  "plainTitle": {
+    "message": "Unencrypted HTTP"
+  },
+  "brokenTitle": {
+    "message": "Connection security issue"
+  },
+  "gridTitle": {
+    "message": "Key exchange · $GROUP$\nHandshake signature · $SIGNATURE$\nCertificate chain · $CHAIN$\nSymmetric encryption · $CIPHER$",
+    "placeholders": {
+      "group": {
+        "content": "$1"
+      },
+      "signature": {
+        "content": "$2"
+      },
+      "chain": {
+        "content": "$3"
+      },
+      "cipher": {
+        "content": "$4"
+      }
+    }
+  },
+  "cellg": {
+    "message": "Meets criteria"
+  },
+  "celly": {
+    "message": "Unconfirmed"
+  },
+  "cellr": {
+    "message": "Does not meet criteria"
+  },
+  "mapTitle": {
+    "message": "Toolbar layout"
+  },
+  "explain": {
+    "message": "Assessment details"
+  },
+  "layoutTip": {
+    "message": "The four squares always follow this layout. An open lock means unencrypted HTTP. A shield with an exclamation point means Chrome reported a serious connection problem."
+  },
+  "saved": {
+    "message": "Details from the earlier response"
   }
 }

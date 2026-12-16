@@ -1,6 +1,6 @@
 {
   "appName": {
-    "message": "QuantumLens"
+    "message": "pqc monitor"
   },
   "description": {
     "message": "現在のページで使われた鍵交換、ハンドシェイク署名、証明書チェーン、共通鍵暗号の耐量子対応を表示します。"
@@ -15,13 +15,13 @@
     "message": "耐量子対応を確認"
   },
   "red": {
-    "message": "非対応または接続に問題あり"
+    "message": "非対応あり"
   },
   "intro": {
     "message": "このページの通信を調べる"
   },
   "welcomeText": {
-    "message": "QuantumLens はページ本体のTLS通信について、4つの項目から耐量子対応を自動判定します。拡張機能メニューからピン留めすると、結果をいつでも確認できます。"
+    "message": "pqc monitor はページ本体のTLS通信を自動で調べます。拡張機能メニューからピン留めすると、4つの判定がツールバーに表示されます。"
   },
   "warningBar": {
     "message": "監視中はChromeのデバッグ警告バーが表示されます。バーでキャンセルすると全タブの監視が停止します。再開するには拡張機能を開いてください。"
@@ -317,7 +317,7 @@
     }
   },
   "mixed": {
-    "message": "ほかの通信に非対応または未確認の項目があります。ページ本体のアイコンには反映されません。"
+    "message": "ほかの通信に非対応または未確認の項目があります。ページ本体の4つのマスには反映されません。"
   },
   "omitted": {
     "message": "一部の観測結果を省略しました。"
@@ -327,5 +327,49 @@
   },
   "oldTls": {
     "message": "旧式のTLSプロトコルを検出しました。"
+  },
+  "plainTitle": {
+    "message": "平文HTTP"
+  },
+  "brokenTitle": {
+    "message": "接続の安全性に問題あり"
+  },
+  "gridTitle": {
+    "message": "鍵交換・$GROUP$\nハンドシェイク署名・$SIGNATURE$\n証明書チェーン・$CHAIN$\n共通鍵暗号・$CIPHER$",
+    "placeholders": {
+      "group": {
+        "content": "$1"
+      },
+      "signature": {
+        "content": "$2"
+      },
+      "chain": {
+        "content": "$3"
+      },
+      "cipher": {
+        "content": "$4"
+      }
+    }
+  },
+  "cellg": {
+    "message": "適合"
+  },
+  "celly": {
+    "message": "未確認"
+  },
+  "cellr": {
+    "message": "非対応"
+  },
+  "mapTitle": {
+    "message": "アイコンの見方"
+  },
+  "explain": {
+    "message": "判定の根拠"
+  },
+  "layoutTip": {
+    "message": "4つのマスの位置は固定です。赤い開錠マークは平文HTTP、赤い盾に感嘆符が付いたマークはChromeが検出した重大な接続上の問題を示します。"
+  },
+  "saved": {
+    "message": "取得時の参考情報"
   }
 }

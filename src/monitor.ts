@@ -1,7 +1,7 @@
 import type { Protocol } from 'devtools-protocol'
 import { referenceChain } from './certificates.ts'
 import { Page, site } from './page.ts'
-import { icons, msg } from './presentation.ts'
+import { icons, iconTitle, type Icon } from './presentation.ts'
 import { Sessions } from './sessions.ts'
 
 const send = <T extends object = object>(target: chrome.debugger.DebuggerSession, method: string, args = {}) =>
@@ -12,6 +12,24 @@ const autoAttach = {autoAttach:true, waitForDebuggerOnStart:false, flatten:true,
 async function children(target: chrome.debugger.DebuggerSession, page: Page) {
   try { await send(target,'Target.setAutoAttach',autoAttach) }
   catch { page.snapshot.omitted = true }
+}
+
+// PNGs load asynchronously. Keep the most recent action last across rapid
+// navigation, certificate updates and stopping the monitor.
+const painting = new Map<number,Promise<void>>()
+function setAction(tabId: number, value: Icon) {
+  const previous = painting.get(tabId) ?? Promise.resolve()
+  const update = previous.catch(() => {}).then(async () => {
+    if (painting.get(tabId) !== update) return
+    await Promise.all([
+      chrome.action.setIcon({tabId,path:icons(value)}),
+      chrome.action.setTitle({tabId,title:iconTitle(value)})
+    ])
+  })
+  painting.set(tabId,update)
+  return update.finally(() => {
+    if (painting.get(tabId) === update) painting.delete(tabId)
+  })
 }
 
 const sessions = new Sessions({
@@ -33,12 +51,7 @@ const sessions = new Sessions({
     await children(target,page)
     await chrome.storage.session.set({[String(tabId)]:true})
   },
-  icon: async (tabId,value) => {
-    await Promise.all([
-      chrome.action.setIcon({tabId,path:icons(value)}),
-      chrome.action.setTitle({tabId,title:msg(value)})
-    ])
-  },
+  icon: setAction,
   save: enabled => chrome.storage.local.set({enabled})
 })
 const current = (id: number) => sessions.slots.get(id)?.page
@@ -67,8 +80,7 @@ async function scan() {
       void sessions.watch(t.id, owned)
     else {
       if (owned) await chrome.debugger.detach({tabId:t.id}).catch(() => {})
-      void chrome.action.setIcon({tabId:t.id,path:icons('neutral')}).catch(() => {})
-      void chrome.action.setTitle({tabId:t.id,title:msg('neutral')}).catch(() => {})
+      void setAction(t.id,'neutral').catch(() => {})
     }
   }
 }
