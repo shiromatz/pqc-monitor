@@ -4,6 +4,7 @@ export interface Axis {
   status: Status
   name?: string
   reason: string
+  tlsSpec?: 'rfcQueue' | 'draft' | 'published'
 }
 export type Verdict = 'red' | 'yellow' | 'green'
 export type Evidence = 'network' | 'cache' | 'worker' | 'unobserved'
@@ -47,7 +48,10 @@ export function signature(code?: number): Axis {
   if (label) return { status: 'classical', name: `${label} · ${hex}`, reason: 'classical' }
   // Registered SignatureScheme values do not imply a final TLS specification.
   const candidate = ml[code - 0x0904] ?? slh[code - 0x0911]
-  if (candidate) return { status: 'draft', name: `${candidate} · ${hex}`, reason: 'tlsDraft' }
+  if (candidate) return {
+    status: 'pqc', name: `${candidate} · ${hex}`, reason: 'pqAlgorithm',
+    tlsSpec: ml[code - 0x0904] ? 'rfcQueue' : 'draft'
+  }
   return absent(hex)
 }
 
@@ -76,7 +80,8 @@ const fails = (a: Axis) => ['classical', 'weak', 'clear'].includes(a.status)
 export function authentication(a: Axes, c: Context): Verdict {
   if (c.evidence !== 'network') return 'yellow'
   if (c.broken || fails(a.handshake) || fails(a.chain)) return 'red'
-  return c.secure && c.verifiedPath && a.handshake.status === 'pqc' && a.chain.status === 'pqc'
+  return c.secure && c.verifiedPath && a.handshake.status === 'pqc' &&
+    a.handshake.tlsSpec === 'published' && a.chain.status === 'pqc'
     ? 'green' : 'yellow'
 }
 export function verdict(a: Axes, c: Context): Verdict {

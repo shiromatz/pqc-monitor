@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { X509Certificate } from 'node:crypto'
+import { setImmediate } from 'node:timers/promises'
 import type { Protocol } from 'devtools-protocol'
 import { Page } from '../src/page.ts'
 import { Collector } from '../src/collector.ts'
+import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
 import { Sessions, type Driver } from '../src/sessions.ts'
 
 const url = 'https://example.org/a?token=private'
@@ -142,6 +146,103 @@ test('response before certificate, navigation invalidates pending associations',
     assert.equal(p.snapshot.main?.overall,loader==='a'?'red':undefined)
   }
   p.cancelTimers()
+})
+
+const leaf = new X509Certificate(readFileSync('tests/fixtures/ec.der'))
+const path = [leaf.raw.toString('base64'),readFileSync('tests/fixtures/rsa.der','base64')]
+const meta = {issuer:'fixture.invalid',subjectName:'fixture.invalid',sanList:[] as string[],
+  validFrom:leaf.validFromDate.getTime()/1000,validTo:leaf.validToDate.getTime()/1000}
+function navigation(p: Page, late = false) {
+  const r = response('b')
+  r.response.responseTime = Date.now()
+  r.response.connectionId = 5
+  Object.assign(r.response.securityDetails!,meta)
+  p.request('',request('b'))
+  if (late) p.commit(frame('b'))
+  p.response('',r)
+}
+function otherConnection(p: Page) {
+  p.request('',request('b','2','Fetch'))
+  const r = response('b','2')
+  r.response.connectionId = 6
+  p.response('',r)
+}
+
+test('two snapshots can finish in reverse order, stay fixed and never attest the path', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const p = page()
+  const first = Promise.withResolvers<string[]>()
+  let calls = 0
+  p.readCertificates = async origin => {
+    assert.equal(origin,'https://example.org')
+    return ++calls === 1 ? first.promise : path
+  }
+  navigation(p)
+  assert.equal(calls,1)
+  p.commit(frame('b'))
+  assert.equal(calls,2)
+  await setImmediate()
+  first.resolve(path)
+  await setImmediate()
+  otherConnection(p)
+  t.mock.timers.tick(250)
+  await setImmediate()
+  const main = p.snapshot.main!
+  assert.equal(main.candidate?.estimate,'classical')
+  assert.equal(main.context.verifiedPath,false)
+  assert.equal(main.axes.chain.status,'unknown')
+  assert.equal(main.overall,'yellow')
+  assert.doesNotMatch(JSON.stringify(p.snapshot),/fixture\.invalid|MIIB|token/)
+  p.commit(frame('b'))
+  assert.equal(calls,2)
+  p.cancelTimers()
+})
+
+test('conflict, changed issuer, late response, failed lookup and timeout remain reference only', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const mode of ['connectionConflict','chainChanged','lateCapture','failure','timeout','reset']) {
+    const p = page()
+    const delayed = Promise.withResolvers<string[]>()
+    let calls = 0
+    p.readCertificates = async () => {
+      if (++calls === 1) return path
+      if (mode === 'failure') throw Error('no access')
+      if (mode === 'timeout' || mode === 'reset') return delayed.promise
+      return mode === 'chainChanged' ? [path[0],readFileSync('tests/fixtures/pss.der','base64')] : path
+    }
+    navigation(p,mode === 'lateCapture')
+    if (mode === 'connectionConflict') otherConnection(p)
+    if (mode !== 'lateCapture') p.commit(frame('b'))
+    const main = p.snapshot.main!
+    await setImmediate()
+    if (mode === 'reset') p.reset('c')
+    t.mock.timers.tick(3100)
+    delayed.resolve(path)
+    await setImmediate()
+    assert.equal(calls,mode === 'lateCapture' ? 1 : 2)
+    if (mode === 'reset') assert.equal(main.candidate,undefined)
+    else {
+      assert.equal(main.candidate?.estimate,undefined)
+      assert.equal(main.candidate?.reason,['failure','timeout'].includes(mode) ? 'incompleteChain' : mode)
+      assert.equal(main.candidate?.certs[1].key.name,'RSA')
+    }
+    p.cancelTimers()
+  }
+})
+
+test('the chain estimate checks leaf details and an available webRequest fingerprint', async () => {
+  const cert = parseDer(Uint8Array.from(leaf.raw).buffer,'leaf',leaf.fingerprint256)
+  const web: Chain = {source:'web',scope:'leafOnly',certs:[cert]}
+  const candidate = await candidateChain(path,meta,web)
+  assert.equal(candidate.estimate,'classical')
+  assert.equal(chainAxis(candidate).status,'unknown')
+  assert.equal(chainAxis(web).status,'classical')
+  cert.fingerprint = 'FF'
+  assert.equal((await candidateChain(path,meta,web)).reason,'leafMismatch')
+  for (const change of [{issuer:'wrong'},{subjectName:'wrong'},{sanList:['wrong']},{validFrom:0},{validTo:0}])
+    assert.equal((await candidateChain(path,{...meta,...change},noChain())).reason,'leafMismatch')
+  for (const data of [[path[0]],[path[0],path[0]],[path[0],'AAAA']])
+    assert.equal((await candidateChain(data,meta,noChain())).reason,'incompleteChain')
 })
 
 test('stop during attach, restart, explicit cancellation and no automatic retry on conflict', async () => {

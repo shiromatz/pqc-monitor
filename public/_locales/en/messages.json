@@ -116,7 +116,13 @@
     "message": "This scheme uses classical public-key cryptography."
   },
   "tlsDraft": {
-    "message": "Post-quantum signature. Final TLS specification unconfirmed."
+    "message": "TLS specification in an expired draft"
+  },
+  "tlsRfcQueue": {
+    "message": "TLS specification awaiting RFC publication"
+  },
+  "tlsPublished": {
+    "message": "TLS specification published as an RFC"
   },
   "pqAlgorithm": {
     "message": "Standardized post-quantum algorithm."
@@ -170,7 +176,7 @@
     "message": "Site access was not granted."
   },
   "noApi": {
-    "message": "Chrome did not accept the certificate API."
+    "message": "Chrome did not allow access to response-specific certificates."
   },
   "badParams": {
     "message": "Invalid or unsupported algorithm parameters."
@@ -202,6 +208,40 @@
     "message": "Reference certificates ($COUNT$)",
     "placeholders": {
       "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "estimateOnly": {
+    "message": "Both lookups returned the same ordered chain, and the leaf matched the response details. The estimate assumes the last certificate is the trust anchor. The connection is unconfirmed, so the estimate does not affect the verdict."
+  },
+  "lateCapture": {
+    "message": "The response arrived after navigation committed. A two-stage comparison was unavailable."
+  },
+  "connectionConflict": {
+    "message": "Connection IDs for this origin differed or were unavailable."
+  },
+  "chainChanged": {
+    "message": "The certificates or their order changed between response and navigation."
+  },
+  "incompleteChain": {
+    "message": "The two lookups did not provide enough certificates for comparison."
+  },
+  "leafMismatch": {
+    "message": "The leaf certificate could not be matched to the response."
+  },
+  "estimate": {
+    "message": "High-confidence path estimate ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "estimatedStatus": {
+    "message": "High-confidence estimate · $STATUS$",
+    "placeholders": {
+      "status": {
         "content": "$1"
       }
     }

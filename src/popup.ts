@@ -12,7 +12,7 @@ const date = new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'mediu
 const number = new Intl.NumberFormat(locale)
 let id: number
 let enabled = true
-type Model = Partial<Snapshot> & { enabled: boolean; origin?: string; reference?: Chain; warning?: string }
+type Model = Partial<Snapshot> & { enabled: boolean; origin?: string; warning?: string }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', style = '') {
   const node = document.createElement(tag)
@@ -21,16 +21,18 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', style = ''
   return node
 }
 const label = (s: string) => s[0].toUpperCase() + s.slice(1)
-const status = (a: Axis) => msg('status'+label(a.status))
+const status = (a: Pick<Axis,'status'>) => msg('status'+label(a.status))
 function disclosure(title: string) {
   const d = el('details')
   d.append(el('summary',title))
   return d
 }
 function certificates(c: Chain) {
-  const d = disclosure(msg(c.source,number.format(c.certs.length)))
-  d.append(el('p',msg(c.scope)))
-  if (c.source === 'reference') d.append(el('p',msg('referenceOnly'),'note'))
+  const d = disclosure(msg(c.estimate ? 'estimate' : c.source,number.format(c.certs.length)))
+  if (c.source === 'reference') {
+    d.append(el('p',msg(c.estimate ? 'estimateOnly' : 'referenceOnly'),'note'))
+    if (c.reason) d.append(el('p',msg(c.reason)))
+  } else d.append(el('p',msg(c.scope)))
   c.certs.forEach((cert,i) => {
     const group = el('div','','cert')
     group.append(el('h2',msg('certTitle',number.format(i+1),msg(cert.role))))
@@ -63,6 +65,9 @@ function matrix(item?: Observation, example = false) {
       state.append(symbol(code),current && axis && code !== 'y' ? status(axis) : msg('cell'+code))
       tile.append(state)
       if (current && axis?.name) tile.append(el('code',axis.name))
+      if (current && axis?.tlsSpec) tile.append(el('p',msg('tls'+label(axis.tlsSpec))))
+      if (current && k === 'chain' && item.candidate?.estimate)
+        tile.append(el('p',msg('estimatedStatus',status({status:item.candidate.estimate}))))
     }
     grid.append(tile)
   }
@@ -79,7 +84,7 @@ function legend() {
   return key
 }
 
-function lines(item: Observation, reference?: Chain) {
+function lines(item: Observation) {
   const body = el('div')
   const {context, axes} = item
   if (context.plain) {
@@ -111,11 +116,12 @@ function lines(item: Observation, reference?: Chain) {
     row.append(head)
     if (a.name) row.append(el('code',a.name))
     row.append(el('p',msg(a.reason)))
+    if (a.tlsSpec) row.append(el('p',msg('tls'+label(a.tlsSpec))))
     reasons.append(row)
   }
   body.append(reasons)
   if (item.chain.certs.length) body.append(certificates(item.chain))
-  if (reference) body.append(certificates(reference))
+  if (item.candidate) body.append(certificates(item.candidate))
   return body
 }
 
@@ -150,7 +156,7 @@ function render(data: Model) {
   hero.append(img,info)
   main.append(hero)
   if (inactive) return
-  if (item) main.append(lines(item,data.reference))
+  if (item) main.append(lines(item))
   else main.append(matrix())
   if (!item || data.issue) main.append(el('p',msg(data.issue ?? 'waiting'),'note'))
   if (data.warning && data.warning !== item?.chain.reason) main.append(el('p',msg(data.warning),'note'))

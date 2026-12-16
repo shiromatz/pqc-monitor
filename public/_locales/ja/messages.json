@@ -116,7 +116,13 @@
     "message": "従来型の公開鍵暗号を使っています。"
   },
   "tlsDraft": {
-    "message": "耐量子署名ですが、TLSでの適用仕様の確定を確認できません。"
+    "message": "TLS仕様は期限切れの草案"
+  },
+  "tlsRfcQueue": {
+    "message": "TLS仕様はRFC発行待ち"
+  },
+  "tlsPublished": {
+    "message": "TLS仕様のRFCは発行済み"
   },
   "pqAlgorithm": {
     "message": "標準化された耐量子方式です。"
@@ -170,7 +176,7 @@
     "message": "サイトへのアクセス権が付与されていません。"
   },
   "noApi": {
-    "message": "Chromeで証明書取得APIを利用できません。"
+    "message": "Chromeで応答に紐づく証明書を取得できません。"
   },
   "badParams": {
     "message": "方式のパラメーターが不正または未対応です。"
@@ -202,6 +208,40 @@
     "message": "参考証明書（$COUNT$ 枚）",
     "placeholders": {
       "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "estimateOnly": {
+    "message": "応答直後とページ確定時の全証明書が順序も含めて一致し、サーバー証明書の情報も一致しました。末尾を信頼アンカーと仮定した推定です。接続との対応を保証できないため、判定には使いません。"
+  },
+  "lateCapture": {
+    "message": "ページ確定後に応答を観測したため、2時点で照合できませんでした。"
+  },
+  "connectionConflict": {
+    "message": "同じ接続先への通信で接続IDが異なるか、IDを取得できませんでした。"
+  },
+  "chainChanged": {
+    "message": "応答直後とページ確定時で、証明書または順序が異なりました。"
+  },
+  "incompleteChain": {
+    "message": "2回の取得で経路の照合に必要な証明書がそろいませんでした。"
+  },
+  "leafMismatch": {
+    "message": "サーバー証明書の情報と応答の一致を確認できませんでした。"
+  },
+  "estimate": {
+    "message": "高確度の推定経路（$COUNT$ 枚）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "estimatedStatus": {
+    "message": "高確度の推定・$STATUS$",
+    "placeholders": {
+      "status": {
         "content": "$1"
       }
     }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { AlgorithmIdentifier } from '@peculiar/asn1-x509'
+import { iconFor } from '../src/presentation.ts'
 import { algorithm, chainAxis, parseDer, referenceChain, type Cert } from '../src/certificates.ts'
 import { absent, authentication, exchange, signature, symmetric, verdict, type Axis } from '../src/assessment.ts'
 
@@ -9,7 +10,7 @@ test('classify exact group names, TLS codes and explicit AEAD modes only', () =>
   assert.deepEqual(['X25519MLKEM768','X25519','P-256','X25519Kyber768Draft00','fakeMLKEM',undefined]
     .map(n => exchange(n).status), ['hybrid','classical','classical','draft','unknown','unknown'])
   assert.deepEqual([0x403,0x804,0x807,0x808,0x904,0x91c,0x91d,0x907,0,undefined].map(n => signature(n).status),
-    ['classical','classical','classical','classical','draft','draft','unknown','unknown','unknown','unknown'])
+    ['classical','classical','classical','classical','pqc','pqc','unknown','unknown','unknown','unknown'])
   assert.match(signature(0x905).name!, /ML-DSA-65.*0x0905/)
   assert.deepEqual(['AES_128_GCM','AES-256-GCM','CHACHA20_POLY1305','RC4','3DES','NULL','AES',undefined]
     .map(n => symmetric(n).status), ['adequate','strong','strong','weak','weak','clear','unknown','unknown'])
@@ -19,16 +20,30 @@ test('classify exact group names, TLS codes and explicit AEAD modes only', () =>
 const pq: Axis = {status:'pqc', name:'ML-DSA-44', reason:'pqAlgorithm'}
 const old = exchange('X25519')
 const context = {evidence:'network', secure:true, verifiedPath:true, broken:false, plain:false} as const
-const axes = {group:exchange('X25519MLKEM768'), handshake:pq, chain:pq, cipher:symmetric('AES_128_GCM')}
+const axes = {group:exchange('X25519MLKEM768'), handshake:{...pq,tlsSpec:'published' as const}, chain:pq, cipher:symmetric('AES_128_GCM')}
+test('post-quantum handshake cell is independent of the TLS specification and verified path', () => {
+  for (const [start,count,spec] of [[0x904,3,'rfcQueue'],[0x911,12,'draft']] as const) {
+    for (let code = start; code < start+count; code++) {
+      const handshake = signature(code)
+      assert.equal(handshake.tlsSpec,spec)
+      assert.equal(iconFor({axes:{...axes,handshake,chain:absent()},context}),'ggyg')
+      assert.equal(authentication({...axes,handshake},context),'yellow')
+      assert.equal(verdict({...axes,handshake},context),'yellow')
+    }
+    assert.equal(signature(start-1).status,'unknown')
+    assert.equal(signature(start+count).status,'unknown')
+  }
+  assert.equal(authentication({...axes,handshake:pq},context),'yellow')
+})
 test('all combinations of successful, negative and incomplete observations, with provenance', () => {
   for (const group of [axes.group,old,absent(),exchange('X25519Kyber768Draft00')])
-    for (const handshake of [pq,old,absent(),signature(0x904)])
+    for (const handshake of [axes.handshake,old,absent(),signature(0x904)])
       for (const chain of [pq,old,absent()])
         for (const cipher of [axes.cipher,symmetric('AES_256_GCM'),symmetric('RC4'),absent()]) {
           const a = {group, handshake, chain, cipher}
           const statuses = Object.values(a).map(x => x.status)
           const expected = statuses.some(s => s === 'classical' || s === 'weak') ? 'red'
-            : statuses.some(s => s === 'unknown' || s === 'draft') ? 'yellow' : 'green'
+            : statuses.some(s => s === 'unknown' || s === 'draft') || handshake.tlsSpec !== 'published' ? 'yellow' : 'green'
           assert.equal(verdict(a,context), expected)
           assert.equal(verdict(a,{...context,evidence:'cache'}), 'yellow')
         }

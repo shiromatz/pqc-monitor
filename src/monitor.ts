@@ -1,11 +1,12 @@
 import type { Protocol } from 'devtools-protocol'
-import { referenceChain } from './certificates.ts'
 import { Page, site } from './page.ts'
 import { icons, iconTitle, type Icon } from './presentation.ts'
 import { Sessions } from './sessions.ts'
 
 const send = <T extends object = object>(target: chrome.debugger.DebuggerSession, method: string, args = {}) =>
   chrome.debugger.sendCommand<object,T>(target,method,args)
+const permitted = (origin: string) =>
+  chrome.permissions.contains({origins:['https://'+new URL(origin).hostname+'/*']})
 
 const autoAttach = {autoAttach:true, waitForDebuggerOnStart:false, flatten:true,
   filter:[{type:'iframe'},{type:'worker'},{type:'shared_worker'},{exclude:true}]}
@@ -40,6 +41,12 @@ const sessions = new Sessions({
   },
   configure: async (tabId,page) => {
     const target = {tabId}
+    page.readCertificates = async origin => {
+      const epoch = page.epoch
+      if (!await permitted(origin) || current(tabId) !== page || page.epoch !== epoch) return []
+      const result = await send<Protocol.Network.GetCertificateResponse>(target,'Network.getCertificate',{origin})
+      return result?.tableNames ?? []
+    }
     await send(target,'Page.enable')
     const epoch = page.epoch
     const tree = await send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree')
@@ -218,21 +225,14 @@ async function details(id: number) {
   const page = slot.page
   const main = page.snapshot.main
   const epoch = page.epoch
-  let reference, warning
+  let warning
   if (main && main.origin !== origin) return {...base,issue:'waiting'}
-  if (main?.origin.startsWith('https://') && main.chain.source !== 'web') {
-    const permission = await chrome.permissions.contains({origins:['https://'+new URL(origin).hostname+'/*']})
-    warning = !permission ? 'noPermission' : !infoApi ? 'noApi' : main.chain.reason
-    if (permission) {
-      try {
-        const result = await send<Protocol.Network.GetCertificateResponse>({tabId:id},'Network.getCertificate',{origin})
-        if (result?.tableNames?.length) reference = referenceChain(result.tableNames)
-      } catch { /* A missing optional reference never changes the verdict. */ }
-    }
+  if (main?.origin.startsWith('https://') && main.context.evidence === 'network' && main.chain.source !== 'web') {
+    warning = !await permitted(origin) ? 'noPermission' : !infoApi ? 'noApi' : main.chain.reason
   }
   if (current(id) !== page || epoch !== page.epoch || main !== page.snapshot.main)
     return {enabled:sessions.enabled,issue:'waiting'}
-  return {...base,...page.snapshot,issue:base.issue,warning,reference}
+  return {...base,...page.snapshot,issue:base.issue,warning}
 }
 chrome.runtime.onMessage.addListener((message,sender,respond) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('popup.html'))) return

@@ -1,6 +1,7 @@
 import type { Protocol } from 'devtools-protocol'
 import { authentication, exchange, signature, symmetric, verdict, type Axes, type Context, type Verdict } from './assessment.ts'
 import { chainAxis, noChain, type Chain } from './certificates.ts'
+import { ChainProbe, type ReadCertificates } from './chain-probe.ts'
 import { Collector, lifetime, limit, type RequestKey } from './collector.ts'
 
 type Role = 'main' | 'frame' | 'resource' | 'redirect'
@@ -23,6 +24,7 @@ export interface Observation {
   axes: Axes
   context: Context
   chain: Chain
+  candidate?: Chain
   overall: Verdict
   auth: Verdict
 }
@@ -80,6 +82,10 @@ export class Page {
   children = new Set<string>()
   frames = new Map<string,string>()
   snapshot: Snapshot = {rows:[], omitted:false}
+  readCertificates?: ReadCertificates
+  private probe?: ChainProbe
+  private connections = new Map<string,number>()
+  private mainFrame?: string
   private retired = new Set<string>()
   private groups = new Map<string, Snapshot['rows'][number]>()
   private confirmed = false
@@ -113,6 +119,10 @@ export class Page {
   }
 
   cancelTimers() {
+    this.probe?.cancel()
+    this.probe = undefined
+    this.mainFrame = undefined
+    this.connections.clear()
     for (const timer of this.timers) clearTimeout(timer)
     this.timers.clear()
     clearTimeout(this.expiry)
@@ -162,7 +172,10 @@ export class Page {
     this.root = frame.id
     this.confirmed = true
     this.confirmedAt = Date.now()
-    if (this.provisional?.origin === site(frame.url)) this.snapshot.main = this.provisional
+    if (this.provisional?.origin === site(frame.url) && this.mainFrame === frame.id) {
+      this.snapshot.main = this.provisional
+      this.probe?.commit()
+    }
     this.update()
   }
 
@@ -180,8 +193,10 @@ export class Page {
     if (topFrame && (!this.loader || p.loaderId !== this.loader)) return
     if (!session && !topFrame && (!p.frameId || !this.frames.has(p.frameId))) return
     const previous = this.pending.get(id)
-    if (previous && p.redirectResponse)
+    if (previous && p.redirectResponse) {
+      this.connection(previous.origin,p.redirectResponse.connectionId)
       this.aggregate(observe(previous,p.redirectResponse,'redirect'))
+    }
     const req: Pending = {
       url:p.request.url, origin, start, topFrame, main, loader:p.loaderId,
       role:main ? 'main' : p.type === 'Document' ? 'frame' : 'resource',
@@ -208,6 +223,16 @@ export class Page {
     this.pending.delete(key)
   }
 
+  private connection(origin: string, id: number) {
+    if (!this.readCertificates || !origin.startsWith('https://')) return
+    if (this.provisional && (!this.probe || origin !== this.provisional.origin)) return
+    const previous = this.connections.get(origin)
+    if (previous === undefined && this.connections.size >= limit) return
+    const unique = id > 0 && (previous === undefined || previous === id)
+    this.connections.set(origin,unique ? id : 0)
+    if (!unique) this.probe?.conflict()
+  }
+
   response(session: string, p: Protocol.Network.ResponseReceivedEvent) {
     const id = identify(session,p.requestId)
     const req = this.pending.get(id)
@@ -216,24 +241,42 @@ export class Page {
     this.pending.delete(id)
     if (req.main && (p.type !== 'Document' || p.frameId !== this.root || this.loader !== req.loader)) return
     const item = observe(req,r,req.role)
+    this.connection(req.origin,r.connectionId)
+    const match = req.topFrame && item.context.evidence === 'network' && req.url === r.url && r.responseTime
+      && req.origin.startsWith('https://') && this.timers.size < limit
     if (req.main) {
+      this.probe?.cancel()
+      this.probe = undefined
+      this.mainFrame = p.frameId
       this.provisional = item
       if (this.confirmed) this.snapshot.main = item
+      const read = this.readCertificates
+      if (read && item.context.evidence === 'network' && item.origin.startsWith('https://') && r.securityDetails) {
+        const {subjectName,issuer,sanList,validFrom,validTo} = r.securityDetails
+        this.probe = new ChainProbe(() => read(item.origin),{subjectName,issuer,sanList,validFrom,validTo},
+          this.confirmed, chain => {
+            item.candidate = chain
+            this.probe = undefined
+            this.connections.clear()
+          })
+        if (!this.connections.get(item.origin)) this.probe.conflict()
+        if (!match) this.probe.matched(item.chain,false)
+      }
       this.update()
     }
-    if (req.topFrame && item.context.evidence === 'network' && req.url === r.url && r.responseTime
-      && req.origin.startsWith('https://') && this.timers.size < limit) {
+    if (match) {
       // Allow either API to arrive first, then discard the matching key.
       const epoch = this.epoch
-      const time = r.responseTime, status = r.status
+      const time = r.responseTime!, status = r.status
       const timer = setTimeout(() => {
         this.timers.delete(timer)
         if (this.epoch !== epoch) return
         const {chain,state} = this.web.match(req,time,status,this.documentId)
         item.chain = chain
         item.context.verifiedPath = chain.source === 'web' && chain.scope === 'verified'
-        item.context.secure &&= state === 'secure'
+        if (state) item.context.secure &&= state === 'secure'
         item.context.broken ||= state === 'broken'
+        if (item === this.provisional) this.probe?.matched(chain,item.context.secure)
         assess(item)
         if (req.main) this.update()
         else this.aggregate(item)

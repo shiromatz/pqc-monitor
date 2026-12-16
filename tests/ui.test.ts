@@ -22,13 +22,14 @@ test('locale choice, paired content keys, substitutions and visible classificati
         Object.keys(entry.placeholders ?? {}).sort())
     }
   }
-  for (const file of ['popup','monitor','certificates','assessment','sessions','collector','page']) {
+  for (const file of ['popup','monitor','certificates','chain-probe','assessment','sessions','collector','page']) {
     const source = readFileSync(`src/${file}.ts`,'utf8')
     for (const [,key] of source.matchAll(/(?:msg\(|reason: |issue = |missing\(|noChain\()'(\w+)'(?!\+)/g))
       assert.ok(en[key],key)
   }
   for (const k of ['green','yellow','red','neutral','statusPqc','statusDraft','authGreen','authYellow','authRed',
-    'cellg','cellr','celly','gridTitle','brokenTitle','plainTitle'])
+    'cellg','cellr','celly','gridTitle','brokenTitle','plainTitle','tlsDraft','tlsRfcQueue','tlsPublished',
+    'estimate','lateCapture','connectionConflict','chainChanged','incompleteChain','leafMismatch'])
     assert.ok(ja[k] && en[k])
   assert.equal(ja.yellow.message,'未確認あり')
   assert.equal(en.yellow.message,'Assessment incomplete')
