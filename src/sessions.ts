@@ -41,8 +41,9 @@ export class Sessions {
 
   private async paint(id: number, slot: Slot) {
     if (this.slots.get(id) !== slot) return
-    const icon = iconFor(slot.page.snapshot.main)
-    const estimated = !!slot.page.snapshot.main?.axes.chain.estimated
+    const main = slot.page.displayed.main
+    const icon = iconFor(main)
+    const estimated = !!main?.axes.chain.estimated
     if (slot.icon === icon && slot.estimated === estimated) return
     slot.icon = icon
     slot.estimated = estimated
@@ -85,9 +86,12 @@ export class Sessions {
         once !== this.manual || !this.enabled) return
     // Both kinds of inspection start with a fresh navigation. Do not attribute
     // the document seen during attachment to the user's explicit reload.
-    slot.page.reset()
+    if (once) slot.page.reset()
+    else slot.page.beginInspection()
+    const epoch = slot.page.epoch
     try { await reload() } catch {
-      if (this.slots.get(id) === slot && !slot.page.snapshot.main) slot.page.failedNavigation()
+      if (this.slots.get(id) === slot && slot.page.epoch === epoch && !slot.page.snapshot.main)
+        slot.page.failedNavigation()
     }
   }
 

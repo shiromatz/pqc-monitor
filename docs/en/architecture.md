@@ -5,9 +5,9 @@
 ## From navigation to toolbar
 
 1. [The service worker](../../src/monitor.ts) attaches to eligible tabs through [chrome.debugger](https://developer.chrome.com/docs/extensions/reference/api/debugger). [Sessions](../../src/sessions.ts) tracks ownership and monitoring state. The worker enables the Chrome DevTools Protocol (CDP) [Network](https://chromedevtools.github.io/devtools-protocol/tot/Network/) and Page domains. Flat sessions provide partial coverage of child targets.
-2. [Page](../../src/page.ts) tracks the top frame, loader, navigation generation, and request IDs within each session. It associates the main document response with the committed frame. A navigation clears the previous observations. A late event for a retired loader cannot replace the new page.
+2. [Page](../../src/page.ts) tracks the top frame, loader, navigation generation, and request IDs within each session. It associates the main document response with the committed frame. The current document stays live while one provisional navigation has its own requests, frames and timers. Commit retires the old document. Cancellation discards the provisional state, even if Chrome already reported a download or a 204 or 205 response. A late event for a retired loader cannot replace the new page.
 3. [Collector](../../src/collector.ts) matches response-specific certificate information when available. [ChainProbe](../../src/chain-probe.ts) independently compares two origin lookups for the main HTTPS document.
-4. [Assessment](../../src/assessment.ts) classifies the four fields and combines them into server authentication and overall results. [Presentation](../../src/presentation.ts) selects the icon. [The popup](../../src/popup.ts) displays a snapshot and groups other observed traffic separately.
+4. [Assessment](../../src/assessment.ts) classifies the four fields and combines them into server authentication and overall results. [Presentation](../../src/presentation.ts) selects the icon. [The popup](../../src/popup.ts) groups other observed traffic separately. It skips identical snapshots and preserves open sections, help, focus and scroll position when the same observation changes.
 
 ## Assessment rules
 
@@ -50,7 +50,7 @@ The standard build uses CDP and omits the `webRequest` permission and listener. 
 
 The extension prefers DER certificate bytes from [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo). CDP and `webRequest` use distinct request ID spaces. Matching considers the tab, navigation generation, top frame, URL, redirect step, HTTP status, and document ID for resources. Start and response times must each agree within 150 ms.
 
-The worker waits 250 ms for the corresponding event. It skips the match if data is missing or requests are ambiguous. Certificate matching excludes child frames and workers.
+The worker waits 250 ms for the corresponding event. It skips the match if data is missing or requests are ambiguous. A redirect to the same URL advances the existing request’s step. A distinct request for that URL can still cause an ambiguous match, and competing connections still restrict the estimate. Certificate matching excludes child frames and workers.
 
 If `webRequest` supplies a fingerprint without the leaf DER, two consistent captures can recover the missing public key. The first certificate must match the response attributes and its SHA-256 fingerprint exactly. A confirmed classical key fails the chain criterion, even with a single certificate. A post-quantum key alone leaves the path unconfirmed. A mismatch, timeout, or connection conflict prevents recovery.
 
@@ -60,7 +60,7 @@ If `webRequest` supplies a fingerprint without the leaf DER, two consistent capt
 
 The worker checks site access as navigation starts, or before an explicit reload. Both lookups share that check for the same page, navigation and origin. A redirect to another origin requires a new check. A permission change invalidates pending checks and reads. If the first navigation event was missed, the worker checks access before reading certificates.
 
-During a button-triggered HTTPS inspection with site access, [FaviconHold](../../src/favicon.ts) enables CDP Fetch for the exact URL `<origin>/favicon.ico` on that tab. It can hold one top-frame GET classified as `Other`. The extension resumes it unchanged as soon as both certificate reads finish, without waiting for certificate parsing. A 200 ms timer starts when Fetch is enabled. Cancellation, navigation changes and permission changes also release the hold. If interception is unavailable, the inspection proceeds without it. Ordinary browsing and browser reloads never enable this feature. All observed connections, including the favicon's, remain subject to the same conflict rules.
+During a button-triggered HTTPS inspection with site access, [FaviconHold](../../src/favicon.ts) enables CDP Fetch for the exact URL `<origin>/favicon.ico` on that tab. It can hold one top-frame GET classified as `Other`. The extension resumes it unchanged as soon as both certificate reads finish, without waiting for certificate parsing. A 5-second timer limits the wait for that request. Once paused, the request has a separate 200 ms timer. If the certificate reads time out, the extension releases the hold. Cancellation, navigation changes and permission changes also release the hold. If interception is unavailable, the inspection proceeds without it. Ordinary browsing and browser reloads never enable this feature. All observed connections, including the favicon's, remain subject to the same conflict rules.
 
 A conventional X.509 path estimate requires all of the following.
 
@@ -81,11 +81,11 @@ New tabs can attach as soon as the monitoring preference is available. They take
 
 If `Network.requestWillBeSent` is missing, a top-level `Document` response can still match the committed page by frame ID, loader ID and URL excluding the fragment. The monitor keeps the matching key in memory for up to 30 seconds. It requires a connection ID and response time for direct network evidence. It never invents a request time for certificate matching. Only a known main navigation with both certificate captures can yield an estimate. Restored pages, cached responses and service worker responses cannot establish a new network result.
 
-The popup has one cache-bypassing reload button. With **Auto-monitor** on, the selected tab stays attached. With it off, the session releases its debugger after the main response and certificate comparison, on failure, or after 15 seconds. The detached snapshot lives in worker memory until the next navigation, stop, switch change, tab closure or worker restart. Switching on waits for the selected tab’s listener or an attachment error. Only the button explicitly reloads the tab.
+The popup has one cache-bypassing reload button. With **Auto-monitor** on, the selected tab stays attached. With it off, the session releases its debugger after the main response and certificate comparison, on failure, or after 15 seconds. The detached snapshot lives in worker memory until the next document commits, stop, switch change, tab closure or worker restart. Switching on waits for the selected tab’s listener or an attachment error. Only the button explicitly reloads the tab.
 
 For an explicit HTTPS check with site access the extension requests [Network.setBypassServiceWorker](https://chromedevtools.github.io/devtools-protocol/tot/Network/#method-setBypassServiceWorker) on that tab. It requests restoration on the main response or commit, cancellation, a change of origin or permissions, failure, or a 15-second timeout. Ordinary reloads leave service worker routing alone. A worker response can carry the script's TLS information even when Chrome reports a network source. The popup explains the source and suppresses those TLS details.
 
-The extension does not request or log response bodies, cookies, or authorization headers. URLs used for matching remain in memory until matching or expiry. Pending requests are limited to 256 per API per tab and expire after about 30 seconds. Certificate comparisons wait up to 3 seconds. Raw DER is discarded after analysis. Each certificate set is limited to 12 entries, and other traffic to 60 groups. Navigation, stopping, and tab closure clear the previous observations.
+The extension does not request or log response bodies, cookies, or authorization headers. URLs used for matching remain in memory until matching or expiry. Pending requests are limited to 256 per API per document and expire after about 30 seconds. Certificate comparisons wait up to 3 seconds. Raw DER is discarded after analysis. Each certificate set is limited to 12 entries, and other traffic to 60 groups. A new document commit, stopping, and tab closure clear the previous observations.
 
 ## Merkle Tree Certificates
 
@@ -110,6 +110,16 @@ The optional [local report](usage.md#netlog) reads a user-selected NetLog in the
 ## Chrome observations
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
+
+### Navigation and popup checks on 2026-12-16
+
+We used the standard builds in separate profiles on Windows with headless Chrome for Testing 159.0.8154.107. On a loopback HTTPS site, an attachment response, HTTP 204 and HTTP 205 each used to erase the result and lose the next resource request. After the fix, each kept the original observation time and counted the next request. The browser reported the attachment response and aborted the navigation. The test file did not finish saving. Stopping a slow load also kept the observation. A committed connection error cleared it.
+
+A cookie-setting redirect back to the same URL changed from unknown to the same classical estimate as a direct response. A redirect that switched connections and leaf certificates on the same origin stayed unknown. With a 400 ms response delay, Fetch previously disabled at 216 ms, before the first certificate read at 414 ms. After the fix, reads started at 431 and 440 ms and Fetch disabled at 460 ms. In a separate test that delayed delivery of the certificate results by 350 ms, the favicon resumed about 216 ms after Chrome paused it. The conflicting connection left the certificate cell yellow.
+
+In the Japanese and English popup pages, open details, help, focus and scroll position survived polling, a new resource and load completion. The Japanese baseline lost both open controls and keyboard focus on polling. On the local ML-DSA-44 test site, both explicit check modes showed four green cells with an estimated certificate path.
+
+We repeated the four conditions on the same 20 public home pages as the earlier comparison below, using a fresh baseline from `220e273`. All 80 main responses per build returned HTTP 200. The number of pages with a certificate estimate stayed at 20 on initial navigation and at 20 for each of the two explicit checks. On a normal reload it fell from 19 to 18. Only one four-cell result changed. A direct network response became a service worker response with four unknowns. The baseline had also recorded an extra reload on that site's initial visit. The measurements do not isolate a code effect. Both builds yielded 53 path estimates. Server-key-only estimates fell from 26 to 25. Neither build showed four green cells on a public site.
 
 ### Public site comparison on 2026-12-16
 
@@ -198,7 +208,7 @@ Chrome's [diagnostic](https://chromium.googlesource.com/chromium/src/+/25e6f1fd8
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 25 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 30 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### MTC fixtures and simulated display
 

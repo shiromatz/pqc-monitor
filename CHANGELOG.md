@@ -32,6 +32,10 @@ The manifest and package currently use version `0.1.0`.
 
 ### Fixed
 
+- Keep the current page’s result and continue monitoring its requests when a download, cancellation or HTTP 204 or 205 response leaves that page in place.
+- Allow a redirect back to the same URL to retain a certificate estimate when the request ID is unchanged. Separate requests and competing connections still trigger the existing checks.
+- Start the 200 ms favicon timer when Chrome pauses the request. Stop waiting for a request after five seconds.
+- Preserve expanded details, help text, keyboard focus and scrolling during popup updates for the same observation.
 - Briefly pause the same-origin `/favicon.ico` request during explicit HTTPS checks to reduce certificate capture conflicts. Ordinary navigation and browser reloads are unaffected.
 - Check site access before certificate capture to reduce conflicts with later connections to the same origin. Keep both certificate comparisons and the connection ID safeguards.
 - Enable network events first, prioritize new tabs and recover main document responses that match the committed page when the request start is missing.

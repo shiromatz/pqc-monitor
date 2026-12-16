@@ -23,11 +23,12 @@ export class Collector {
   overflow = false
 
   begin(id: string, url: string, start: number, main: boolean, documentId?: string) {
-    if (this.entries.size >= limit) { this.overflow = true; return }
-    const step = (this.entries.get(id)?.step ?? -1) + 1
+    const previous = this.entries.get(id)
+    if (!previous && this.entries.size >= limit) { this.overflow = true; return }
+    const step = (previous?.step ?? -1) + 1
     const item: WebEntry = {url, start, step, main, documentId}
     for (const other of this.entries.values()) {
-      if (other.url === url && other.main === main && (!other.headersAt || other.headersAt >= start - tolerance))
+      if (other !== previous && other.url === url && other.main === main && (!other.headersAt || other.headersAt >= start - tolerance))
         item.ambiguous = other.ambiguous = true
     }
     this.entries.set(id, item)

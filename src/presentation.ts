@@ -7,6 +7,28 @@ export function msg(key: string, ...args: string[]) {
   return chrome.i18n.getMessage(key,args)
 }
 
+// Each reply is a fresh structured clone. Reuse controls across updates to
+// the same observation, but never carry them over to a new page or mode.
+export class PopupUpdates {
+  private revision = 0
+  private content = ''
+  private observation = ''
+
+  begin() { return ++this.revision }
+  current(request:number) { return request === this.revision }
+  reset() { this.content = this.observation = '' }
+
+  change<T extends {origin?:string; main?:{at:number}; manual:boolean; enabled:boolean}>(data:T) {
+    const content = JSON.stringify(data)
+    if (this.content === content) return 'unchanged'
+    const key = JSON.stringify([data.origin,data.main?.at,data.manual,data.enabled])
+    const same = key === this.observation
+    this.content = content
+    this.observation = key
+    return same ? 'update' : 'replace'
+  }
+}
+
 // Row-major order: confidentiality above server authentication.
 export const positions = ['group','cipher','chain','handshake'] as const
 export const colors = { g:'green', y:'yellow', r:'red' } as const

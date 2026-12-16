@@ -28,11 +28,13 @@ The toolbar and popup show confidentiality in the top row and server authenticat
 
 A red bar alone does not mean the certificate is invalid or someone can decrypt the traffic today. Key exchange affects whether recorded traffic could be decrypted in the future. Server authentication affects resistance to impersonation.
 
-During navigation, or when the monitor lacks a network observation, all four cells are yellow. For a cached response, expand **Details from the earlier response** to read any saved TLS details. For a service worker response, the popup explains how the worker supplied the page when Chrome reports the source. It hides TLS details that may belong to the worker script.
+The icon keeps the current page’s result until Chrome commits a new document. A download, a cancelled navigation or an HTTP 204 or 205 response can leave the page in place. With **Auto-monitor** on, the extension continues tracking that page’s requests.
+
+Without a network observation, all four cells are yellow. For a cached response, expand **Details from the earlier response** to read any saved TLS details. For a service worker response, the popup explains how the worker supplied the page when Chrome reports the source. It hides TLS details that may belong to the worker script.
 
 If monitoring misses the request start, the popup can still show a response matched to this page. A note identifies these results. If the entire response was missed or came from cache or a service worker, save any edits and select **Reload and inspect without cache**. The same button works with **Auto-monitor** on or off. Only the current tab reloads. Chrome can reuse an existing connection, and some responses still lack network evidence.
 
-With site access on HTTPS, the button temporarily bypasses the site's service worker to request the page directly. Sites that rely on the worker for offline content may load differently. The extension also briefly pauses a request for `/favicon.ico` on the same origin while it reads certificates. A 200 ms timer limits the pause. Regular browsing and Chrome's reload button trigger neither change.
+With site access on HTTPS, the button temporarily bypasses the site's service worker to request the page directly. Sites that rely on the worker for offline content may load differently. The extension also briefly pauses a request for `/favicon.ico` on the same origin while it reads certificates. The 200 ms timer starts when the request is paused. Regular browsing and Chrome's reload button trigger neither change.
 
 ## Read an example
 
@@ -75,11 +77,11 @@ The report separates the CA result, valid additional signatures and the independ
 
 ## Inspect other responses
 
-Expand **Other observed traffic** for redirects, frames, and resources. Responses are grouped by origin, role, algorithms, and assessment. The count measures responses. Several responses can share one TLS connection. These groups do not change the main icon. Reopen the popup to refresh the snapshot.
+Expand **Other observed traffic** for redirects, frames, and resources. Responses are grouped by origin, role, algorithms, and assessment. The count measures responses. Several responses can share one TLS connection. These groups do not change the main icon. During loading, updates to the same observation preserve open details, help text, keyboard focus and scroll position. Reopen the popup to refresh the snapshot after loading ends.
 
 ## Control monitoring and language
 
-**Auto-monitor** watches eligible tabs and stays connected after a check. Turn it off to release those debugger sessions. You can still use the same button to check the current tab on demand. With the switch off, the debugger disconnects after the main check, on failure or after 15 seconds. Reopen the popup if it closed during navigation. The snapshot stays in memory until the next navigation, switch change, stop, tab closure or worker restart.
+**Auto-monitor** watches eligible tabs and stays connected after a check. Turn it off to release those debugger sessions. You can still use the same button to check the current tab on demand. With the switch off, the debugger disconnects after the main check, on failure or after 15 seconds. Reopen the popup if it closed during navigation. The snapshot stays in memory until the next document commits, the switch changes, monitoring stops, the tab closes or the worker restarts.
 
 **Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. Automatic monitoring does not reload tabs.
 

@@ -8,7 +8,7 @@ import { setImmediate } from 'node:timers/promises'
 import type { Protocol } from 'devtools-protocol'
 import { Page } from '../src/page.ts'
 import { FaviconHold } from '../src/favicon.ts'
-import { Collector } from '../src/collector.ts'
+import { Collector, limit } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
 import { Sessions, type Driver } from '../src/sessions.ts'
 
@@ -74,6 +74,75 @@ function liveResponse(loader: string) {
   event.response.connectionId = 5
   return event
 }
+
+test('an uncommitted download, no-content response or cancellation preserves the live document', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const p = page()
+  p.request('',request('a'))
+  p.response('',response('a'))
+  p.documentId = 'visible'
+  p.children.add('worker')
+  p.frames.set('sub','iframe')
+  const original = p.snapshot
+  const oldWeb = p.web
+  let reads = 0
+  p.readCertificates = async () => { reads++; return path }
+  for (const [index,status] of [200,204,205,0].entries()) {
+    const loader = 'cancel'+index
+    p.request('',request('a','pending','Fetch'))
+    p.beforeNavigate(Date.now()+1)
+    p.navigating('root',loader,Date.now())
+    assert.equal(p.displayed,original)
+    p.request('',request(loader))
+    if (status) {
+      const r = liveResponse(loader)
+      r.response.status = status
+      p.response('',r)
+    }
+    assert.equal(p.webRequest('visible').web,oldWeb)
+    p.response('',response('a','pending'))
+    p.failed('','1')
+    assert.equal(p.snapshot,original)
+    assert.equal(p.loader,'a')
+    assert.equal(p.documentId,'visible')
+    assert.equal(p.frames.get('sub'),'iframe')
+    assert.ok(p.hasChild('worker'))
+    assert.equal(p.snapshot.issue,undefined)
+    p.request('',request('a','later','Fetch'))
+    p.response('',response('a','later'))
+    p.commit(frame(loader))
+    t.mock.timers.tick(350)
+    await setImmediate()
+    assert.equal(p.snapshot.rows[0].count,2*(index+1))
+    assert.equal(p.snapshot.main?.candidate,undefined)
+  }
+  assert.equal(reads,3)
+  p.finish()
+})
+
+test('superseded failures cannot restore a different document or mask a committed error', () => {
+  const p = page()
+  try {
+    p.request('',request('a'))
+    p.response('',response('a'))
+    const old = p.snapshot
+    p.request('',request('b','second'))
+    p.request('',request('c','third'))
+    p.failed('','second')
+    assert.equal(p.loader,'c')
+    assert.equal(p.displayed,old)
+    p.response('',response('c','third','P-256'))
+    p.commit(frame('c'))
+    p.failed('','third')
+    p.response('',response('b','second'))
+    assert.equal(p.snapshot.main?.axes.group.name,'P-256')
+    p.request('',request('d','error'))
+    p.failed('','error',false)
+    p.commit({...frame('d'),unreachableUrl:url})
+    assert.equal(p.displayed.main,undefined)
+    assert.equal(p.snapshot.issue,'failed')
+  } finally { p.finish() }
+})
 
 test('a delayed main request can still match its current loader but not a retired document', () => {
   const p = page()
@@ -213,6 +282,49 @@ test('certificate matching rejects collisions, missing data, redirects, differen
   assert.equal(web.entries.size,0)
 })
 
+test('redirect hops reuse one request ID but independent simultaneous requests stay ambiguous', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const routes of [[url,url],[url,url,url],[url,url+'/hop',url]]) {
+    const p = page()
+    try {
+      p.readCertificates = async () => path
+      const now = Date.now()
+      for (const [step,location] of routes.entries()) {
+        const q = request('b')
+        q.request.url = location
+        q.wallTime = (now+step)/1000
+        if (step) q.redirectResponse = {...liveResponse('b').response,status:302,url:routes[step-1]}
+        p.request('',q)
+        p.web.begin('web',location,now+step,true)
+        p.web.headers('web',location,now+step,step+1 === routes.length ? 200 : 302,{certificates:[],state:'secure'})
+      }
+      const r = liveResponse('b')
+      Object.assign(r.response.securityDetails!,meta)
+      p.response('',r)
+      p.commit(frame('b'))
+      t.mock.timers.tick(250)
+      await setImmediate()
+      assert.equal(p.snapshot.main?.candidate?.match,'attributes')
+      assert.equal(p.snapshot.rows[0].count,routes.length-1)
+    } finally { p.finish() }
+  }
+  const p = page()
+  try {
+    p.readCertificates = async () => path
+    p.request('',request('b','other'))
+    navigation(p)
+    p.commit(frame('b'))
+    t.mock.timers.tick(250)
+    await setImmediate()
+    assert.equal(p.snapshot.main?.candidate?.reason,'ambiguous')
+  } finally { p.finish() }
+  const web = new Collector()
+  for (let i=0;i<limit;i++) web.begin(String(i),url+i,100,true)
+  web.begin('0',url+'0',101,true)
+  assert.equal(web.overflow,false)
+  assert.equal(web.entries.get('0')?.step,1)
+})
+
 test('response before certificate, navigation invalidates pending associations', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   const p = page()
@@ -251,6 +363,30 @@ function otherConnection(p: Page, connectionId = 6) {
   r.response.connectionId = connectionId
   p.response('',r)
 }
+
+test('the favicon hold starts on the matching request and expires separately from the wait', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  const sent:string[] = []
+  const hold = () => new FaviconHold('https://example.org',async method => { sent.push(method) })
+  const event = {requestId:'icon',resourceType:'Other',
+    request:{url:'https://example.org/favicon.ico',method:'GET'}} as Protocol.Fetch.RequestPausedEvent
+  for (const delay of [400,4999]) {
+    const h = hold()
+    await h.enable()
+    t.mock.timers.tick(delay)
+    assert.ok(h.pause(event))
+    t.mock.timers.tick(199)
+    assert.deepEqual(sent,['Fetch.enable'])
+    t.mock.timers.tick(1)
+    h.release()
+    assert.deepEqual(sent.splice(0),['Fetch.enable','Fetch.continueRequest','Fetch.disable'])
+  }
+  const idle = hold()
+  await idle.enable()
+  t.mock.timers.tick(5000)
+  assert.equal(idle.pause(event),false)
+  assert.deepEqual(sent,['Fetch.enable','Fetch.disable'])
+})
 
 test('two snapshots can finish in reverse order, stay fixed and never attest the path', async t => {
   t.mock.timers.enable({apis:['setTimeout']})

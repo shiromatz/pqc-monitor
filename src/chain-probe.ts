@@ -88,6 +88,7 @@ export class ChainProbe {
     if (this.closed || (!expired && (!this.response || !this.navigation || !this.web))) return
     this.closed = true
     clearTimeout(this.timeout)
+    if (expired && (!this.response || !this.navigation)) this.captured()
     const first = this.response ?? []
     const second = this.navigation ?? []
     this.response = this.navigation = undefined

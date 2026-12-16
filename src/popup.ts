@@ -1,7 +1,7 @@
 import type { Axis } from './assessment.ts'
 import type { Cert, Chain } from './certificates.ts'
 import type { Observation, Snapshot } from './page.ts'
-import { colors, iconFor, icons, language, mark, msg, positions, type Mark } from './presentation.ts'
+import { colors, iconFor, icons, language, mark, msg, positions, PopupUpdates, type Mark } from './presentation.ts'
 import { maxLogBytes, mtcTarget, readMtcLog, type Report } from './netlog.ts'
 
 const locale = language(chrome.i18n.getUILanguage())
@@ -27,14 +27,15 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', style = ''
 const label = (s: string) => s[0].toUpperCase() + s.slice(1)
 const status = (a: Pick<Axis,'status'>) => msg('status'+label(a.status))
 const isMtc = (cert?: Cert) => cert?.mtc !== undefined && cert.mtc.format !== 'unrecognized'
-function disclosure(title: string) {
+function disclosure(title: string, key: string) {
   const d = el('details')
+  d.dataset.panel = key
   d.append(el('summary',title))
   return d
 }
-function certificates(c: Chain) {
+function certificates(c: Chain, owner:string) {
   const title = c.estimate && !c.reason ? (c.match === 'fingerprint' ? 'estimate' : 'attributeEstimate') : c.source
-  const d = disclosure(c.leafEstimate ? msg('leafEstimateTitle') : msg(title,number.format(c.certs.length)))
+  const d = disclosure(c.leafEstimate ? msg('leafEstimateTitle') : msg(title,number.format(c.certs.length)),owner+'-'+c.source)
   if (c.source === 'reference') {
     if (c.match) d.append(el('p',msg(c.match === 'fingerprint' ? 'fingerprintMatch' : 'attributeMatch')))
     if (c.leafEstimate) d.append(el('p',msg(c.leafEstimate),'note'))
@@ -81,6 +82,7 @@ function matrix(item?: Observation, example = false) {
     const tile = el('section','',example ? 'tile' : 'tile '+colors[code])
     const title = el('h2')
     const button = el('button',msg(k),'topic')
+    button.dataset.axis = k
     button.setAttribute('aria-expanded','false')
     button.addEventListener('click',() => {
       const expanded = button.getAttribute('aria-expanded') === 'true'
@@ -126,7 +128,7 @@ function legend() {
   return key
 }
 
-function lines(item: Observation, warning?:string, pending = false) {
+function lines(item: Observation, warning?:string, pending = false, owner = 'main') {
   const body = el('div')
   const {context, axes} = item
   if (context.plain) {
@@ -159,7 +161,7 @@ function lines(item: Observation, warning?:string, pending = false) {
     body.append(el('p',msg('oldTls'),'note alert'))
   if (axes.group.status === 'hybrid' && item.auth === 'red' && !context.broken)
     body.append(el('p',msg('partialAuth'),'note alert'))
-  const reasons = disclosure(msg(current ? 'explain' : 'saved'))
+  const reasons = disclosure(msg(current ? 'explain' : 'saved'),owner+'-reasons')
   if (!current && fields.length) reasons.append(el('code',fields.join(' · ')))
   if (item.reused) reasons.append(el('p',msg('reused')))
   for (const k of positions) {
@@ -175,16 +177,15 @@ function lines(item: Observation, warning?:string, pending = false) {
     reasons.append(row)
   }
   body.append(reasons)
-  if (item.chain.certs.length) body.append(certificates(item.chain))
-  if (item.candidate?.certs.length) body.append(certificates(item.candidate))
+  if (item.chain.certs.length) body.append(certificates(item.chain,owner))
+  if (item.candidate?.certs.length) body.append(certificates(item.candidate,owner))
   return body
 }
 
-function render(data: Model) {
+function draw(data: Model, main: DocumentFragment) {
   enabled = data.enabled
   toggle.textContent = msg(enabled ? 'stop' : 'resume')
   toggle.disabled = false
-  main.replaceChildren()
   if (welcome) {
     document.body.classList.add('welcome')
     main.append(el('h1',msg('intro')), el('p',msg('welcomeText')),
@@ -250,11 +251,13 @@ function render(data: Model) {
   const rows = data.rows ?? []
   if (rows.some(r=>r.item.overall !== 'green')) main.append(el('p',msg('mixed'),'note'))
   if (data.omitted) main.append(el('p',msg('omitted'),'note alert'))
-  const other = disclosure(msg('observations',number.format(rows.length)))
-  for (const {item:r,count} of rows) {
-    const row = disclosure(r.origin)
+  const other = disclosure(msg('observations',number.format(rows.length)),'traffic')
+  // Rows are appended in observation order for the lifetime of a document.
+  for (const [index,{item:r,count}] of rows.entries()) {
+    const key = 'row-'+index
+    const row = disclosure(r.origin,key)
     row.querySelector('summary')!.append(el('p',msg('row',msg(r.role),number.format(count),msg(r.overall))))
-    row.append(el('p',msg('observed',date.format(r.at))),lines(r))
+    row.append(el('p',msg('observed',date.format(r.at))),lines(r,undefined,false,key))
     other.append(row)
   }
   const foot = el('footer')
@@ -262,19 +265,78 @@ function render(data: Model) {
   main.append(other,foot)
 }
 
+function controlSelector(node: Element) {
+  const panel = node.closest('details')?.dataset.panel
+  const prefix = panel ? 'details[data-panel="'+panel+'"] ' : ''
+  if (node.matches('summary')) return prefix+'summary'
+  if (node.matches('.topic')) return prefix+'.topic[data-axis="'+node.getAttribute('data-axis')+'"]'
+  return node.matches('.automatic,.inspect,.log-link') ? '.'+node.classList[0] : ''
+}
+
+function retainControls(next:DocumentFragment) {
+  const open = new Set(Array.from(main.querySelectorAll('details[open]'),d => d.getAttribute('data-panel')))
+  for (const panel of next.querySelectorAll('details')) panel.open = open.has(panel.dataset.panel!)
+  for (const old of main.querySelectorAll('.topic[aria-expanded=true]'))
+    next.querySelector<HTMLButtonElement>(controlSelector(old))?.click()
+}
+
+const updates = new PopupUpdates()
+function render(data:Model) {
+  const change = updates.change(data)
+  if (change === 'unchanged') return
+  const same = change === 'update'
+  const next = document.createDocumentFragment()
+  draw(data,next)
+  const scroll = window.scrollY
+  const active = document.activeElement
+  const selector = same && active && main.contains(active) ? controlSelector(active) : ''
+  if (same) retainControls(next)
+
+  // Leave unchanged sections mounted. Each matrix owns its help buttons
+  // and listeners, so replace it as a unit when its observation changes.
+  const old = Array.from(main.children)
+  const sections = Array.from(next.children,node => {
+    const match = same ? old.find(item => item.isEqualNode(node)) : undefined
+    if (!match) return node
+    old.splice(old.indexOf(match),1)
+    return match
+  })
+  for (const item of old) item.remove()
+  for (const [index,node] of sections.entries()) {
+    const current = main.children.item(index)
+    if (current !== node) main.insertBefore(node,current)
+  }
+  if (selector && !active?.isConnected)
+    main.querySelector<HTMLElement>(selector)?.focus({preventScroll:true})
+  if (same && window.scrollY !== scroll) window.scrollTo(0,scroll)
+}
+
+let acting = false
 async function refresh(change: {enabled?:boolean; manual?:boolean; inspect?:boolean} = {}) {
+  if (acting) return
+  const request = updates.begin()
   clearTimeout(poll)
-  watchTab = false
-  for (const b of document.querySelectorAll('button')) b.disabled = true
+  const action = change.enabled !== undefined ? toggle : change.manual !== undefined ?
+    main.querySelector<HTMLButtonElement>('.automatic') : change.inspect ?
+    main.querySelector<HTMLButtonElement>('.inspect') : null
+  acting = !!action
+  action?.setAttribute('aria-busy','true')
   try {
     const model: Model = await chrome.runtime.sendMessage({id,...change})
+    if (!updates.current(request)) return
+    action?.removeAttribute('aria-busy')
     render(model)
     watchTab = !welcome && model.enabled && !model.manual
     if (model.running || model.pending || model.loading || (change.inspect && watchTab))
       poll = setTimeout(() => void refresh(),500)
   } catch {
+    if (!updates.current(request)) return
+    updates.reset()
     toggle.disabled = false
     main.replaceChildren(el('p',msg('failed'),'note'))
+  } finally {
+    action?.removeAttribute('aria-busy')
+    if (updates.current(request)) acting = false
   }
 }
 function showReport(out: HTMLElement, result: Report) {

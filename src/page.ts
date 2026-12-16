@@ -85,11 +85,216 @@ function observe(req: Pick<Pending,'origin'|'cached'>, r: Protocol.Network.Respo
   }
 }
 
+// A tab can have one displayed document and one provisional navigation.
+// Each owns its request IDs, frame tree, timers and certificate comparison.
 export class Page {
+  private active: DocumentCapture
+  private previous?: DocumentCapture
+  private retired = new Set<string>()
+  private earlyStart?: {frame:string; loader:string; time:number}
+  private update: () => void
+  epoch = 0
+  readCertificates?: ReadCertificates
+
+  constructor(update: () => void) {
+    this.update = update
+    this.active = this.create('',0)
+  }
+
+  get root() { return this.active.root }
+  set root(value:string) { this.active.root = value }
+  get loader() { return this.active.loader }
+  get started() { return this.active.started }
+  get snapshot() { return this.active.snapshot }
+  get displayed() { return this.previous && !this.active.documentId ? this.previous.snapshot : this.snapshot }
+  get navigatingAway() { return !!this.previous && !this.active.documentId }
+  get priorLoader() { return this.previous?.loader }
+  get documentId() { return this.active.documentId }
+  set documentId(value:string | undefined) { this.active.documentId = value }
+  get missingReason() { return this.active.missingReason }
+  get settled() { return this.active.settled }
+  get children() { return this.active.children }
+  get frames() { return this.active.frames }
+  get web() { return this.active.web }
+  get favicon() { return this.active.favicon }
+  set favicon(value:FaviconHold | undefined) { this.active.favicon = value }
+  get restoreWorker() { return this.active.restoreWorker }
+  set restoreWorker(value:(() => void) | undefined) { this.active.restoreWorker = value }
+
+  private create(loader:string, time:number) {
+    const doc = new DocumentCapture(() => {
+      if (doc === this.active || doc === this.previous) this.update()
+    })
+    doc.loader = loader
+    doc.started = time
+    return doc
+  }
+
+  private retire(doc?:DocumentCapture) {
+    if (!doc) return
+    doc.finish()
+    if (doc.loader) {
+      this.retired.add(doc.loader)
+      if (this.retired.size > 32) this.retired.delete(this.retired.values().next().value!)
+    }
+  }
+
+  private replace(loader:string, time:number, retain:boolean) {
+    const old = this.active
+    if (retain && old.confirmed) {
+      this.retire(this.previous)
+      this.previous = old
+      old.favicon?.release()
+      old.restoreWorker?.()
+    } else {
+      this.retire(old)
+      if (!retain) {
+        this.retire(this.previous)
+        this.previous = undefined
+      }
+    }
+    this.active = this.create(loader,time)
+    this.root = old.root
+    this.epoch++
+    this.earlyStart = undefined
+    this.update()
+  }
+
+  reset(loader = '', time = Date.now()) { this.replace(loader,time,false) }
+  beginInspection() { this.replace('',Date.now(),true) }
+
+  finish() {
+    this.retire(this.previous)
+    this.previous = undefined
+    this.active.finish()
+  }
+  cancelTimers() {
+    this.active.cancelTimers()
+    this.previous?.cancelTimers()
+  }
+
+  start(loader: string, time: number) {
+    if (!loader || loader === this.loader || this.previous?.loader === loader || this.retired.has(loader)) return
+    if (!this.loader && !this.active.confirmed) {
+      this.active.loader = loader
+      this.active.started = time
+    } else this.replace(loader,time,true)
+  }
+
+  navigating(frame:string, loader:string, time:number) {
+    if (!this.root) this.earlyStart = {frame,loader,time}
+    else if (frame === this.root) this.start(loader,time)
+  }
+
+  beforeNavigate(time: number) {
+    if (this.active.confirmed && time > this.active.confirmedAt) this.replace('',time,true)
+  }
+
+  commit(frame: Protocol.Page.Frame, restored = false, initial = false) {
+    if (frame.parentId) {
+      const owner = this.previous?.frames.has(frame.id) ? this.previous : this.active
+      owner.commit(frame)
+      return
+    }
+    const start = this.earlyStart
+    this.earlyStart = undefined
+    // Initial attachment can return about:blank after navigation has started.
+    if (initial && start?.frame === frame.id && start.loader && start.loader !== frame.loaderId) {
+      this.root = frame.id
+      this.start(start.loader,start.time)
+      return
+    }
+    if (restored) {
+      this.reset(frame.loaderId)
+      this.retired.delete(frame.loaderId)
+    } else {
+      if (this.retired.has(frame.loaderId) || this.previous?.loader === frame.loaderId) return
+      this.start(frame.loaderId,Date.now())
+    }
+    this.retire(this.previous)
+    this.previous = undefined
+    this.active.commit(frame,restored,initial)
+  }
+
+  failedNavigation() {
+    if (this.previous && !this.active.documentId && !this.active.confirmed) {
+      this.retire(this.active)
+      this.active = this.previous
+      this.previous = undefined
+      this.epoch++
+    } else {
+      this.restoreWorker?.()
+      this.favicon?.release()
+      this.snapshot.issue = 'failed'
+    }
+    this.update()
+  }
+
+  failed(session: string, id: string, canceled = true) {
+    const key = identify(session,id)
+    const doc = this.requestOwner(key)
+    const main = doc.mainRequest ? doc.mainRequest === key : doc.pending.get(key)?.main
+    doc.pending.delete(key)
+    if (!main || doc !== this.active) return
+    if (canceled || !this.previous) this.failedNavigation()
+    else {
+      // A real failure can still commit an error document with this loader.
+      this.restoreWorker?.()
+      this.favicon?.release()
+    }
+  }
+
+  hasChild(id:string) { return this.children.has(id) || !!this.previous?.children.has(id) }
+  detachChild(id:string) {
+    this.children.delete(id)
+    this.previous?.children.delete(id)
+  }
+  detachFrame(id:string) {
+    this.frames.delete(id)
+    this.previous?.frames.delete(id)
+  }
+  webRequest(documentId?:string, main=false) {
+    return !main && documentId && this.previous?.documentId === documentId ? this.previous : this.active
+  }
+  private requestOwner(key:string) {
+    return this.previous?.pending.has(key) && !this.active.pending.has(key) ? this.previous : this.active
+  }
+  private owner(session:string, loader:string, frame?:string) {
+    const old = this.previous
+    if (old && (loader === old.loader || (session && old.children.has(session)) ||
+      (frame && old.frames.has(frame)))) return old
+    return this.active
+  }
+  request(session:string, p:Protocol.Network.RequestWillBeSentEvent) {
+    if (!session && p.frameId === this.root && p.type === 'Document') {
+      const time = p.wallTime * 1000
+      if (this.retired.has(p.loaderId) || p.loaderId === this.previous?.loader ||
+          (p.loaderId !== this.loader && time < this.started - 150)) return
+      this.start(p.loaderId,time)
+    }
+    const doc = this.owner(session,p.loaderId,p.frameId)
+    doc.readCertificates = this.readCertificates
+    doc.request(session,p)
+  }
+  cached(session:string, id:string) {
+    this.requestOwner(identify(session,id)).cached(session,id)
+  }
+  response(session:string, p:Protocol.Network.ResponseReceivedEvent) {
+    if (this.retired.has(p.loaderId)) return
+    const doc = this.owner(session,p.loaderId,p.frameId)
+    doc.readCertificates = this.readCertificates
+    // Concurrent requests from the displayed page can still compete for
+    // an origin lookup. Never borrow their TLS evidence for the new page.
+    if (doc !== this.active) this.active.connection(site(p.response.url),p.response)
+    doc.response(session,p)
+  }
+}
+
+class DocumentCapture {
   root = ''
   loader = ''
   documentId?: string
-  epoch = 0
+  mainRequest?: string
   started = 0
   web = new Collector()
   pending = new Map<string, Pending>()
@@ -103,11 +308,9 @@ export class Page {
   private probe?: ChainProbe
   private connections = new Map<string,number>()
   private mainFrame?: string
-  private retired = new Set<string>()
   private groups = new Map<string, Snapshot['rows'][number]>()
-  private confirmed = false
-  private confirmedAt = 0
-  private earlyStart?: {frame:string; loader:string; time:number}
+  confirmed = false
+  confirmedAt = 0
   private provisional?: Observation
   // Keep only a short-lived matching key and a sanitized summary. Either the
   // response or the top-frame commit can arrive first during attachment.
@@ -122,13 +325,6 @@ export class Page {
 
   get settled() { return !!this.snapshot.main && !this.probe }
 
-  failedNavigation() {
-    this.restoreWorker?.()
-    this.favicon?.release()
-    this.snapshot.issue = 'failed'
-    this.update()
-  }
-
   finish() {
     this.cancelTimers()
     this.pending.clear()
@@ -137,33 +333,10 @@ export class Page {
     this.frames.clear()
   }
 
-  reset(loader = '', time = Date.now()) {
-    if (this.loader && this.loader !== loader) {
-      this.retired.add(this.loader)
-      if (this.retired.size > 32) this.retired.delete(this.retired.values().next().value!)
-    }
-    this.epoch++
-    this.loader = loader
-    this.started = time
-    this.documentId = undefined
-    this.confirmed = false
-    this.provisional = undefined
-    this.missingReason = 'waiting'
-    this.web = new Collector()
-    this.pending.clear()
-    this.groups.clear()
-    this.frames.clear()
-    this.children.clear()
-    this.cancelTimers()
-    this.snapshot = {rows:[], omitted:false}
-    this.update()
-  }
-
   cancelTimers() {
     this.restoreWorker?.()
     this.favicon?.release()
     this.favicon = undefined
-    this.earlyStart = undefined
     this.clearMatch()
     this.probe?.cancel()
     this.probe = undefined
@@ -201,46 +374,14 @@ export class Page {
     }, 3000)
   }
 
-  start(loader: string, time: number) {
-    if (!loader || loader === this.loader || this.retired.has(loader)) return
-    if (!this.loader && !this.confirmed) {
-      this.loader = loader
-      this.started = time
-    } else this.reset(loader,time)
-  }
-
-  navigating(frame:string, loader:string, time:number) {
-    if (!this.root) this.earlyStart = {frame,loader,time}
-    else if (frame === this.root) this.start(loader,time)
-  }
-
-  beforeNavigate(time: number) {
-    // CDP can already have assigned the next loader before webNavigation fires.
-    // Only retire a committed document, never the pending loader.
-    if (this.confirmed && time > this.confirmedAt) this.reset('',time)
-  }
-
   commit(frame: Protocol.Page.Frame, restored = false, initial = false) {
     if (frame.parentId) {
       if (frame.parentId === this.root || this.frames.has(frame.parentId)) this.frames.set(frame.id,frame.loaderId)
       return
     }
-    const start = this.earlyStart
-    this.earlyStart = undefined
-    // The initial tree may describe about:blank while the real page is loading.
-    if (initial && start?.frame === frame.id && start.loader && start.loader !== frame.loaderId) {
-      this.root = frame.id
-      this.start(start.loader,start.time)
-      return
-    }
     const earlier = this.unmatched
-    if (restored) {
-      this.retired.delete(frame.loaderId)
-      this.reset(frame.loaderId)
-    } else {
-      if (this.retired.has(frame.loaderId)) return
-      this.start(frame.loaderId,Date.now())
-    }
+    this.mainRequest = undefined
+    this.snapshot.issue = undefined
     if (!initial) this.restoreWorker?.()
     this.root = frame.id
     this.confirmed = true
@@ -279,10 +420,7 @@ export class Page {
     const main = topFrame && p.type === 'Document'
     const start = p.wallTime * 1000
     if (main) {
-      // A busy worker can receive a navigation event well after the request's
-      // wall clock time. The active loader ID is stronger evidence of identity.
-      if (this.retired.has(p.loaderId) || (p.loaderId !== this.loader && start < this.started - 150)) return
-      this.start(p.loaderId,start)
+      if (!this.confirmed) this.mainRequest = id
       this.missingReason = 'requestOnly'
     }
     const origin = site(p.request.url)
@@ -303,8 +441,9 @@ export class Page {
       role:main ? 'main' : p.type === 'Document' ? 'frame' : 'resource',
       step:p.redirectResponse ? (previous?.step ?? -2) + 1 : 0
     }
-    if (this.pending.size >= limit) { this.snapshot.omitted = true; return }
+    if (!previous && this.pending.size >= limit) { this.snapshot.omitted = true; return }
     for (const other of this.pending.values()) {
+      if (other === previous && p.redirectResponse) continue
       if (req.url === other.url && req.main === other.main) req.ambiguous = other.ambiguous = true
     }
     this.pending.set(id,req)
@@ -316,13 +455,7 @@ export class Page {
     if (req) req.cached = true
     else if (!session && !this.snapshot.main && this.unmatchedCache.size < limit) this.unmatchedCache.add(id)
   }
-  failed(session: string, id: string) {
-    const key = identify(session,id)
-    if (this.pending.get(key)?.main) this.failedNavigation()
-    this.pending.delete(key)
-  }
-
-  private connection(origin: string, response: Protocol.Network.Response, cached = false) {
+  connection(origin: string, response: Protocol.Network.Response, cached = false) {
     if (!this.readCertificates || !origin.startsWith('https://')) return
     const id = response.connectionId
     const active = this.provisional ?? this.snapshot.main ?? this.unmatched?.item
@@ -372,11 +505,9 @@ export class Page {
     }
     if (match) {
       // Allow either API to arrive first, then discard the matching key.
-      const epoch = this.epoch
       const time = r.responseTime!, status = r.status
       const timer = setTimeout(() => {
         this.timers.delete(timer)
-        if (this.epoch !== epoch) return
         const {chain,state} = this.web.match(req,time,status,this.documentId)
         item.chain = chain
         item.context.verifiedPath = chain.source === 'web' && chain.scope === 'verified'
@@ -394,7 +525,7 @@ export class Page {
   private recover(p: Protocol.Network.ResponseReceivedEvent) {
     const {frameId,loaderId,response:r} = p
     const origin = site(r.url)
-    if (!frameId || !loaderId || !origin || this.retired.has(loaderId) ||
+    if (!frameId || !loaderId || !origin ||
         (this.root && frameId !== this.root) || this.provisional || this.snapshot.main ||
         this.snapshot.issue || this.missingReason === 'restored' || this.missingReason === 'requestOnly' ||
         this.missingReason === 'unmatchedResponse') return
@@ -424,6 +555,7 @@ export class Page {
       return
     }
     if (this.unmatched?.item) return
+    this.mainRequest = identify('',p.requestId)
     this.remember(frameId,loaderId,r.url,item)
     // Only an already identified, navigating top frame can support two
     // certificate reads. Never synthesize a request time for webRequest.

@@ -1,12 +1,30 @@
 import {readFileSync,existsSync} from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {iconFor,icons,language} from '../src/presentation.ts'
+import {iconFor,icons,language,PopupUpdates} from '../src/presentation.ts'
 import type {Axis,Context,Status} from '../src/assessment.ts'
 
 function messages(locale:string) {
   return JSON.parse(readFileSync(`public/_locales/${locale}/messages.json`,'utf8'))
 }
+test('popup skips identical polls, retains controls only for the same observation and discards stale replies', () => {
+  const updates = new PopupUpdates()
+  const data = {origin:'https://example.org',enabled:true,manual:false,main:{at:100},loading:true,rows:[]}
+  const slow = updates.begin()
+  const latest = updates.begin()
+  assert.equal(updates.current(slow),false)
+  assert.equal(updates.current(latest),true)
+  assert.equal(updates.change(data),'replace')
+  assert.equal(updates.change(structuredClone(data)),'unchanged')
+  const more = {...data,rows:[{count:1}]}
+  assert.equal(updates.change(more),'update')
+  assert.equal(updates.change({...more,loading:false}),'update')
+  assert.equal(updates.change({...data,main:{at:101}}),'replace')
+  assert.equal(updates.change(data),'replace')
+  assert.equal(updates.change({...data,manual:true}),'replace')
+  updates.reset()
+  assert.equal(updates.change({...data,manual:true}),'replace')
+})
 test('locale choice, paired content keys, substitutions and visible classifications', () => {
   assert.deepEqual(['ja','ja-JP','en','en-GB','de','fr'].map(language),['ja','ja','en','en','en','en'])
   const en = messages('en')

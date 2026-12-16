@@ -178,10 +178,13 @@ chrome.tabs.onReplaced.addListener((added,removed) => {
   current(added)?.reset()
   void chrome.tabs.get(added).then(t => targetTab(t)).catch(() => {})
 })
+const leavingSnapshot = new WeakSet<Page>()
 chrome.webNavigation.onBeforeNavigate.addListener(d => {
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
-  if (sessions.slots.get(d.tabId)?.once === 'finished') {
-    void sessions.remove(d.tabId)
+  const slot = sessions.slots.get(d.tabId)
+  if (slot?.once === 'finished') {
+    // A download can leave the previously inspected document in place.
+    leavingSnapshot.add(slot.page)
     return
   }
   const page = current(d.tabId)
@@ -193,6 +196,11 @@ chrome.webNavigation.onBeforeNavigate.addListener(d => {
 })
 chrome.webNavigation.onCommitted.addListener(d => {
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
+  const slot = sessions.slots.get(d.tabId)
+  if (slot?.once === 'finished' && leavingSnapshot.has(slot.page)) {
+    void sessions.remove(d.tabId)
+    return
+  }
   const page = current(d.tabId)
   if (!page) return
   if (!site(d.url)) { void sessions.remove(d.tabId); return }
@@ -201,8 +209,21 @@ chrome.webNavigation.onCommitted.addListener(d => {
 })
 chrome.webNavigation.onErrorOccurred.addListener(d => {
   const page = current(d.tabId)
-  if (page && d.frameId === 0 && !page.snapshot.main && d.timeStamp >= page.started)
-    page.failedNavigation()
+  if (!page || d.frameId !== 0 || page.snapshot.main || d.timeStamp < page.started) return
+  // A late error for a superseded request has no CDP request ID. Verify
+  // that the previous document is still live and no newer load is pending.
+  if (page.navigatingAway) {
+    const epoch = page.epoch
+    void Promise.all([chrome.tabs.get(d.tabId),
+      send<Protocol.Page.GetFrameTreeResponse>({tabId:d.tabId},'Page.getFrameTree')
+    ]).then(([tab,tree]) => {
+      if (!tree) return
+      const frame = tree.frameTree.frame
+      if (current(d.tabId) === page && page.epoch === epoch && page.navigatingAway &&
+          !tab.pendingUrl && frame.id === page.root && frame.loaderId === page.priorLoader)
+        page.failedNavigation()
+    }).catch(() => {})
+  } else if (!page.documentId) page.failedNavigation()
 })
 
 // Chrome reports a disabled feature outside JS. Only request it in test builds.
@@ -211,14 +232,16 @@ if (ENABLE_SECURITY_INFO) {
   const filter = {urls:['https://*/*']}
   chrome.webRequest.onBeforeRequest.addListener(d => {
     const page = current(d.tabId)
-    if (page && d.frameId === 0 && d.timeStamp >= page.started - 150) {
-      page.web.begin(d.requestId,d.url,d.timeStamp,d.type === 'main_frame',d.documentId)
-      page.scheduleExpiry()
+    const doc = page?.webRequest(d.documentId,d.type === 'main_frame')
+    if (doc && d.frameId === 0 && d.timeStamp >= doc.started - 150) {
+      doc.web.begin(d.requestId,d.url,d.timeStamp,d.type === 'main_frame',d.documentId)
+      doc.scheduleExpiry()
     }
     return undefined
   },filter)
   chrome.webRequest.onHeadersReceived.addListener(d => {
-    if (d.frameId === 0) current(d.tabId)?.web.headers(d.requestId,d.url,d.timeStamp,d.statusCode,d.securityInfo)
+    if (d.frameId === 0) current(d.tabId)?.webRequest(d.documentId,d.type === 'main_frame')
+      .web.headers(d.requestId,d.url,d.timeStamp,d.statusCode,d.securityInfo)
     return undefined
   },filter,['securityInfo','securityInfoRawDer'])
 }
@@ -244,7 +267,7 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
   }
   if (!page || !params) return
   const session = s.sessionId ?? ''
-  if (session && !page.children.has(session)) return
+  if (session && !page.hasChild(session)) return
   switch (method) {
     case 'Target.attachedToTarget': {
       const {sessionId} = params as unknown as Protocol.Target.AttachedToTargetEvent
@@ -255,7 +278,7 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       break
     }
     case 'Target.detachedFromTarget':
-      page.children.delete(String(params.sessionId))
+      page.detachChild(String(params.sessionId))
       break
     case 'Page.frameStartedNavigating': {
       const n = params as unknown as Protocol.Page.FrameStartedNavigatingEvent
@@ -276,7 +299,7 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       if (!session) page.frames.set(String(params.frameId),'')
       break
     case 'Page.frameDetached':
-      page.frames.delete(String(params.frameId))
+      page.detachFrame(String(params.frameId))
       break
     case 'Network.requestWillBeSent': {
       const request = params as unknown as Protocol.Network.RequestWillBeSentEvent
@@ -292,14 +315,14 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       page.response(session,params as unknown as Protocol.Network.ResponseReceivedEvent)
       break
     case 'Network.loadingFailed':
-      page.failed(session,String(params.requestId))
+      page.failed(session,String(params.requestId),!!params.canceled || params.errorText === 'net::ERR_ABORTED')
       break
   }
 })
 
 async function details(id: number) {
   const tab = await chrome.tabs.get(id)
-  const origin = site(tab.pendingUrl || tab.url)
+  const origin = site(tab.url || tab.pendingUrl)
   if (sessions.enabled && !sessions.manual && !tab.incognito && !tab.discarded && origin)
     await sessions.watch(id)
   const slot = sessions.slots.get(id)
@@ -308,19 +331,20 @@ async function details(id: number) {
     !origin || tab.incognito || tab.discarded ? 'outside' : slot?.problem ?? slot?.page.snapshot.issue}
   if (!slot || !sessions.enabled || !origin || tab.incognito) return base
   const page = slot.page
-  const main = page.snapshot.main
+  const snapshot = page.displayed
+  const main = snapshot.main
   const epoch = page.epoch
   let warning
   if (main && main.origin !== origin) return {...base,issue:'waiting'}
   if (page.settled && main?.origin.startsWith('https://') && main.context.evidence === 'network' && main.chain.source !== 'web') {
     warning = !await permitted(origin) ? 'noPermission' : ENABLE_SECURITY_INFO ? main.chain.reason : undefined
   }
-  if (sessions.slots.get(id) !== slot || epoch !== page.epoch || main !== page.snapshot.main)
+  if (sessions.slots.get(id) !== slot || epoch !== page.epoch || snapshot !== page.displayed || main !== snapshot.main)
     return {...base,issue:'waiting'}
-  const pending = !sessions.manual && !base.issue && (main?.context.evidence === 'network'
-    ? !page.settled : tab.status === 'loading')
+  const pending = !sessions.manual && !base.issue && (page.navigatingAway ||
+    (main?.context.evidence === 'network' ? !page.settled : tab.status === 'loading'))
   const issue = base.issue ?? (!pending && !main && !sessions.manual ? page.missingReason : undefined)
-  return {...base,...page.snapshot,issue,warning,pending}
+  return {...base,...snapshot,issue,warning,pending}
 }
 chrome.runtime.onMessage.addListener((message,sender,respond) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('popup.html'))) return

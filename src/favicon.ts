@@ -8,7 +8,8 @@ export class FaviconHold {
   readonly origin: string
   private send: Command
   private requestId?: string
-  private timer?: ReturnType<typeof setTimeout>
+  private waiting?: ReturnType<typeof setTimeout>
+  private holding?: ReturnType<typeof setTimeout>
   private closed = false
   private disabling?: Promise<boolean>
 
@@ -23,7 +24,7 @@ export class FaviconHold {
     }
     try {
       await this.send('Fetch.enable',{patterns:[pattern]})
-      if (!this.closed) this.timer = setTimeout(() => this.release(),200)
+      if (!this.closed) this.waiting = setTimeout(() => this.release(),5000)
     } catch {
       // Inspection should still work if interception is unavailable.
       this.closed = true
@@ -31,9 +32,12 @@ export class FaviconHold {
   }
 
   pause(event:Protocol.Fetch.RequestPausedEvent) {
-    if (!this.timer || this.closed || this.requestId || event.resourceType !== 'Other' ||
+    if (!this.waiting || this.closed || this.requestId || event.resourceType !== 'Other' ||
         event.request.method !== 'GET' || event.request.url !== this.origin+'/favicon.ico') return false
+    clearTimeout(this.waiting)
+    this.waiting = undefined
     this.requestId = event.requestId
+    this.holding = setTimeout(() => this.release(),200)
     return true
   }
 
@@ -47,7 +51,8 @@ export class FaviconHold {
   release() {
     if (this.closed) return
     this.closed = true
-    clearTimeout(this.timer)
+    clearTimeout(this.waiting)
+    clearTimeout(this.holding)
     // Send both commands in order without waiting for a reply. A failed or
     // cancelled request must never prevent disabling interception on this tab.
     if (this.requestId) {
