@@ -22,6 +22,20 @@ test('classify exact group names, TLS codes and explicit AEAD modes only', () =>
   assert.equal(symmetric('CHACHA20_POLY1305').reason, 'chacha')
 })
 
+test('static RSA requires the TLS 1.2 exchange field and AES-CBC stays unconfirmed', () => {
+  assert.deepEqual(exchange(undefined,'RSA','TLS 1.2'),{status:'classical',name:'RSA',reason:'staticRsa'})
+  for (const value of ['ECDHE_RSA','DHE_RSA','RSA_PSK','rsa','RSA-PSS',undefined])
+    assert.equal(exchange(undefined,value,'TLS 1.2').status,'unknown')
+  for (const protocol of ['TLS 1.3','QUIC',undefined])
+    assert.equal(exchange(undefined,'RSA',protocol).status,'unknown')
+  assert.equal(exchange('unlisted','RSA','TLS 1.2').reason,'unlisted')
+  assert.equal(exchange('X25519','ECDHE_RSA','TLS 1.2').name,'X25519')
+  for (const name of ['AES_128_CBC','AES-128-CBC','AES_256_CBC','AES-256-CBC'])
+    assert.deepEqual(symmetric(name),{status:'unknown',reason:'aesCbc',name})
+  assert.equal(symmetric('AES_128_CBC_SHA256').reason,'unlisted')
+  assert.equal(symmetric('3DES_EDE_CBC').status,'weak')
+})
+
 const pq: Axis = {status:'pqc', name:'ML-DSA-44', reason:'pqAlgorithm'}
 const old = exchange('X25519')
 const context = {evidence:'network', secure:true, verifiedPath:true, broken:false, plain:false} as const

@@ -1,12 +1,20 @@
 import {readFileSync,existsSync} from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {iconFor,icons,language,PopupUpdates} from '../src/presentation.ts'
+import {iconFor,icons,language,otherTrafficWarning,PopupUpdates} from '../src/presentation.ts'
 import type {Axis,Context,Status} from '../src/assessment.ts'
 
 function messages(locale:string) {
   return JSON.parse(readFileSync(`public/_locales/${locale}/messages.json`,'utf8'))
 }
+test('only a failed assessment in other traffic triggers a warning', () => {
+  const good = {item:{overall:'green'}} as const
+  const incomplete = {item:{overall:'yellow'}} as const
+  const failed = {item:{overall:'red'}} as const
+  assert.equal(otherTrafficWarning([]),false)
+  assert.equal(otherTrafficWarning([good,incomplete]),false)
+  assert.equal(otherTrafficWarning([incomplete,failed,good]),true)
+})
 test('popup skips identical polls, retains controls only for the same observation and discards stale replies', () => {
   const updates = new PopupUpdates()
   const data = {origin:'https://example.org',enabled:true,manual:false,main:{at:100},loading:true,rows:[]}
@@ -57,7 +65,7 @@ test('locale choice, paired content keys, substitutions and visible classificati
     'notCaptured','inspectFresh','freshHint','lateStart','requestOnly','unmatchedResponse',
     'restored','responseOnly','noTlsDetails','workerNetwork','workerCache','workerFallback','workerRetry',
     'leafEstimateTitle','partialLeaf','parallelLeaf','cachedLeaf','partialPath','invalidIssuer',
-    'missingNames','noCapture','readTimeout'])
+    'missingNames','noCapture','readTimeout','staticRsa','staticRsaSignature','aesCbc','retryTab','retryHint','mixed'])
     assert.ok(ja[k] && en[k])
   assert.equal(ja.yellow.message,'未確認あり')
   assert.equal(en.yellow.message,'Assessment incomplete')

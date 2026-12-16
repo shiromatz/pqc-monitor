@@ -6,7 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
-- Run type checking, unit tests, the standard build and five local HTTPS browser cases in GitHub Actions on pushes and pull requests.
+- Run type checking, unit tests, the standard build and local HTTPS browser tests in GitHub Actions on pushes and pull requests.
+- Allow users to reconnect a single tab after a debugger conflict without reloading it or restarting other sessions.
 - Inspect one tab on demand, detach automatically and explain each of the four checks in the popup.
 
 - Monitor the main document in each eligible Chrome tab. Inspect redirects, frames, and other responses separately.
@@ -19,6 +20,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Show a warning for other traffic only when a response has a red overall result. Keep incomplete results in the list.
+- Explain why AES-CBC remains unconfirmed and remove the unused certificate API message.
 - Group the two confidentiality checks in the top row and the two server authentication checks in the bottom row. The tooltip and assessment details follow the same order.
 
 - Label classical server key estimates separately when the root is missing or matching same-origin responses overlap certificate capture. Keep full path checks for green cells.
@@ -33,6 +36,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Fixed
 
+- Recognize static RSA key exchange in TLS 1.2 when Chrome reports RSA without a group. Keep the absent handshake signature unconfirmed.
+- Skip the 250 ms response matching delay in standard builds. Preserve the two certificate reads and the optional securityInfo build’s matching interval.
 - Keep the current page’s result and continue monitoring its requests when a download, cancellation or HTTP 204 or 205 response leaves that page in place.
 - Allow a redirect back to the same URL to retain a certificate estimate when the request ID is unchanged. Separate requests and competing connections still trigger the existing checks.
 - Start the 200 ms favicon timer when Chrome pauses the request. Stop waiting for a request after five seconds.

@@ -1,4 +1,8 @@
-import type { Axes, Context, Status } from './assessment.ts'
+import type { Axes, Context, Status, Verdict } from './assessment.ts'
+
+export function otherTrafficWarning(rows: readonly { item:{ overall:Verdict } }[]) {
+  return rows.some(row=>row.item.overall === 'red')
+}
 
 export function language(locale: string) {
   return /^ja(?:-|$)/i.test(locale) ? 'ja' : 'en'

@@ -77,11 +77,13 @@ The report separates the CA result, valid additional signatures and the independ
 
 ## Inspect other responses
 
-Expand **Other observed traffic** for redirects, frames, and resources. Responses are grouped by origin, role, algorithms, and assessment. The count measures responses. Several responses can share one TLS connection. These groups do not change the main icon. During loading, updates to the same observation preserve open details, help text, keyboard focus and scroll position. Reopen the popup to refresh the snapshot after loading ends.
+Expand **Other observed traffic** for redirects, frames, and resources. Responses are grouped by origin, role, algorithms, and assessment. The count measures responses. Several responses can share one TLS connection. A warning appears only if at least one group has a red overall result. Groups with incomplete evidence remain available here. These groups do not change the main icon. During loading, updates to the same observation preserve open details, help text, keyboard focus and scroll position. Reopen the popup to refresh the snapshot after loading ends.
 
 ## Control monitoring and language
 
 **Auto-monitor** watches eligible tabs and stays connected after a check. Turn it off to release those debugger sessions. You can still use the same button to check the current tab on demand. With the switch off, the debugger disconnects after the main check, on failure or after 15 seconds. Reopen the popup if it closed during navigation. The snapshot stays in memory until the next document commits, the switch changes, monitoring stops, the tab closes or the worker restarts.
+
+If the debugger connection fails with **Auto-monitor** on, close any competing debugger and select **Reconnect this tab**. Only this tab reconnects. Reload when you are ready for a new observation.
 
 **Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. Automatic monitoring does not reload tabs.
 

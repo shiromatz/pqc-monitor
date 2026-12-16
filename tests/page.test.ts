@@ -23,8 +23,8 @@ const response = (loaderId: string, requestId='1', group='X25519MLKEM768') => ({
   response:{url,status:200,securityState:'secure',protocol:'h3',headers:{Cookie:'secret'},
     securityDetails:{keyExchangeGroup:group,cipher:'AES_128_GCM',protocol:'TLS 1.3'}}
 } as unknown as Protocol.Network.ResponseReceivedEvent)
-function page() {
-  const p = new Page(() => {})
+function page(securityInfo=false) {
+  const p = new Page(() => {},securityInfo)
   p.commit(frame('a'))
   return p
 }
@@ -241,6 +241,30 @@ test('redirects, cache, worker responses, mixed algorithms and privacy', () => {
   } finally { p.cancelTimers() }
 })
 
+test('static RSA classifies only key exchange and never upgrades cached or worker responses', () => {
+  for (const source of ['network','cache','worker']) {
+    const p = page()
+    try {
+      p.request('',request('a'))
+      const r = response('a')
+      Object.assign(r.response.securityDetails!,{
+        protocol:'TLS 1.2',keyExchange:'RSA',keyExchangeGroup:undefined,cipher:'AES_128_CBC'
+      })
+      r.response.fromDiskCache = source==='cache'
+      r.response.fromServiceWorker = source==='worker'
+      p.response('',r)
+      const item = p.snapshot.main!
+      assert.equal(item.overall,source==='network'?'red':'yellow')
+      assert.equal(item.axes.handshake.status,'unknown')
+      if (source==='network') {
+        assert.equal(item.axes.group.reason,'staticRsa')
+        assert.equal(item.axes.handshake.reason,'staticRsaSignature')
+        assert.equal(item.axes.cipher.reason,'aesCbc')
+      }
+    } finally { p.finish() }
+  }
+})
+
 test('only observed cleartext counts, no inference from h3, TLS version or cipher', () => {
   const p = page()
   try {
@@ -285,7 +309,7 @@ test('certificate matching rejects collisions, missing data, redirects, differen
 test('redirect hops reuse one request ID but independent simultaneous requests stay ambiguous', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   for (const routes of [[url,url],[url,url,url],[url,url+'/hop',url]]) {
-    const p = page()
+    const p = page(true)
     try {
       p.readCertificates = async () => path
       const now = Date.now()
@@ -327,7 +351,7 @@ test('redirect hops reuse one request ID but independent simultaneous requests s
 
 test('response before certificate, navigation invalidates pending associations', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
-  const p = page()
+  const p = page(true)
   for (const loader of ['a','b']) {
     const q = request(loader)
     const r = response(loader)
@@ -363,6 +387,33 @@ function otherConnection(p: Page, connectionId = 6) {
   r.response.connectionId = connectionId
   p.response('',r)
 }
+
+test('only the securityInfo build waits 250 ms for response matching', async t => {
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const securityInfo of [false,true]) {
+    const p = page(securityInfo)
+    try {
+      let reads = 0
+      p.readCertificates = async () => { reads++; return path }
+      navigation(p)
+      p.commit(frame('b'))
+      await setImmediate()
+      assert.equal(reads,2)
+      p.request('',request('b','res','Fetch'))
+      p.response('',{...liveResponse('b'),requestId:'res',type:'Fetch'})
+      assert.equal(p.snapshot.rows.length,securityInfo?0:1)
+      assert.equal(p.settled,!securityInfo)
+      t.mock.timers.tick(249)
+      assert.equal(p.settled,!securityInfo)
+      t.mock.timers.tick(1)
+      await setImmediate()
+      assert.equal(p.snapshot.rows.length,1)
+      assert.equal(p.settled,true)
+      assert.equal(p.snapshot.main?.candidate?.match,'attributes')
+      assert.equal(p.snapshot.main?.context.verifiedPath,false)
+    } finally { p.finish() }
+  }
+})
 
 test('the favicon hold starts on the matching request and expires separately from the wait', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
@@ -584,7 +635,7 @@ test('a response fingerprint without DER can identify a classical key and repain
   const changed = Promise.withResolvers<void>()
   const p = new Page(() => {
     if (p.snapshot.main?.axes.chain.reason === 'classicFingerprint') changed.resolve()
-  })
+  },true)
   try {
     p.commit(frame('a'))
     p.readCertificates = async () => path
@@ -632,6 +683,41 @@ test('stop during attach, restart, explicit cancellation and no automatic retry 
   await s.watch(5)
   assert.equal(s.slots.get(5)?.problem,'conflict')
   assert.equal(s.slots.get(5)?.icon,'yyyy')
+})
+
+test('retry is explicit, limited to one conflicted tab and respects cancellation', async () => {
+  const attempts:number[] = []
+  const released:number[] = []
+  let busy = true
+  const s = new Sessions({
+    attach:async id=>{ attempts.push(id); if (id===1 && busy) throw Error('busy') },
+    detach:async id=>{ released.push(id) },
+    configure:async (_,p)=>p.commit(frame('a')), icon:async()=>{}, save:async()=>{}
+  })
+  await s.set(true)
+  await s.watch(1)
+  await s.watch(2)
+  const other = s.slots.get(2)
+  await s.watch(1)
+  await s.retry(2)
+  await s.retry(99)
+  assert.deepEqual(attempts,[1,2])
+  await s.retry(1)
+  assert.equal(s.slots.get(1)?.problem,'conflict')
+  busy = false
+  await Promise.all([s.retry(1),s.retry(1)])
+  assert.deepEqual(attempts,[1,2,1,1])
+  assert.equal(s.slots.get(1)?.owned,true)
+  assert.equal(s.slots.get(2),other)
+  assert.deepEqual(released,[])
+  await s.detached(1,'target_closed')
+  await s.retry(1)
+  assert.equal(s.slots.get(1)?.owned,true)
+  await s.detached(1,'canceled_by_user')
+  await s.retry(1)
+  assert.equal(s.enabled,false)
+  assert.deepEqual(attempts,[1,2,1,1,1])
+  assert.deepEqual(released,[2])
 })
 
 test('switching back to automatic waits for the network listener and reinspection keeps both tabs attached', async () => {

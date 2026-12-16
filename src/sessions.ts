@@ -2,6 +2,7 @@ import { Page } from './page.ts'
 import { iconFor, type Icon } from './presentation.ts'
 
 export interface Driver {
+  securityInfo?: boolean
   attach(id: number): Promise<void>
   detach(id: number): Promise<void>
   configure(id: number, page: Page): Promise<void>
@@ -95,6 +96,15 @@ export class Sessions {
     }
   }
 
+  async retry(id:number) {
+    const slot = this.slots.get(id)
+    if (!this.enabled || this.manual || slot?.problem !== 'conflict' || slot.owned || slot.once) return
+    // Only a user gesture retries an automatic session. A successful attach
+    // observes future requests without reloading the current document.
+    await this.remove(id)
+    await this.watch(id)
+  }
+
   watch(id: number, {recover = false, once = false, background = false} = {}) {
     if (!this.enabled || this.manual !== once) return Promise.resolve()
     // A slot exists while attach and Network.enable are still pending.
@@ -102,7 +112,7 @@ export class Sessions {
     const page:Page = new Page(() => {
       void this.paint(id,slot)
       if (page.settled || page.snapshot.issue) this.finish(id,slot,page.snapshot.issue)
-    })
+    },this.driver.securityInfo)
     const slot: Slot = {page,owned:recover,once:once ? 'running' : undefined}
     this.slots.set(id,slot)
     return this.serial(id,async () => {

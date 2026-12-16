@@ -99,7 +99,13 @@
     "message": "The page or its connection could not be read."
   },
   "conflict": {
-    "message": "Could not monitor this tab. Another debugger may be connected. Stop and resume monitoring to retry."
+    "message": "Could not monitor this tab. Close DevTools or any other debugger for this tab and try again."
+  },
+  "retryTab": {
+    "message": "Reconnect this tab"
+  },
+  "retryHint": {
+    "message": "Reconnecting leaves the page open. Reload or inspect it to get a new result."
   },
   "waiting": {
     "message": "Chrome did not report a main page response to the monitor. The page may have loaded before monitoring started."
@@ -235,6 +241,12 @@
   "classical": {
     "message": "This scheme uses classical public-key cryptography."
   },
+  "staticRsa": {
+    "message": "TLS 1.2 used static RSA key exchange. It is a classical method without forward secrecy."
+  },
+  "staticRsaSignature": {
+    "message": "Static RSA key exchange in TLS 1.2 has no separate server handshake signature to assess."
+  },
   "tlsDraft": {
     "message": "TLS specification in an expired draft"
   },
@@ -261,6 +273,9 @@
   },
   "weak": {
     "message": "This obsolete cipher fails the assessment."
+  },
+  "aesCbc": {
+    "message": "AES-CBC uses a separate message authentication code. Chrome does not show whether encrypt-then-MAC was negotiated, so this check stays unconfirmed."
   },
   "aes128": {
     "message": "128-bit AES key. Meets the symmetric criterion."
@@ -297,9 +312,6 @@
   },
   "noPermission": {
     "message": "Site access was not granted."
-  },
-  "noApi": {
-    "message": "Chrome did not allow access to response-specific certificates."
   },
   "badParams": {
     "message": "Invalid or unsupported algorithm parameters."
@@ -609,7 +621,7 @@
     }
   },
   "mixed": {
-    "message": "Some other responses failed or lack evidence. They do not affect the four squares."
+    "message": "Other traffic failed at least one check. This does not change the four cells for the main page."
   },
   "omitted": {
     "message": "Some observations were omitted."

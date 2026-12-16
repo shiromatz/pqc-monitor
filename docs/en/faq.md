@@ -8,7 +8,7 @@ If the observation time is missing, check the message below the status. Monitori
 
 An observation time with four yellow cells can mean a cached response, a `304`, a service worker, or missing TLS details. Even when Chrome lists the network as the source, a [service worker response can inherit TLS information from its script](https://github.com/chromium/chromium/blob/159.0.8154.107/content/browser/service_worker/service_worker_main_resource_loader.cc#L1313-L1319). The monitor hides those details. Select **Reload and inspect without cache** to request the page directly. With HTTPS site access this temporarily bypasses the service worker. This leaves **Auto-monitor** unchanged. Normal browsing retains its usual cache and service worker behavior.
 
-If the popup reports a debugger conflict, close DevTools or the other debugger for that tab, then stop and resume monitoring. The extension does not take over another debugging session.
+If the popup reports a debugger conflict, close DevTools or the other debugger for that tab. With **Auto-monitor** on, select **Reconnect this tab**. The extension makes one attempt, leaves other tabs alone and keeps your page open. Reload or inspect the page to observe a new response. With **Auto-monitor** off, use the inspection button again. Cancelling Chrome’s debugging banner still stops monitoring globally.
 
 ## Why does the certificate cell stay yellow on a trusted site?
 

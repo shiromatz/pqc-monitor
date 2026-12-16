@@ -74,8 +74,10 @@ function observe(req: Pick<Pending,'origin'|'cached'>, r: Protocol.Network.Respo
     r.serviceWorkerRouterInfo?.actualSourceType === 'cache' ? 'workerCache' :
     source === 'network' ? 'workerNetwork' : source === 'fallback-code' ? 'workerFallback' : 'worker'
   const chain = noChain(context.plain ? 'plain' : worker ? workerReason : evidence === 'network' ? 'noInfo' : evidence)
-  const axes = {group:exchange(t?.keyExchangeGroup), handshake:signature(t?.serverSignatureAlgorithm),
-    chain:chainAxis(chain), cipher:symmetric(t?.cipher)}
+  const group = exchange(t?.keyExchangeGroup,t?.keyExchange,t?.protocol)
+  const handshake = group.reason === 'staticRsa' && !t?.serverSignatureAlgorithm
+    ? {status:'unknown' as const,reason:'staticRsaSignature'} : signature(t?.serverSignatureAlgorithm)
+  const axes = {group,handshake,chain:chainAxis(chain),cipher:symmetric(t?.cipher)}
   return {
     role, origin:req.origin, at:r.responseTime || Date.now(), protocol:t?.protocol, transport:worker ? undefined : r.protocol,
     connectionId:evidence === 'network' && role === 'main' && r.responseTime && r.connectionId > 0 ? r.connectionId : undefined,
@@ -93,11 +95,13 @@ export class Page {
   private retired = new Set<string>()
   private earlyStart?: {frame:string; loader:string; time:number}
   private update: () => void
+  private securityInfo: boolean
   epoch = 0
   readCertificates?: ReadCertificates
 
-  constructor(update: () => void) {
+  constructor(update: () => void, securityInfo = false) {
     this.update = update
+    this.securityInfo = securityInfo
     this.active = this.create('',0)
   }
 
@@ -124,7 +128,7 @@ export class Page {
   private create(loader:string, time:number) {
     const doc = new DocumentCapture(() => {
       if (doc === this.active || doc === this.previous) this.update()
-    })
+    },this.securityInfo)
     doc.loader = loader
     doc.started = time
     return doc
@@ -321,7 +325,11 @@ class DocumentCapture {
   private expiry?: ReturnType<typeof setTimeout>
   private update: () => void
 
-  constructor(update: () => void) { this.update = update }
+  private securityInfo: boolean
+  constructor(update: () => void, securityInfo:boolean) {
+    this.update = update
+    this.securityInfo = securityInfo
+  }
 
   get settled() { return !!this.snapshot.main && !this.probe }
 
@@ -492,18 +500,22 @@ class DocumentCapture {
     }
     const item = observe(req,r,req.role)
     this.connection(req.origin,r,req.cached)
-    const match = req.topFrame && item.context.evidence === 'network' && req.url === r.url && r.responseTime
-      && req.origin.startsWith('https://') && this.timers.size < limit
+    const matchable = req.topFrame && item.context.evidence === 'network' && req.url === r.url &&
+      !!r.responseTime && req.origin.startsWith('https://') && this.timers.size < limit
+    const waitForWeb = this.securityInfo && matchable
     if (req.main) {
       this.restoreWorker?.()
       this.clearMatch()
       this.mainFrame = p.frameId
       this.provisional = item
       if (this.confirmed) this.snapshot.main = item
-      this.capture(item,r,!!match)
+      // CDP-only builds have no webRequest listener. Apply the same request
+      // identity checks immediately, then wait only for the two CDP reads.
+      this.capture(item,r,waitForWeb ? 'web' :
+        matchable && !req.ambiguous && req.step >= 0 ? 'cdp' : 'ambiguous')
       this.update()
     }
-    if (match) {
+    if (waitForWeb) {
       // Allow either API to arrive first, then discard the matching key.
       const time = r.responseTime!, status = r.status
       const timer = setTimeout(() => {
@@ -561,11 +573,11 @@ class DocumentCapture {
     // certificate reads. Never synthesize a request time for webRequest.
     if (this.root === frameId && this.loader === loaderId && !this.confirmed) {
       this.connection(origin,r)
-      this.capture(item,r,false)
+      this.capture(item,r,'cdp')
     }
   }
 
-  private capture(item: Observation, r: Protocol.Network.Response, waitForWeb: boolean) {
+  private capture(item: Observation, r: Protocol.Network.Response, mode: 'web'|'cdp'|'ambiguous') {
     this.probe?.cancel()
     this.probe = undefined
     const read = this.readCertificates
@@ -585,7 +597,7 @@ class DocumentCapture {
         this.update()
       },() => favicon?.release())
     if (!this.connections.get(item.origin)) this.probe.conflict()
-    if (!waitForWeb) this.probe.matched(item.chain,!!item.responseOnly && item.context.secure)
+    if (mode !== 'web') this.probe.matched(item.chain,mode === 'cdp' && item.context.secure)
   }
 
   private aggregate(item: Observation) {

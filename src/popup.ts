@@ -1,7 +1,7 @@
 import type { Axis } from './assessment.ts'
 import type { Cert, Chain } from './certificates.ts'
 import type { Observation, Snapshot } from './page.ts'
-import { colors, iconFor, icons, language, mark, msg, positions, PopupUpdates, type Mark } from './presentation.ts'
+import { colors, iconFor, icons, language, mark, msg, otherTrafficWarning, positions, PopupUpdates, type Mark } from './presentation.ts'
 import { maxLogBytes, mtcTarget, readMtcLog, type Report } from './netlog.ts'
 
 const locale = language(chrome.i18n.getUILanguage())
@@ -207,7 +207,12 @@ function draw(data: Model, main: DocumentFragment) {
   const item = data.main
   const inactive = !enabled || data.issue === 'outside'
   const busy = data.running || data.pending
-  if (!inactive && (data.manual || data.issue !== 'conflict')) {
+  if (!inactive && !data.manual && data.issue === 'conflict') {
+    const retry = el('button',msg('retryTab'),'inspect retry')
+    retry.disabled = !!data.loading
+    retry.addEventListener('click',() => void refresh({retry:true}))
+    main.append(retry,el('p',msg('retryHint'),'manual-hint'))
+  } else if (!inactive) {
     const run = el('button',msg(busy ? 'checking' : 'inspectFresh'),'inspect')
     run.disabled = !!(busy || data.loading)
     run.addEventListener('click',() => void refresh({inspect:true}))
@@ -249,7 +254,7 @@ function draw(data: Model, main: DocumentFragment) {
   if (data.warning && data.warning !== item?.chain.reason && item?.axes.chain.status !== 'unknown')
     main.append(el('p',msg(data.warning),'note'))
   const rows = data.rows ?? []
-  if (rows.some(r=>r.item.overall !== 'green')) main.append(el('p',msg('mixed'),'note'))
+  if (otherTrafficWarning(rows)) main.append(el('p',msg('mixed'),'note'))
   if (data.omitted) main.append(el('p',msg('omitted'),'note alert'))
   const other = disclosure(msg('observations',number.format(rows.length)),'traffic')
   // Rows are appended in observation order for the lifetime of a document.
@@ -312,12 +317,12 @@ function render(data:Model) {
 }
 
 let acting = false
-async function refresh(change: {enabled?:boolean; manual?:boolean; inspect?:boolean} = {}) {
+async function refresh(change: {enabled?:boolean; manual?:boolean; inspect?:boolean; retry?:boolean} = {}) {
   if (acting) return
   const request = updates.begin()
   clearTimeout(poll)
   const action = change.enabled !== undefined ? toggle : change.manual !== undefined ?
-    main.querySelector<HTMLButtonElement>('.automatic') : change.inspect ?
+    main.querySelector<HTMLButtonElement>('.automatic') : change.inspect || change.retry ?
     main.querySelector<HTMLButtonElement>('.inspect') : null
   acting = !!action
   action?.setAttribute('aria-busy','true')

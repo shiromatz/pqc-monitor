@@ -20,7 +20,9 @@ export interface CryptoDetails {
 export const absent = (name?: string, reason = name ? 'unlisted' : 'missing'): Axis =>
   ({ status: 'unknown', name, reason })
 
-export function exchange(name?: string): Axis {
+export function exchange(name?: string, keyExchange?: string, protocol?: string): Axis {
+  if (!name && protocol === 'TLS 1.2' && keyExchange === 'RSA')
+    return {status:'classical',name:keyExchange,reason:'staticRsa'}
   if (!name) return absent()
   if (['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024'].includes(name))
     return { status: 'hybrid', name, reason: 'hybrid' }
@@ -62,6 +64,8 @@ export function symmetric(name?: string): Axis {
     case 'AES_256_GCM': case 'AES-256-GCM': return { status: 'strong', name, reason: 'aes256' }
     case 'CHACHA20_POLY1305': case 'ChaCha20-Poly1305': case 'CHACHA20-POLY1305':
       return { status: 'strong', name, reason: 'chacha' }
+    case 'AES_128_CBC': case 'AES-128-CBC': case 'AES_256_CBC': case 'AES-256-CBC':
+      return absent(name,'aesCbc')
     case 'RC4': case 'RC4_128': case '3DES': case '3DES_EDE_CBC':
       return { status: 'weak', name, reason: 'weak' }
     case 'NULL': return { status: 'clear', name, reason: 'noCipher' }

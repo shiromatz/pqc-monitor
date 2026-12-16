@@ -17,9 +17,13 @@ The extension uses a bundled table of exact names and numeric codes. The referen
 
 The hybrid groups in [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) are `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024`. The [earlier Kyber group](https://developers.cloudflare.com/ssl/post-quantum-cryptography/) `X25519Kyber768Draft00` is provisional. Matching a substring of an unknown group name is insufficient.
 
+For [TLS 1.2](https://www.rfc-editor.org/rfc/rfc5246.html#section-7.4.3), an empty group and an exact `keyExchange` value of `RSA` identify static RSA. The key exchange cell is red. There is no separate signed ServerKeyExchange message, so the handshake cell stays yellow when no signature is reported. An RSA certificate or an `ECDHE_RSA` label alone never triggers this rule.
+
 ### Symmetric encryption
 
 The extension accepts AES-128-GCM and AES-256-GCM and distinguishes their key lengths. See [NIST's post-quantum cryptography FAQ](https://csrc.nist.gov/projects/post-quantum-cryptography/faqs). ChaCha20-Poly1305 is assessed separately as authenticated encryption with a 256-bit key. A TLS version, HTTP/3, or a generic AES label alone cannot establish the result.
+
+AES-128-CBC and AES-256-CBC have a dedicated explanation. The [TLS recommendations](https://www.rfc-editor.org/rfc/rfc9325.html#section-4.2) distinguish CBC with encrypt-then-MAC. Chrome’s reported cipher and MAC do not establish that negotiation, so these cells stay yellow.
 
 ### Certificate chain
 
@@ -50,7 +54,7 @@ The standard build uses CDP and omits the `webRequest` permission and listener. 
 
 The extension prefers DER certificate bytes from [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo). CDP and `webRequest` use distinct request ID spaces. Matching considers the tab, navigation generation, top frame, URL, redirect step, HTTP status, and document ID for resources. Start and response times must each agree within 150 ms.
 
-The worker waits 250 ms for the corresponding event. It skips the match if data is missing or requests are ambiguous. A redirect to the same URL advances the existing request’s step. A distinct request for that URL can still cause an ambiguous match, and competing connections still restrict the estimate. Certificate matching excludes child frames and workers.
+Only the test build waits 250 ms for a corresponding event. The standard build aggregates other responses immediately and finishes a main certificate comparison as soon as both CDP reads return and the evidence is processed. It skips the match if data is missing or requests are ambiguous. A redirect to the same URL advances the existing request’s step. A distinct request for that URL can still cause an ambiguous match, and competing connections still restrict the estimate. Certificate matching excludes child frames and workers.
 
 If `webRequest` supplies a fingerprint without the leaf DER, two consistent captures can recover the missing public key. The first certificate must match the response attributes and its SHA-256 fingerprint exactly. A confirmed classical key fails the chain criterion, even with a single certificate. A post-quantum key alone leaves the path unconfirmed. A mismatch, timeout, or connection conflict prevents recovery.
 
@@ -208,19 +212,22 @@ Chrome's [diagnostic](https://chromium.googlesource.com/chromium/src/+/25e6f1fd8
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 30 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 35 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
 The [CI workflow](../../.github/workflows/ci.yml) runs the standard build in a separate browser test after the Node.js tests. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
 
-On Windows, all five [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
+On Windows, all six [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
 
 - An attachment response and HTTP 204 and 205 kept the original observation and subsequent resource tracking. Chrome denied downloads for this test, so it did not check file saving.
 - A cookie redirect to the same URL produced the same classical certificate estimate as a direct response.
 - The popup kept its open details, explanation, keyboard focus and scroll position through a resource update and load completion. The test opened the popup page in an inactive tab.
 - With a 400 ms server delay, both certificate commands ran between enabling and disabling Fetch.
 - An on-demand check detached the debugger, kept the result on HTTP 204 and cleared it on the next document commit.
+- A debugger session opened from the extension’s control page blocked a second attachment. After we released the first session, **Reconnect this tab** restored monitoring without a reload. The next navigation produced a secure observation.
+
+In a separate local TLS 1.2 test with the same browser, `TLS_RSA_WITH_AES_128_GCM_SHA256` and `TLS_RSA_WITH_AES_128_CBC_SHA` both showed red for static RSA. The cipher cell was green for GCM and yellow for CBC. For `TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`, Chrome reported X25519 and an RSA-PSS signature. Only the cipher cell was yellow.
 
 ### MTC fixtures and simulated display
 
@@ -230,6 +237,6 @@ We compared seven public certificates with [BoringSSL's fixture descriptions](ht
 
 For a browser comparison, reload an ordinary HTTPS page after monitoring starts. Compare the key exchange, signature, and cipher with Chrome's observations for the same response. A hostname alone cannot identify the connection.
 
-The serious-error icon, debugger conflicts, and cancellation handling have simulated coverage. Remaining live checks include Chrome 144, SLH-DSA, MTCs under default trust settings, a response-bound verified path in the extension, a confirmed green overall verdict, full certificate viewer comparison, pinned toolbar appearance, banner wording and cancellation, and debugger conflicts. Extension reload, worker failure, permission removal, session resumption, long-running memory use, and every localized error have yet to be exercised. The history test did not establish whether Chrome used its back-forward cache.
+The serious-error icon, debugger conflicts, and cancellation handling have simulated coverage. Remaining live checks include Chrome 144, SLH-DSA, MTCs under default trust settings, a response-bound verified path in the extension, a confirmed green overall verdict, full certificate viewer comparison, pinned toolbar appearance, banner wording and cancellation, and conflicts with a separate debugger extension. Extension reload, worker failure, permission removal, session resumption, long-running memory use, and every localized error have yet to be exercised. The history test did not establish whether Chrome used its back-forward cache.
 
 [Installation](installation.md) · [Usage](usage.md) · [Frequently asked questions](faq.md)

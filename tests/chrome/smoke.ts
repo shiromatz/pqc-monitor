@@ -167,4 +167,24 @@ test('built extension in Chrome for Testing',{timeout:90_000},async t=>{
       t.url==='${origin}/different' && t.status==='complete')`))
     assert.equal((await read()).main,undefined)
   })
+
+  await t.test('retry reconnects a conflicted tab without reloading it',async()=>{
+    // Hold a real debugger attachment from the extension's control page while
+    // switching back to automatic monitoring. Only this test releases it.
+    await control(`chrome.debugger.attach({tabId:${id}},'1.3')`)
+    try {
+      await popup("document.querySelector('.automatic').click()")
+      await visible("document.querySelector('.retry')?.disabled===false")
+      assert.equal((await read()).issue,'conflict')
+      assert.equal(await attached(),true)
+    } finally { await control(`chrome.debugger.detach({tabId:${id}})`) }
+    await popup("document.querySelector('.retry').click()")
+    await visible("!!document.querySelector('.inspect:not(.retry)')")
+    assert.equal(await attached(),true)
+    const reconnected = await read()
+    assert.equal(reconnected.main,undefined)
+    assert.equal(reconnected.loading,false)
+    assert.notEqual(reconnected.issue,'conflict')
+    assert.equal((await go('/after-retry')).main?.context.secure,true)
+  })
 })

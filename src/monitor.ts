@@ -74,7 +74,9 @@ function setAction(tabId: number, value: Icon, estimated = false) {
   })
 }
 
+declare const ENABLE_SECURITY_INFO: boolean
 const sessions = new Sessions({
+  securityInfo: ENABLE_SECURITY_INFO,
   attach: id => chrome.debugger.attach({tabId:id},'1.3'),
   detach: async id => {
     await chrome.debugger.detach({tabId:id})
@@ -227,7 +229,6 @@ chrome.webNavigation.onErrorOccurred.addListener(d => {
 })
 
 // Chrome reports a disabled feature outside JS. Only request it in test builds.
-declare const ENABLE_SECURITY_INFO: boolean
 if (ENABLE_SECURITY_INFO) {
   const filter = {urls:['https://*/*']}
   chrome.webRequest.onBeforeRequest.addListener(d => {
@@ -352,6 +353,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
     if (typeof message.enabled === 'boolean' || typeof message.manual === 'boolean') {
       await sessions.set(message.enabled ?? sessions.enabled,message.manual ?? sessions.manual)
       if (sessions.enabled && !sessions.manual) await scan(message.id)
+    } else if (message.retry === true && sessions.enabled && !sessions.manual) {
+      const tab = await chrome.tabs.get(message.id)
+      if (!tab.incognito && !tab.discarded && site(tab.url) && !tab.pendingUrl && tab.status !== 'loading')
+        await sessions.retry(message.id)
     } else if (message.inspect === true && sessions.enabled) {
       const tab = await chrome.tabs.get(message.id)
       if (!tab.incognito && !tab.discarded && site(tab.url) && !tab.pendingUrl && tab.status !== 'loading') {
