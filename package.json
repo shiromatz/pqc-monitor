@@ -1,0 +1,26 @@
+{
+  "name": "pqc-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@peculiar/asn1-rsa": "^3.1.0",
+    "@peculiar/asn1-schema": "^3.1.0",
+    "@peculiar/asn1-x509": "^3.1.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^24.19.5",
+    "devtools-protocol": "^0.0.1772697",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}
