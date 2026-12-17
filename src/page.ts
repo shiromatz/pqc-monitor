@@ -5,6 +5,7 @@ import { ChainProbe, peer, RecentEstimate, samePeer, sameLeafAttributes, type Pe
 import { fromSummary, type DocumentHistory } from './summary.ts'
 import type { FaviconHold } from './favicon.ts'
 import { Collector, lifetime, limit, type RequestKey } from './collector.ts'
+import { FrameTracker, type InitialResource } from './frame-tracker.ts'
 
 type Role = 'main' | 'frame' | 'resource' | 'redirect'
 interface Pending extends RequestKey {
@@ -14,8 +15,6 @@ interface Pending extends RequestKey {
   cached?: boolean
   role: Role
 }
-type InitialFrame = {parent:string; loader:string; parentLoader?:string}
-type InitialResource = {frame:string; loader:string; origin:string; start:number; cached?:boolean; item?:Observation}
 export interface Observation {
   role: Role
   origin: string
@@ -105,16 +104,7 @@ export class Page {
   private retired = new Set<string>()
   private history?: DocumentHistory
   private earlyStart?: {frame:string; loader:string; time:number}
-  // Only direct children can arrive before the first frame tree. Nested
-  // discovery starts after their parent session has an owner.
-  private unassigned = new Map<string,string|undefined>()
-  private initial?: {
-    frames:Map<string,InitialFrame|null>
-    resources:Map<string,InitialResource>
-  }
-  private childExpiry?: ReturnType<typeof setTimeout>
-  private missedChild = false
-  checkChildren?: () => void
+  private readonly tracker = new FrameTracker()
   private reload?: {unchanged:()=>Promise<boolean>; timer?:ReturnType<typeof setTimeout>; dialog?:string}
   onReloadDialog?: (open:boolean) => void
   onRollback?: () => void
@@ -306,7 +296,7 @@ export class Page {
 
   commit(frame: Protocol.Page.Frame, restored = false, initial = false) {
     if (frame.parentId) {
-      this.trackFrame(frame.id,{parent:frame.parentId,loader:frame.loaderId})
+      this.tracker.trackFrame(frame.id,{parent:frame.parentId,loader:frame.loaderId})
       const owner = this.frameOwner(frame.id) ?? this.frameOwner(frame.parentId)
       owner?.commit(frame)
       return
@@ -370,7 +360,7 @@ export class Page {
 
   failed(session: string, id: string, canceled = true) {
     const key = identify(session,id)
-    this.initial?.resources.delete(key)
+    this.tracker.drop(key)
     this.active.resourceDone(key,false)
     const doc = this.requestOwner(key)
     const main = doc.mainRequest ? doc.mainRequest === key : doc.pending.get(key)?.main
@@ -390,79 +380,27 @@ export class Page {
     if (this.active.frames.has(id)) return this.active
   }
   attachFrame(id:string, parent:string) {
-    this.trackFrame(id,{parent,loader:''})
+    this.tracker.trackFrame(id,{parent,loader:''})
     this.frameOwner(parent)?.frames.set(id,'')
   }
-  beginFrames() {
-    this.initial = {frames:new Map(),resources:new Map()}
+
+  beginFrames() { this.tracker.beginFrames() }
+  seedFrames(nodes?:Protocol.Page.FrameTree[]) { this.tracker.seedFrames(nodes) }
+  get awaitingChildren() { return this.tracker.awaitingChildren }
+  get checkChildren() { return this.tracker.checkChildren }
+  set checkChildren(check:(()=>void)|undefined) { this.tracker.checkChildren = check }
+  discardChildren() { this.tracker.discardChildren() }
+  resolveChildren(accept:boolean, register:(id:string,frameId?:string)=>void) {
+    this.tracker.resolve(this.displayedDocument,accept,register)
   }
-  private expireChildren() {
-    this.childExpiry ??= setTimeout(()=>{
-      this.childExpiry = undefined
-      if (this.awaitingChildren) this.missedChild = true
-      this.unassigned.clear()
-      this.initial = undefined
-      this.checkChildren?.()
-    },lifetime)
-  }
-  private trackFrame(id:string, value:InitialFrame|null) {
-    if (!this.initial) return
-    const {frames} = this.initial
-    if (frames.size>=limit && !frames.has(id)) {
-      // Losing even a detach marker would make the remaining tree unsafe.
-      this.initial = undefined
-      this.missedChild = true
-      return
-    }
-    frames.set(id,value)
-    this.expireChildren()
-  }
-  seedFrames(nodes?:Protocol.Page.FrameTree[],parentLoader?:string) {
-    // Page events can beat the snapshot. A null entry is a live detach or
-    // process swap, and must not be overwritten by an older tree.
-    for (const {frame,childFrames} of nodes ?? []) {
-      if (!this.initial) return
-      if (frame.parentId && !this.initial.frames.has(frame.id))
-        this.trackFrame(frame.id,{parent:frame.parentId,loader:frame.loaderId,parentLoader})
-      this.seedFrames(childFrames,frame.loaderId)
-    }
-  }
-  private restoreFrames(doc:DocumentCapture) {
-    if (!this.initial) return
-    const {frames,resources} = this.initial
-    // Live nested attaches need not have arrived in parent-first order.
-    const register = (id:string):boolean => {
-      const frame = frames.get(id)
-      if (frame===null) return false
-      if (id===doc.root || doc.frames.has(id)) return true
-      if (!frame) return false
-      frames.delete(id)
-      if (!register(frame.parent)) return false
-      // A frame that navigated since the snapshot no longer owns the
-      // descendants of its former document.
-      if (frame.parentLoader && doc.frames.get(frame.parent)!==frame.parentLoader) return false
-      doc.frames.set(id,frame.loader)
-      return true
-    }
-    for (const id of frames.keys()) register(id)
-    for (const [id,resource] of resources) {
-      if (resource.frame===doc.root) continue
-      if (resource.loader && doc.frames.get(resource.frame)===resource.loader)
-        doc.restoreResource(id,resource)
-      else doc.snapshot.omitted = true
-    }
-  }
+
   attachChild(id:string, parentSession:string, frameId?:string) {
     if (this.hasChild(id)) return
     if (!this.displayedDocument.confirmed) {
-      if (!parentSession && !this.root) {
-        if (this.unassigned.size < limit) this.unassigned.set(id,frameId)
-        else this.missedChild = true
-        this.expireChildren()
-      }
+      if (!parentSession && !this.root) this.tracker.deferChild(id,frameId)
       return
     }
-    this.unassigned.delete(id)
+    this.tracker.forgetChild(id)
     // The top-level session is shared while navigation is provisional.
     // Nested sessions and out-of-process frames already have an owner.
     const owner = parentSession ? this.previous?.children.has(parentSession) ? this.previous :
@@ -471,36 +409,18 @@ export class Page {
     owner?.children.add(id)
     return owner?.snapshot
   }
-  get awaitingChildren() {
-    return this.unassigned.size>0 || this.missedChild || !!this.initial?.frames.size || !!this.initial?.resources.size
-  }
-  discardChildren() {
-    clearTimeout(this.childExpiry)
-    this.initial = undefined
-    this.childExpiry = this.checkChildren = undefined
-    this.unassigned.clear()
-    this.missedChild = false
-  }
-  resolveChildren(accept:boolean, register:(id:string,frameId?:string)=>void) {
-    if (this.missedChild || (!accept && this.awaitingChildren)) this.displayed.omitted = true
-    if (accept) {
-      this.restoreFrames(this.displayedDocument)
-      for (const [id,frameId] of this.unassigned) register(id,frameId)
-    }
-    this.discardChildren()
-  }
   hasChild(id:string, snapshot?:Snapshot) {
     const owner = this.children.has(id) ? this.active :
       this.previous?.children.has(id) ? this.previous : undefined
     return !!owner && (!snapshot || owner.snapshot===snapshot)
   }
   detachChild(id:string) {
-    this.unassigned.delete(id)
+    this.tracker.forgetChild(id)
     this.children.delete(id)
     this.previous?.children.delete(id)
   }
   detachFrame(id:string) {
-    this.trackFrame(id,null)
+    this.tracker.trackFrame(id,null)
     this.frames.delete(id)
     this.previous?.frames.delete(id)
   }
@@ -526,15 +446,10 @@ export class Page {
     const doc = this.owner(session,p.loaderId,p.frameId)
     // Hold only the origin and matching keys for early subresources.
     // Documents always follow the ordinary main response matching path.
-    if (this.initial && !session && p.type!=='Document' && p.frameId && !this.frameOwner(p.frameId)) {
+    if (this.tracker.collecting && !session && p.type!=='Document' && p.frameId && !this.frameOwner(p.frameId)) {
       const origin = site(p.request.url)
       if (!origin) return
-      const {resources} = this.initial
-      const id = identify(session,p.requestId)
-      if (resources.has(id) || resources.size>=limit) this.missedChild = true
-      if (resources.size<limit || resources.has(id))
-        resources.set(id,{origin,frame:p.frameId,loader:p.loaderId,start:p.wallTime*1000})
-      this.expireChildren()
+      this.tracker.hold(identify(session,p.requestId),{origin,frame:p.frameId,loader:p.loaderId,start:p.wallTime*1000})
       return
     }
     doc.readCertificates = this.readCertificates
@@ -542,23 +457,21 @@ export class Page {
     if (doc === this.active && doc.mainRequest) this.endReloadWait()
   }
   cached(session:string, id:string) {
-    const pending = this.initial?.resources.get(identify(session,id))
+    const key = identify(session,id)
+    const pending = this.tracker.resource(key)
     if (pending) { pending.cached = true; return }
-    this.requestOwner(identify(session,id)).cached(session,id)
+    this.requestOwner(key).cached(session,id)
   }
   response(session:string, p:Protocol.Network.ResponseReceivedEvent) {
     if (this.retired.has(p.loaderId)) return
     // A frame can detach after sending its request but before its response.
     const key = identify(session,p.requestId)
-    const pending = this.initial?.resources.get(key)
+    const pending = this.tracker.resource(key)
     if (pending) {
       if (pending.loader===p.loaderId && pending.origin===site(p.response.url) &&
           (!p.frameId || p.frameId===pending.frame) && p.type!=='Document')
         pending.item = observe(pending,p.response,'resource')
-      else {
-        this.initial?.resources.delete(key)
-        this.missedChild = true
-      }
+      else this.tracker.drop(key,true)
       return
     }
     const doc = this.previous?.pending.has(key) || this.active.pending.has(key)

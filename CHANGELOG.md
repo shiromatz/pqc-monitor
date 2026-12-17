@@ -35,6 +35,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Isolate the bounded queue for early iframe and worker events in FrameTracker. Page still decides which document can accept them.
+
 - Remove unused declarations, test-only accessors and obsolete translations. Reuse each tab's existing document history and check unused locals and parameters during type checking.
 
 - Explain when a retained assessment has lost its earlier traffic list and warnings. Show new warnings independently after reconnection.

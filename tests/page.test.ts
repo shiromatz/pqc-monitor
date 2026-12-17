@@ -1396,6 +1396,25 @@ test('unknown sessions expire or are discarded without transferring gaps across 
   }
 })
 
+test('resolving or canceling a frame check clears its timer and leaves the next check intact',t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const p=new Page(()=>{})
+  let calls=0
+  for (const action of ['resolve','cancel','expire']) {
+    p.beginFrames()
+    p.attachChild(action,'')
+    p.checkChildren=()=>{ calls++ }
+    if (action==='resolve') p.resolveChildren(false,()=>assert.fail())
+    if (action==='cancel') p.discardChildren()
+    t.mock.timers.tick(30_000)
+    assert.equal(calls,action==='expire'?1:0)
+    assert.equal(p.awaitingChildren,action==='expire')
+  }
+  p.finish()
+  assert.equal(p.checkChildren,undefined)
+  assert.equal(p.awaitingChildren,false)
+})
+
 const nestedTree:Protocol.Page.FrameTree[] = [{
   frame:{...frame('b'),id:'direct',parentId:'root'},
   childFrames:[{frame:{...frame('c'),id:'nested',parentId:'direct'}}]
