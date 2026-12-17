@@ -17,7 +17,7 @@
 
 [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) の `X25519MLKEM768`、`SecP256r1MLKEM768`、`SecP384r1MLKEM1024` をハイブリッドとします。[旧 Kyber 方式](https://developers.cloudflare.com/ssl/post-quantum-cryptography/)の `X25519Kyber768Draft00` は暫定扱いです。未知のグループを名前の一部だけで分類することはありません。
 
-TLS 1.3 で [IANA の登録名](https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-8) `MLKEM512`、`MLKEM768`、`MLKEM1024` に完全一致した場合は ML-KEM 単独と判定します。鍵交換のマスは緑になります。[TLS 仕様](https://datatracker.ietf.org/doc/draft-ietf-tls-mlkem/)は RFC 発行待ちのため、この方式で総合判定が緑になることはありません。
+セキュリティプロトコルが `TLS 1.3` または `QUIC` で、 [IANA の登録名](https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-8) `MLKEM512`、`MLKEM768`、`MLKEM1024` に完全一致した場合は ML-KEM 単独と判定します。鍵交換のマスは緑になります。[TLS 仕様](https://datatracker.ietf.org/doc/draft-ietf-tls-mlkem/)は RFC 発行待ちのため、この方式で総合判定が緑になることはありません。[Chromium](https://github.com/chromium/chromium/blob/main/net/ssl/ssl_cipher_suite_names.cc#L145-L146) は HTTP/3 で `QUIC` を報告します。通信方式の `h3` だけでは鍵交換を判定しません。
 
 [TLS 1.2](https://www.rfc-editor.org/rfc/rfc5246.html#section-7.4.3) でグループ名がなく、`keyExchange` が `RSA` に完全一致するときは、静的 RSA 鍵交換と判定し、左上を赤にします。署名付きの ServerKeyExchange メッセージを使わないため、署名が報告されなければ右下は黄のままです。RSA 証明書や `ECDHE_RSA` の表記だけから静的 RSA とは判定しません。
 

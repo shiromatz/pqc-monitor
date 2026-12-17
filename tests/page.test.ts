@@ -393,6 +393,23 @@ test('static RSA classifies only key exchange and never upgrades cached or worke
   }
 })
 
+test('standalone ML-KEM on h3 uses the reported QUIC security protocol',()=>{
+  for (const name of ['MLKEM512','MLKEM768','MLKEM1024']) {
+    const p = page()
+    p.request('',request('b'))
+    const event = liveResponse('b')
+    Object.assign(event.response.securityDetails!,{protocol:'QUIC',keyExchangeGroup:name})
+    p.response('',event)
+    p.commit(frame('b'))
+    assert.equal(p.snapshot.main?.transport,'h3')
+    assert.equal(p.snapshot.main?.protocol,'QUIC')
+    assert.equal(p.snapshot.main?.axes.group.status,'pqc')
+    assert.equal(p.snapshot.main?.axes.group.tlsSpec,'rfcQueue')
+    assert.equal(p.snapshot.main?.overall,'yellow')
+    p.finish()
+  }
+})
+
 test('only observed cleartext counts, no inference from h3, TLS version or cipher', () => {
   const p = page()
   try {

@@ -24,7 +24,7 @@ export function exchange(name?: string, keyExchange?: string, protocol?: string)
   if (!name && protocol === 'TLS 1.2' && keyExchange === 'RSA')
     return {status:'classical',name:keyExchange,reason:'staticRsa'}
   if (!name) return absent()
-  if (protocol === 'TLS 1.3' && ['MLKEM512','MLKEM768','MLKEM1024'].includes(name))
+  if ((protocol === 'TLS 1.3' || protocol === 'QUIC') && ['MLKEM512','MLKEM768','MLKEM1024'].includes(name))
     return {status:'pqc',name,reason:'pqAlgorithm',tlsSpec:'rfcQueue'}
   if (['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024'].includes(name))
     return { status: 'hybrid', name, reason: 'hybrid' }

@@ -6,7 +6,7 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
-- Recognize standalone ML-KEM in TLS 1.3 and show its pending TLS specification status.
+- Recognize standalone ML-KEM in TLS 1.3 and QUIC and show its pending TLS specification status.
 
 - Show the original assessment and observation time for up to three recent documents restored from the back/forward cache. Reconnecting the debugger preserves this history.
 

@@ -53,7 +53,7 @@ The popup showed **All four meet criteria · Estimated path**. The two chain cap
 
 **Server authentication** combines the handshake and verified certificate path. Green also requires a published TLS specification. The overall result stays incomplete if required evidence is missing, unless a known failure makes it red.
 
-A standalone ML-KEM group reported for TLS 1.3 appears as **Post-quantum** with a note about pending RFC publication. This applies to the key exchange cell only.
+A standalone ML-KEM group reported for TLS 1.3 or QUIC appears as **Post-quantum** with a note about pending RFC publication. This applies to the key exchange cell only.
 
 ## Compare certificate evidence
 

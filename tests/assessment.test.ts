@@ -40,19 +40,20 @@ const pq: Axis = {status:'pqc', name:'ML-DSA-44', reason:'pqAlgorithm'}
 const old = exchange('X25519')
 const context = {evidence:'network', secure:true, verifiedPath:true, broken:false, plain:false} as const
 const axes = {group:exchange('X25519MLKEM768'), handshake:{...pq,tlsSpec:'published' as const}, chain:pq, cipher:symmetric('AES_128_GCM')}
-test('standalone ML-KEM groups require exact TLS 1.3 names and publication for overall green',()=>{
+test('standalone ML-KEM requires exact TLS 1.3 or QUIC names and publication for overall green',()=>{
   for (const name of ['MLKEM512','MLKEM768','MLKEM1024']) {
     const group = exchange(name,undefined,'TLS 1.3')
     assert.deepEqual(group,{name,status:'pqc',reason:'pqAlgorithm',tlsSpec:'rfcQueue'})
+    assert.deepEqual(exchange(name,undefined,'QUIC'),group)
     assert.equal(iconFor({axes:{...axes,group},context}),'gggg')
     assert.equal(verdict({...axes,group},context),'yellow')
     assert.equal(verdict({...axes,group:{...group,tlsSpec:'published'}},context),'green')
     assert.equal(verdict({...axes,group,handshake:old},context),'red')
-    for (const protocol of ['TLS 1.2',undefined])
+    for (const protocol of ['TLS 1.2','h3','quic',undefined])
       assert.equal(exchange(name,undefined,protocol).status,'unknown')
   }
   for (const name of ['mlkem768','MLKEM768X25519','MLKEM256','ML-KEM-512'])
-    assert.equal(exchange(name,undefined,'TLS 1.3').status,'unknown')
+    for (const protocol of ['QUIC','TLS 1.3']) assert.equal(exchange(name,undefined,protocol).status,'unknown')
 })
 
 test('post-quantum handshake cell is independent of the TLS specification and verified path', () => {

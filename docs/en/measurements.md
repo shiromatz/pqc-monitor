@@ -6,7 +6,7 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 45 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 47 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
@@ -29,13 +29,20 @@ On Windows, the twelve original [browser cases](../../tests/chrome/smoke.ts) pas
 - A second extension embedded its own iframe. Chrome reported `target_closed`. HTTP 204 caused no new attachment. The next page triggered exactly one attachment without a reload. New resource requests were observed, and an explicit check captured the missed main response on a new load.
 - The server waited 40 seconds before returning the main response. The extension matched it to the original request, reported secure network evidence and estimated the certificate chain.
 
-Five [navigation tests](../../tests/chrome/navigation.ts) ran in the same Chrome version with isolated profiles.
+Ten [navigation tests](../../tests/chrome/navigation.ts) ran in the same Chrome version with isolated profiles.
 
 - An unregistered scheme triggered `target_closed` from a link, a location assignment and an iframe. Each kept the observation, reattached once and captured the next page. A frame from another extension kept the result without immediate retry. No registered mail or meeting app was launched.
 - A one-time inspection stayed active for 15.5 seconds in a leave prompt. Cancelling restored the previous result and detached. Cancelling a first check returned to idle. Accepting a subsequent check captured a new response.
 - A frame and worker created while a main response was pending belonged to the old page. HTTP 204 kept them there. The HTTP 200 destination had an empty traffic list.
 - Back and Forward both produced a persisted `pageshow` and the original four results and observation time. Reloading the same URL produced a new result.
 - Two HTTP/1.1 connections to the same origin with matching attributes permitted a classical server-key estimate. Changing the second connection's certificate subject left the chain unconfirmed.
+- A disconnect during a pending navigation triggered one retry on HTTP 200 commit or after HTTP 204 left the original document in place.
+- Twenty attempts to open an unregistered scheme in frames at 300 ms intervals produced three immediate retries. A same-document URL change preserved the limit and the next document resumed monitoring.
+- After a reconnect, Back restored both the retained observation and one from an earlier page. Both pages reported a persisted `pageshow`.
+- With monitoring reconnected or detached, an active DNS error document cleared the previous summary and restored the four unconfirmed toolbar labels. A download and HTTP 204 kept the observation.
+- A second debugger attachment from the same extension and a 15-second timeout each preserved the previous one-time result and saved summary. The late response replaced the document and cleared the summary.
+
+In a separate loopback HTTP/3 test, Chrome 159 with `--enable-quic` and `--origin-to-force-quic-on=*` connected to aioquic 1.9.3 using the fixture trust anchor. The monitor reported `h3`, `QUIC`, `X25519MLKEM768`, `AES_256_GCM` and an ECDSA P-256 SHA-256 handshake signature. The client did not offer standalone ML-KEM groups 512, 513 or 514. Only simulated events exercised their classification.
 
 In a separate loopback test, Node.js 24 with OpenSSL 3.5.7 accepted a TLS 1.3 connection with `X25519MLKEM768`. When restricted to `MLKEM512`, `MLKEM768` or `MLKEM1024` individually, the server reported `no suitable key share` for Chrome 159 in all three cases. We did not observe a standalone ML-KEM exchange.
 
@@ -49,7 +56,7 @@ We compared seven public certificates with [BoringSSL's fixture descriptions](ht
 
 For a browser comparison, reload an ordinary HTTPS page after monitoring starts. Compare the key exchange, signature, and cipher with Chrome's observations for the same response. A hostname alone cannot identify the connection.
 
-The serious-error icon, debugger conflicts, and cancellation handling have simulated coverage. Remaining live checks include SLH-DSA, MTCs under default trust settings, a response-bound verified path in the extension, a confirmed green overall verdict, full certificate viewer comparison, pinned toolbar appearance, banner wording and cancellation, and conflicts with a separate debugger extension. Extension reload, worker failure, permission removal, session resumption, long-running memory use, and every localized error have yet to be exercised. The history test did not establish whether Chrome used its back-forward cache.
+The serious-error icon has simulated coverage. The browser tests exercised a debugger conflict within the extension, leave prompt cancellation and actual back/forward cache restores. Remaining live checks include SLH-DSA, MTCs under default trust settings, a response-bound verified path in the extension, a confirmed green overall verdict, full certificate viewer comparison, pinned toolbar appearance, banner wording and cancellation, and conflicts with a separate debugger extension. Extension reload, worker failure, permission removal, session resumption, long-running memory use, and every localized error have yet to be exercised.
 
 ## Chrome observations
 
