@@ -27,13 +27,15 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Retry after an in-flight navigation commits and limit immediate external-link reconnections to three per document.
+
 - Compare earlier same-origin connections during navigation. Matching attributes can identify a classical server key by estimate only.
 
 - Keep frames and workers created during a pending navigation in the originating document’s traffic list.
 
 - Pause the one-time inspection deadline for leave prompts. Cancelling detaches and restores the previous result or the idle state.
 
-- Keep the last assessment on debugger disconnect for the same document. Retry once after a detected external navigation.
+- Keep the last assessment on debugger disconnect for the same document.
 
 - Separate [browser measurements and test coverage](docs/en/measurements.md) from the [architecture guide](docs/en/architecture.md).
 - Set the debugger’s response body buffers to zero for tabs and child targets. Limit inline POST data to one byte while retaining TLS observations and response counts.

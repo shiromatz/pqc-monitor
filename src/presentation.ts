@@ -1,8 +1,8 @@
 import type { Axes, Context, Status, Verdict } from './assessment.ts'
 
-export type ConnectionProblem = 'disconnected' | 'reconnectFailed' | 'conflict'
+export type ConnectionProblem = 'disconnected' | 'retryLimited' | 'reconnectFailed' | 'conflict'
 export function canReconnect(issue:unknown):issue is ConnectionProblem {
-  return issue === 'disconnected' || issue === 'reconnectFailed' || issue === 'conflict'
+  return issue === 'disconnected' || issue === 'retryLimited' || issue === 'reconnectFailed' || issue === 'conflict'
 }
 
 export function otherTrafficWarning(rows: readonly { item:{ overall:Verdict } }[]) {

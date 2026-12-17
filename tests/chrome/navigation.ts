@@ -200,8 +200,8 @@ test('manual inspections pause while deciding and restore the result or idle sta
   assert.equal((await observed(initial.main?.at)).main?.context.secure,true)
 })
 
-test('external links retain the document and reconnect before the next response',async t=>{
-  const {id,worker,control,read,go,attached,evaluate,waitForTitle} = await start(t)
+const externalFrame = "const f=document.createElement('iframe');f.src='pqctest-none://test';document.body.append(f)"
+async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
   await worker(`globalThis.trace={attempts:0,reasons:[]}
     const originalAttach=chrome.debugger.attach
     chrome.debugger.attach=function(target,...args){
@@ -209,12 +209,72 @@ test('external links retain the document and reconnect before the next response'
       return originalAttach.call(this,target,...args)
     }
     chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})`)
+}
+
+test('disconnect during a pending navigation retries once on commit or cancellation',async t=>{
+  const fixture = await start(t)
+  const {worker,site,go,update,evaluate,attached,read} = fixture
+  await traceReconnects(fixture)
+  let attempts = 0
+  for (const status of [204,200]) {
+    const before = await go('/before-'+status)
+    await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
+    await update('/held')
+    await until('navigation pending',async()=>site.waiting)
+    try {
+      await until('external disconnect during load',async()=>!await attached() && (await read()).issue==='disconnected')
+      assert.equal(await worker('trace.attempts'),attempts)
+      assert.equal((await read()).main?.at,before.main?.at)
+    } finally { site.release(status) }
+    attempts++
+    await until('reconnection after navigation',async()=>await attached() && !(await read()).loading)
+    const after = await read()
+    if (status===204) assert.equal(after.main?.at,before.main?.at)
+    else assert.equal(after.main,undefined)
+    await evaluate("fetch('/data').then(r=>r.status)")
+    await until('monitoring resumed',async()=>!!(await read()).rows?.length)
+    assert.deepEqual(await worker('trace'),{attempts,reasons:Array(attempts).fill('target_closed')})
+  }
+})
+
+test('repeated external frames stop at three retries until another document commits',async t=>{
+  const fixture = await start(t)
+  const {worker,read,go,update,evaluate,attached,site} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/repeat')
+  await evaluate(`(()=>{
+    let count=0
+    const timer=setInterval(()=>{
+      if (++count===2) history.replaceState(null,'','#same')
+      ${externalFrame}
+      if (count===20) { clearInterval(timer); fetch('/repeat-done') }
+    },300)
+  })()`)
+  await until('all twenty frames created',async()=>site.repeated)
+  const limited = await read()
+  assert.equal(limited.issue,'retryLimited')
+  assert.equal(limited.main?.at,before.main?.at)
+  assert.equal(await attached(),false)
+  assert.deepEqual(await worker('trace'),{attempts:3,reasons:Array(4).fill('target_closed')})
+  await update('/resume')
+  await until('next eligible document',async()=>await attached() && !(await read()).loading)
+  assert.equal(await worker('trace.attempts'),4)
+  assert.equal((await read()).main,undefined)
+  await go('/fresh')
+  await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+  await until('fresh retry budget',async()=>await worker('trace.attempts===5') && await attached())
+})
+
+test('external links retain the document and reconnect before the next response',async t=>{
+  const fixture = await start(t)
+  const {id,worker,control,read,go,attached,evaluate,waitForTitle} = fixture
+  await traceReconnects(fixture)
   let before = await go('/external')
   let count = 0
   for (const action of [
     "const a=document.createElement('a');a.href='pqctest-none://test';document.body.append(a);a.click()",
     "location.href='pqctest-none://test'",
-    "const f=document.createElement('iframe');f.src='pqctest-none://test';document.body.append(f)"
+    externalFrame
   ]) {
     await evaluate('setTimeout(()=>{'+action+'},0);true')
     count++

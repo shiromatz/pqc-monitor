@@ -52,11 +52,13 @@ export async function startSite(dir:string) {
   const profile = join(dir,'profile')
   let image:ServerResponse|undefined
   let held:ServerResponse|undefined
+  let repeated = false
   const targetRequests = {prefetched:0,direct:0}
   const {primary,alternate} = certificates(dir,profile)
   const server = createServer({...primary,minVersion:'TLSv1.3'},async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     const path = req.url
+    if (path === '/repeat-done') { repeated = true; return res.writeHead(204).end() }
     if (path?.startsWith('/history/')) {
       return res.writeHead(200,{'Cache-Control':'private, max-age=120','Content-Type':'text/html'})
         .end('<!doctype html><link rel="icon" href="data:,"><script>onpageshow=e=>window.persisted=e.persisted</script>')
@@ -114,6 +116,7 @@ export async function startSite(dir:string) {
   return {
     profile,origin:'https://fixture.invalid:'+address.port,targetRequests,
     get waiting() { return !!held },
+    get repeated() { return repeated },
     changeCertificate() {
       server.setSecureContext({...alternate(),minVersion:'TLSv1.3'})
       server.closeIdleConnections()

@@ -113,6 +113,9 @@
   "disconnected": {
     "message": "Monitoring was disconnected. The extension will try once to reconnect when you open the next eligible page in this tab."
   },
+  "retryLimited": {
+    "message": "Three automatic reconnections on this page. Monitoring will retry on the next eligible page. You can also reconnect manually."
+  },
   "reconnectFailed": {
     "message": "Automatic reconnection failed. Try reconnecting this tab manually on a page that Chrome allows the extension to monitor."
   },

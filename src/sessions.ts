@@ -13,8 +13,13 @@ export interface Driver {
   saveProblem?(id:number, problem?:ConnectionProblem): Promise<void>
 }
 type Retained = {documentId:string; main:Observation}
-type WatchOptions = {recover?:boolean; once?:boolean; background?:boolean; reconnected?:boolean; retained?:Retained}
+const maxImmediate = 3
+type TabState = {documentId?:string; immediate:number}
+const newTab = ():TabState => ({immediate:0})
+const retriesOnNavigation = (issue?:string) => issue === 'disconnected' || issue === 'retryLimited'
+type WatchOptions = {recover?:boolean; once?:boolean; background?:boolean; reconnected?:boolean; retained?:Retained; tab?:TabState}
 interface Slot {
+  tab: TabState
   page: Page
   owned: boolean
   problem?: string
@@ -25,6 +30,7 @@ interface Slot {
   once?: 'running' | 'finished'
   summaryOnly?: boolean
   retryOnCommit?: boolean
+  deferredExternal?: boolean
   reconnected?: boolean
   deadline?: ReturnType<typeof setTimeout>
 }
@@ -76,6 +82,7 @@ export class Sessions {
     if (!this.enabled || !origin || saved.documentId !== documentId) return false
     const existing = this.slots.get(id)
     if (!this.manual && existing?.problem) {
+      existing.tab.documentId = documentId
       existing.retained = {documentId,main:fromSummary(saved,origin)}
       void this.paint(id,existing)
       return true
@@ -84,7 +91,7 @@ export class Sessions {
     const page = new Page(() => {})
     page.documentId = documentId
     page.snapshot.main = fromSummary(saved,origin)
-    const slot:Slot = {page,owned:false,once:'finished',summaryOnly:true}
+    const slot:Slot = {tab:newTab(),page,owned:false,once:'finished',summaryOnly:true}
     this.slots.set(id,slot)
     void this.paint(id,slot)
     return true
@@ -102,7 +109,9 @@ export class Sessions {
   // the popup afterwards must not count as a navigation or retry an error.
   restoreProblem(id:number, problem:ConnectionProblem) {
     if (!this.enabled || this.manual || this.slots.has(id)) return
-    const slot:Slot = {page:new Page(()=>{}),owned:false,problem,retryOnCommit:problem==='disconnected'}
+    const tab = newTab()
+    if (problem === 'retryLimited') tab.immediate = maxImmediate
+    const slot:Slot = {tab,page:new Page(()=>{}),owned:false,problem,retryOnCommit:retriesOnNavigation(problem)}
     this.slots.set(id,slot)
     void this.paint(id,slot)
   }
@@ -110,7 +119,7 @@ export class Sessions {
   beforeNavigate(id:number, time:number) {
     const slot = this.slots.get(id)
     if (!slot) return
-    if (slot.problem === 'disconnected') slot.retryOnCommit = true
+    if (retriesOnNavigation(slot.problem)) slot.retryOnCommit = true
     else if (!slot.problem) slot.page.beforeNavigate(time)
   }
 
@@ -118,13 +127,18 @@ export class Sessions {
   committed(id:number, documentId:string) {
     const slot = this.slots.get(id)
     if (!slot) return
+    const changed = slot.tab.documentId !== documentId
+    if (changed) {
+      slot.tab.documentId = documentId
+      slot.tab.immediate = 0
+    }
     if (slot.retained && slot.retained.documentId !== documentId) {
       slot.retained = undefined
       const clear = this.driver.saveSummary
       if (clear) void this.serial(id,() => clear(id))
     }
     if (slot.problem && !slot.once) {
-      if (slot.retryOnCommit && slot.problem === 'disconnected') void this.retry(id,true)
+      if (changed && slot.retryOnCommit && retriesOnNavigation(slot.problem)) void this.retry(id,'navigation')
       else this.repaint(id)
       return
     }
@@ -215,19 +229,24 @@ export class Sessions {
     }
   }
 
-  async retry(id:number, automatic = false, immediate = false) {
+  async retry(id:number, trigger:'manual'|'navigation'|'external' = 'manual') {
     const slot = this.slots.get(id)
     if (!this.enabled || this.manual || !slot || !canReconnect(slot.problem) || slot.owned || slot.once) return
-    if (automatic && ((!immediate && !slot.retryOnCommit) || slot.problem !== 'disconnected')) return
+    if (trigger === 'navigation' && (!slot.retryOnCommit || !retriesOnNavigation(slot.problem))) return
+    if (trigger === 'external') {
+      if (!slot.deferredExternal || slot.problem !== 'disconnected' || slot.tab.immediate >= maxImmediate) return
+      slot.tab.immediate++
+    }
     // Replace the slot synchronously. Both operations use the same per-tab
     // queue, so tab updates and popup reads cannot start a second attempt.
     void this.remove(id,!!slot.retained)
-    await this.watch(id,{reconnected:automatic,retained:slot.retained})
+    await this.watch(id,{reconnected:trigger !== 'manual',retained:slot.retained,tab:slot.tab})
   }
 
   private connectionProblem(id:number, slot:Slot, problem:ConnectionProblem) {
     slot.problem = problem
-    slot.retryOnCommit = false
+    // Preserve a top-level load already under way before resetting CDP state.
+    slot.retryOnCommit = retriesOnNavigation(problem) && (slot.page.navigatingAway || !!slot.deferredExternal)
     const {documentId,snapshot,settled} = slot.page.displayedDocument
     if (documentId && settled && snapshot.main) {
       const main = fromSummary(summarize(documentId,snapshot.main),snapshot.main.origin)
@@ -243,7 +262,7 @@ export class Sessions {
     if (save) void this.serial(id,() => save(id,problem))
   }
 
-  watch(id: number, {recover = false, once = false, background = false, reconnected = false, retained}:WatchOptions = {}) {
+  watch(id: number, {recover = false, once = false, background = false, reconnected = false, retained, tab = newTab()}:WatchOptions = {}) {
     if (!this.enabled || this.manual !== once) return Promise.resolve()
     // A slot exists while attach and Network.enable are still pending.
     if (this.slots.has(id)) return this.work.get(id) ?? Promise.resolve()
@@ -251,7 +270,7 @@ export class Sessions {
       void this.paint(id,slot)
       if (page.settled || page.snapshot.issue) this.finish(id,slot,page.snapshot.issue)
     },this.driver.securityInfo,!once)
-    const slot: Slot = {page,owned:recover,once:once ? 'running' : undefined,reconnected,retained}
+    const slot: Slot = {tab,page,owned:recover,once:once ? 'running' : undefined,reconnected,retained}
     this.slots.set(id,slot)
     return this.serial(id,async () => {
       const current = () => this.slots.get(id) === slot && slot.once !== 'finished' && !slot.problem
@@ -313,8 +332,13 @@ export class Sessions {
     slot.owned = false
     if (reason === 'canceled_by_user') return this.set(false)
     if (slot.once) this.finish(id,slot,'inspectionDisconnected')
-    else if (!slot.problem) this.connectionProblem(id,slot,reason !== 'target_closed' ? 'conflict' :
-      slot.reconnected && !external ? 'reconnectFailed' : 'disconnected')
+    else if (!slot.problem) {
+      slot.deferredExternal = external && slot.tab.immediate < maxImmediate
+      const problem = reason !== 'target_closed' ? 'conflict' :
+        external && !slot.deferredExternal ? 'retryLimited' :
+        slot.reconnected && !external && !slot.page.navigatingAway ? 'reconnectFailed' : 'disconnected'
+      this.connectionProblem(id,slot,problem)
+    }
     return Promise.resolve()
   }
 

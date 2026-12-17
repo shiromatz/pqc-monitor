@@ -207,6 +207,8 @@ chrome.runtime.onInstalled.addListener(details => {
 chrome.runtime.onStartup.addListener(() => void ready.then(() => scan()))
 chrome.tabs.onCreated.addListener(t => void ready.then(() => targetTab(t)))
 chrome.tabs.onUpdated.addListener((id,change,t) => {
+  if (change.status === 'complete' && sessions.slots.get(id)?.deferredExternal)
+    void reconnectExternal(id).catch(() => {})
   if (change.url !== undefined || change.discarded !== undefined || change.status === 'loading')
     void ready.then(() => targetTab(t))
 })
@@ -264,6 +266,8 @@ async function stillOnPrevious(id:number, page:Page) {
 }
 
 chrome.webNavigation.onErrorOccurred.addListener(d => {
+  if (d.frameId === 0 && d.error === 'net::ERR_ABORTED' && sessions.slots.get(d.tabId)?.deferredExternal)
+    void reconnectExternal(d.tabId).catch(() => {})
   const page = current(d.tabId)
   if (!page || d.frameId !== 0 || page.snapshot.main || d.timeStamp < page.started) return
   // A late error for a superseded request has no CDP request ID. Verify
@@ -300,13 +304,16 @@ function externalScheme(url:string) {
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1].toLowerCase()
   return !!scheme && !/^(?:https?|wss?|about|blob|data|file|filesystem|javascript|ftp|devtools|view-source|chrome(?:-.*)?)$/.test(scheme)
 }
-async function reconnectExternal(id:number, page:Page, documentId?:string) {
-  const [tab,frame] = await Promise.all([chrome.tabs.get(id),chrome.webNavigation.getFrame({tabId:id,frameId:0})])
+async function reconnectExternal(id:number) {
   const slot = sessions.slots.get(id)
-  if (slot?.page !== page || slot.retryOnCommit || !frame || frame.documentLifecycle !== 'active' ||
+  if (!slot?.deferredExternal) return
+  const documentId = slot.tab.documentId ?? slot.retained?.documentId
+  const [tab,frame] = await Promise.all([chrome.tabs.get(id),chrome.webNavigation.getFrame({tabId:id,frameId:0})])
+  if (sessions.slots.get(id) !== slot || !frame || frame.documentLifecycle !== 'active' ||
       (documentId && frame.documentId !== documentId) || !site(frame.url) || tab.incognito || tab.discarded ||
       (tab.pendingUrl && !externalScheme(tab.pendingUrl))) return
-  await sessions.retry(id,true,true)
+  slot.tab.documentId = frame.documentId
+  await sessions.retry(id,'external')
 }
 chrome.debugger.onDetach.addListener(({tabId},reason) => {
   if (tabId === undefined) return
@@ -317,11 +324,10 @@ chrome.debugger.onDetach.addListener(({tabId},reason) => {
   } else {
     const slot = sessions.slots.get(tabId)
     const page = slot?.page
-    const documentId = slot?.retained?.documentId ?? page?.displayedDocument.documentId
     const external = !!page && !slot?.once && reason === 'target_closed' &&
       Date.now() - (externalStart.get(page) ?? 0) < 1000
     void sessions.detached(tabId,reason,external)
-    if (external) void reconnectExternal(tabId,page,documentId).catch(() => {})
+    if (external) void reconnectExternal(tabId).catch(() => {})
   }
 })
 
