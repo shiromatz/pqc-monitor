@@ -135,7 +135,7 @@
     "message": "Chrome did not report a main page response to the monitor. The page may have loaded before monitoring started."
   },
   "lateStart": {
-    "message": "The page was already open when monitoring started. Its original response was missed."
+    "message": "The first response was missed. A new tab can load before monitoring starts."
   },
   "requestOnly": {
     "message": "The page request was observed, but no matching response arrived."
@@ -169,6 +169,9 @@
   },
   "freshHint": {
     "message": "Only this tab reloads. Save edits first."
+  },
+  "missedHint": {
+    "message": "This checks the response on reload. Save edits first. Reloading may resubmit a form."
   },
   "monitoring": {
     "message": "Monitoring on · Main page"

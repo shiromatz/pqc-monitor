@@ -111,13 +111,14 @@ function saveSummary(id:number, summary?:Summary) {
 const sessions = new Sessions({
   securityInfo: ENABLE_SECURITY_INFO,
   attach: id => chrome.debugger.attach({tabId:id},'1.3'),
+  startNetwork: tabId => enableNetwork({tabId}),
   saveAttached: (id,attached) => attached ? chrome.storage.session.set({[String(id)]:true}) :
     chrome.storage.session.remove(String(id)),
   detach: async id => {
     await chrome.debugger.detach({tabId:id})
     await chrome.storage.session.remove(String(id))
   },
-  configure: async (tabId,page) => {
+  configure: async (tabId,page,subscription) => {
     const target = {tabId}
     page.readCertificates = async origin => {
       const check = prepareAccess(page,origin)
@@ -130,7 +131,7 @@ const sessions = new Sessions({
     const epoch = page.epoch
     // Subscribe first. Do not spend two protocol round trips waiting for the
     // frame tree while the first document is already in flight.
-    const network = enableNetwork(target)
+    const network = subscription ?? enableNetwork(target)
     const domain = send(target,'Page.enable')
     // Bind the top frame as soon as Chrome identifies it. Even one more
     // command round trip can lose the first certificate read on a new tab.
@@ -176,14 +177,14 @@ function current(id:number) {
   const slot = sessions.slots.get(id)
   return slot?.once === 'finished' || slot?.problem ? undefined : slot?.page
 }
-function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl || tab.url) {
+function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl || tab.url, created = false) {
   if (tab.id === undefined) return
   if (url && externalScheme(url) && site(tab.url) && !tab.incognito && !tab.discarded) return
   if (tab.incognito || tab.discarded || !site(url)) {
     void sessions.suspend(tab.id)
     return
   }
-  void sessions.watch(tab.id)
+  void sessions.watch(tab.id,{created})
 }
 
 async function scan(priority?: number) {
@@ -284,7 +285,7 @@ chrome.runtime.onInstalled.addListener(details => {
   void ready.then(() => scan())
 })
 chrome.runtime.onStartup.addListener(() => void ready.then(() => scan()))
-chrome.tabs.onCreated.addListener(t => void ready.then(() => targetTab(t)))
+chrome.tabs.onCreated.addListener(t => void ready.then(() => targetTab(t,t.pendingUrl || t.url,true)))
 chrome.tabs.onUpdated.addListener((id,change,t) => {
   if (change.status === 'complete' && sessions.slots.get(id)?.deferredExternal)
     void reconnectExternal(id).catch(() => {})
@@ -449,6 +450,26 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
   }
   if (!page || !params) return
   const session = s.sessionId ?? ''
+  // Network events can beat the attach callback. Until that callback the
+  // fresh tab has no known root or child targets. Keep only what can match a
+  // document later, without retaining request payloads or response headers.
+  const pending = !session && s.tabId !== undefined && sessions.slots.get(s.tabId)?.beforeAttach
+  if (pending && method.startsWith('Network.')) {
+    if (pending.length >= 16) return
+    if (method==='Network.responseReceived' && params.type==='Document') {
+      const p = params as unknown as Protocol.Network.ResponseReceivedEvent
+      const event = {...p,response:{...p.response,headers:{},headersText:undefined,
+        requestHeaders:undefined,requestHeadersText:undefined}}
+      pending.push(()=>page.response('',event))
+    } else if (method==='Network.requestServedFromCache') {
+      const id = String(params.requestId)
+      pending.push(()=>page.cached('',id))
+    } else if (method==='Network.loadingFailed' && params.type==='Document') {
+      const id = String(params.requestId)
+      pending.push(()=>page.failed('',id))
+    }
+    return
+  }
   if (session && !page.hasChild(session)) return
   switch (method) {
     case 'Page.javascriptDialogOpening':

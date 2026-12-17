@@ -69,7 +69,7 @@ test('locale choice, paired content keys, substitutions and visible classificati
     'mirrorAccepted','sameOperator','mirrorOther','mirrorUnchecked','mirrorSatisfied','mirrorBypassed','privateAnchor',
     'aboutGroup','aboutHandshake','aboutChain','aboutCipher','allEstimated','inspectTimeout','mtcPolicyMet',
     'mtcPolicyUnknown','automatic','manualIdle','checking','inspected','manualHint',
-    'notCaptured','inspectFresh','freshHint','lateStart','requestOnly','unmatchedResponse',
+    'notCaptured','inspectFresh','freshHint','missedHint','lateStart','requestOnly','unmatchedResponse',
     'restored','responseOnly','noTlsDetails','prefetch','prefetchInspect','workerNetwork','workerCache','workerFallback','workerRetry',
     'leafEstimateTitle','partialLeaf','parallelLeaf','cachedLeaf','partialPath','invalidIssuer',
     'missingNames','noCapture','readTimeout','staticRsa','staticRsaSignature','aesCbc','retryTab','retryHint','mixed'])

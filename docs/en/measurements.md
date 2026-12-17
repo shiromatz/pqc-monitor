@@ -64,6 +64,42 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
 
+### New tab comparison on 2026-12-17
+
+We compared the Phase 26-A build (`7cd863c`) with early `Network.enable` in Phase 26-B. Both used the packaged extension with a running worker in headless Chrome for Testing on Windows. For each Chrome version we ran ten pairs of fresh profiles, reversing the build order after each pair. Each profile opened ten active tabs per nominal delay with `tabs.create`, interleaving the delays. Each cell shows the counts before → after per 100 new tabs. The certificate column counts classical estimates for the local HTTPS fixture.
+
+| Chrome | Delay (ms) | Main TLS | Certificate estimate |
+| --- | ---: | ---: | ---: |
+| 144 | 0 | 0 → 0 | 0 → 0 |
+| 144 | 12 | 0 → 0 | 0 → 0 |
+| 144 | 20 | 6 → 7 | 6 → 7 |
+| 144 | 50 | 95 → 100 | 94 → 97 |
+| 159 | 0 | 0 → 0 | 0 → 0 |
+| 159 | 12 | 68 → 77 | 59 → 64 |
+| 159 | 20 | 99 → 100 | 97 → 98 |
+| 159 | 50 | 99 → 100 | 99 → 100 |
+
+All 1,600 tabs made one main request and issued one top-level `Network.enable` each. The presence of TLS details in the main response event agreed with the final result in every tab. All reported origins matched the test server. At 12 ms in Chrome 159, the upper median from calling attach to sending `Network.enable` fell from 2.8 to 0.1 ms. No response preceded the attach callback in these samples. A separate integration test delayed the callback and another case injected a first-command rejection.
+
+In a second 12 ms run on Chrome 159 we reversed the starting order and alternated ten pairs of 30 tabs per build. TLS captures rose from 57 to 101 out of 300 and certificate estimates from 51 to 64. The Chrome regression suite was running concurrently. The upper median notification delay differed between builds (12.77 and 10.65 ms). Both comparisons favored earlier subscription, but scheduling also affected the size of the difference. Immediate responses still escaped observation.
+
+In a separate check, one 50 ms navigation per build and version woke an idle worker. Only Chrome 159 with early subscription obtained the main TLS result, and none yielded a certificate estimate. In 48 link opens from those pages, Chrome never supplied the destination at tab creation, so both builds used the regular path. None of the 16 immediate link responses were captured. Loopback timing varies by browser, hardware and scheduling. The test does not establish a capture rate on public sites.
+
+### First response timing on 2026-12-17
+
+On `1578a4c`, a warm extension worker monitored 10 new tabs per delay and Chrome version. The local HTTPS server received one main request per tab. Test-only listeners measured elapsed time in milliseconds using the upper median of each sample. The first interval starts when the server received the request and ends at the worker's tab creation notification. The next two intervals cover the wait to call attach and the call to its completion. The upper median from the attach call to sending `Network.enable` differed from the attachment time by at most 0.1 ms at the reported precision.
+
+| Chrome | Delay | Notification | Queue | Attach | TLS / estimated chain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 144 | 0 | 20.0 | 0.1 | 7.7 | 0 / 0 |
+| 144 | 12 | 20.0 | 0.1 | 7.7 | 0 / 0 |
+| 144 | 50 | 20.9 | 0.2 | 4.9 | 10 / 10 |
+| 159 | 0 | 11.1 | 0.1 | 6.2 | 0 / 0 |
+| 159 | 12 | 10.4 | 0.1 | 3.3 | 6 / 4 |
+| 159 | 50 | 10.8 | 0.1 | 3.1 | 10 / 10 |
+
+The notification and attachment delays leave little time for fast responses. These small samples describe timing on this machine. They do not predict capture rates on public sites.
+
 ### Attachment and setup on 2026-12-17
 
 In Chrome 159, `Network.enable`, `Page.enable` and `Page.getFrameTree` were still pending after three seconds on a held navigation. Both target commands finished in about 1 ms. Detach and reattach each took about 1 ms. The outstanding commands rejected on detach.

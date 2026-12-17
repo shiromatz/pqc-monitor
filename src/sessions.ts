@@ -7,7 +7,8 @@ export interface Driver {
   securityInfo?: boolean
   attach(id: number): Promise<void>
   detach(id: number): Promise<void>
-  configure(id: number, page: Page): Promise<void>
+  startNetwork?(id:number):Promise<unknown>
+  configure(id: number, page: Page, network?:Promise<unknown>): Promise<void>
   saveAttached?(id:number, attached:boolean):Promise<void>
   icon(id: number, value: Icon, estimated?: boolean, label?:string): Promise<void>
   save(enabled: boolean, manual: boolean): Promise<void>
@@ -37,11 +38,12 @@ function available(tab:TabState) {
   return tab.attempts.length < maxImmediate
 }
 const retriesOnNavigation = (issue?:string) => issue === 'disconnected' || issue === 'retryLimited'
-type WatchOptions = {recover?:boolean; once?:boolean; background?:boolean; reconnected?:boolean; retained?:Retained; tab?:TabState; retry?:RetryState}
+type WatchOptions = {created?:boolean; recover?:boolean; once?:boolean; background?:boolean; reconnected?:boolean; retained?:Retained; tab?:TabState; retry?:RetryState}
 interface Slot {
   tab: TabState
   page: Page
   owned: boolean
+  beforeAttach?: Array<() => void>
   preparing?: Promise<void>
   cancelSetup?: () => void
   cancelQueue?: () => void
@@ -462,7 +464,7 @@ export class Sessions {
 
   // Protocol replies can be deferred until a navigation commits. Never put
   // them on the per-tab queue that owns attach, detach and storage writes.
-  private configure(id:number, slot:Slot) {
+  private configure(id:number, slot:Slot, subscription?:Promise<boolean>) {
     const current = () => this.slots.get(id) === slot && slot.owned && !slot.problem && slot.once !== 'finished'
     const gate = Promise.withResolvers<void>()
     slot.preparing = gate.promise
@@ -471,7 +473,11 @@ export class Sessions {
       gate.resolve()
     }
     slot.cancelSetup = done
-    const setup = this.driver.configure(id,slot.page)
+    // Retry a rejected early command only after ownership is established.
+    const network = subscription?.then(ok => {
+      if (!ok && current()) return this.driver.startNetwork!(id)
+    })
+    const setup = this.driver.configure(id,slot.page,network)
     const save = this.driver.saveAttached
     if (save) void this.serial(id,async()=>{ if (current()) await save(id,true) })
     void setup.then(done,()=>{
@@ -488,10 +494,14 @@ export class Sessions {
     })
   }
 
-  watch(id: number, {recover = false, once = false, background = false, reconnected = false, retained, tab = newTab(), retry}:WatchOptions = {}) {
+  watch(id: number, {created = false, recover = false, once = false, background = false, reconnected = false, retained, tab = newTab(), retry}:WatchOptions = {}) {
     if (!this.enabled || this.manual !== once) return Promise.resolve()
     // A slot exists while attach and Network.enable are still pending.
     if (this.slots.has(id)) return this.work.get(id) ?? Promise.resolve()
+    // Only onCreated supplies a new tab ID. A scan, retry or pending detach
+    // could otherwise send the command to an existing debugger session.
+    const fresh = created && !once && !recover && !reconnected && !background &&
+      !this.work.has(id) && !this.histories.has(id)
     if (recover && retry) Object.assign(tab,retry)
     if (!once) tab.history = this.history(id)
     const page:Page = new Page(() => {
@@ -522,12 +532,23 @@ export class Sessions {
       try {
         if (!current()) return
         const attaching = slot.owned ? undefined : this.driver.attach(id)
+        let subscription:Promise<boolean>|undefined
+        if (attaching && fresh && this.driver.startNetwork) {
+          slot.beforeAttach = []
+          // Observe both rejections independently. An enable reply never
+          // grants ownership, and cannot delay a stop or consume a queue slot.
+          try { subscription = this.driver.startNetwork(id).then(()=>true,()=>false) }
+          catch { subscription = Promise.resolve(false) }
+        }
         void this.paint(id,slot)
         if (attaching) {
           await attaching
           slot.owned = true
         }
-        if (current()) this.configure(id,slot)
+        if (current()) {
+          this.configure(id,slot,subscription)
+          for (const dispatch of slot.beforeAttach ?? []) dispatch()
+        }
       } catch {
         if (current()) {
           if (once) this.finish(id,slot,'conflict')
@@ -536,6 +557,7 @@ export class Sessions {
           if (slot.owned) await this.release(id,slot)
         }
       } finally {
+        slot.beforeAttach = undefined
         const resume = this.waiting.shift() ?? this.background.shift()
         if (resume) resume()
         else this.active--
