@@ -38,6 +38,67 @@ async function start(t:TestContext) {
   return {id,site,worker,control,read,attach,send,attached,waitForTitle,update,observed,go,command,evaluate}
 }
 
+test('new tabs wait for ownership before publishing and retry a rejected subscription once',async t=>{
+  const {site,control,worker} = await start(t)
+  // Hold only the attach reply seen by the extension. Chrome still supplies
+  // the real Document event. In the second run inject one command rejection.
+  await worker(`(()=>{
+    const db=chrome.debugger, attach=db.attach, send=db.sendCommand
+    globalThis.arm=reject=>{
+      const ack=Promise.withResolvers()
+      const trace=globalThis.fresh={commands:0,events:0,release:()=>ack.resolve()}
+      db.attach=function(target,...args){
+        trace.id=target.tabId
+        trace.attached=attach.call(this,target,...args)
+        return trace.attached.then(async()=>{await ack.promise;trace.ready=true})
+      }
+      db.sendCommand=function(target,method,...args){
+        if(target.tabId!==trace.id || method!=='Network.enable' || target.sessionId)
+          return send.call(this,target,method,...args)
+        trace.commands++
+        if(reject && trace.commands===1) return Promise.reject(Error('early subscription refused'))
+        return trace.attached.then(()=>{
+          trace.sent=true
+          return send.call(this,target,method,...args)
+        })
+      }
+    }
+    db.onEvent.addListener((s,m,p)=>{
+      if(s.tabId===globalThis.fresh?.id && m==='Network.responseReceived' && p.type==='Document')
+        fresh.events++
+    })
+  })()`)
+  for (const reject of [false,true]) {
+    await worker('arm('+reject+')')
+    const id=await control<number>(`chrome.tabs.create({url:'${site.origin}/held?early=${reject}'}).then(t=>t.id)`)
+    const read=()=>control<Model>(`chrome.runtime.sendMessage({id:${id}})`)
+    try {
+      await until('first subscription before attach reply',async()=>site.waiting &&
+        await worker(`fresh.id===${id} && fresh.commands===1 && !fresh.ready`))
+      if (reject) await worker('fresh.release()')
+      await until('real subscription sent',()=>worker('fresh.sent'))
+      site.release()
+      await until('main response',()=>worker('fresh.events===1'))
+      if (!reject) {
+        const waiting=await read()
+        assert.ok(waiting.pending && !waiting.main)
+        await worker('fresh.release()')
+      }
+      const result=await until('published after attach',async()=>{
+        const d=await read()
+        return !d.pending && !d.loading && d.main
+      })
+      assert.equal(result.context.evidence,'network')
+      assert.equal(result.origin,site.origin)
+      assert.equal(await worker('fresh.commands'),reject?2:1)
+    } finally {
+      await worker('fresh.release()')
+      site.release()
+      await control(`chrome.tabs.remove(${id})`)
+    }
+  }
+})
+
 test('earlier same-origin HTTP/1.1 connections permit only a matching classical server-key estimate',async t=>{
   const {site,id,worker,go,update,read,observed,evaluate} = await start(t)
   await worker(`globalThis.peers=[]

@@ -1475,6 +1475,70 @@ test('failed rechecks cannot restore a different or unverifiable document',async
   }
 })
 
+test('only a new automatic tab can start Network before attach resolves', async()=>{
+  for (const result of ['pass','retry','conflict','stop','setupFailure']) {
+    const gate = Promise.withResolvers<void>()
+    const calls:string[] = []
+    const s = new Sessions({
+      attach:()=>{ calls.push('attach'); return gate.promise },
+      startNetwork:async()=>{
+        calls.push('network')
+        if (result==='setupFailure' || (result==='retry' && !calls.includes('configure'))) throw Error()
+      },
+      configure:async(_id,_page,network)=>{ calls.push('configure'); await network },
+      detach:async()=>{ calls.push('detach') },icon:async()=>{},save:async()=>{}
+    })
+    await s.set(true)
+    const watching = s.watch(8,{created:true})
+    await setImmediate()
+    assert.deepEqual(calls,['attach','network'])
+    const slot = s.slots.get(8)!
+    assert.equal(slot.owned,false)
+    slot.beforeAttach!.push(()=>calls.push('response'))
+    const stop = result==='stop' ? s.set(false) : undefined
+    if (result==='conflict') gate.reject(Error('busy'))
+    else gate.resolve()
+    await Promise.all([watching,stop])
+    await setImmediate()
+    if (result==='conflict') {
+      assert.equal(slot.problem,'conflict')
+      assert.deepEqual(calls,['attach','network'])
+    } else if (result==='stop') {
+      assert.deepEqual(calls,['attach','network','detach'])
+    } else {
+      assert.deepEqual(calls,['attach','network','configure','response',
+        ...result==='pass'?[]:['network'],...result==='setupFailure'?['detach']:[]])
+      assert.equal(slot.problem,result==='setupFailure'?'conflict':undefined)
+    }
+    assert.equal(slot.beforeAttach,undefined)
+  }
+})
+
+test('stale enable failures cannot configure a new session or interrupt stop',async()=>{
+  const gate=Promise.withResolvers<void>()
+  let commands=0
+  const s = new Sessions({
+    attach:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{},
+    startNetwork:()=>{ commands++; return gate.promise },
+    configure:async(_id,_page,network)=>{ await network }
+  })
+  await s.set(true)
+  await s.watch(1,{created:true})
+  await s.watch(1,{created:true})
+  await s.watch(2)
+  await s.watch(3,{recover:true})
+  assert.equal(commands,1)
+  await s.set(true,true)
+  await s.watch(4,{created:true})
+  await s.set(true,false)
+  await s.watch(1)
+  gate.reject(Error())
+  await setImmediate()
+  assert.equal(commands,1)
+  assert.ok(s.slots.get(1)?.owned)
+  assert.equal(s.slots.get(1)?.problem,undefined)
+})
+
 test('on demand ignores other tabs and detaches after the main response, failure and timeout', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   const calls: string[] = []
