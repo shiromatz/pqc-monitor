@@ -33,6 +33,56 @@ async function start(t:TestContext) {
   return {id,site,worker,control,read,attached,update,observed,go,command,evaluate}
 }
 
+test('manual inspections pause while deciding and restore the result or idle state on cancel',async t=>{
+  const {id,worker,control,go,read,observed,command,attached} = await start(t)
+  await go('/edited')
+  const activate = async()=>{
+    for (const type of ['mousePressed','mouseReleased'])
+      await command('Input.dispatchMouseEvent',{type,x:30,y:30,button:'left',clickCount:1})
+  }
+  await activate()
+  await read({manual:true})
+  await until('auto detach',async()=>!await attached())
+  await worker(`globalThis.prompts=0
+    chrome.debugger.onEvent.addListener((s,m,p)=>{
+      if(s.tabId===${id} && m==='Page.javascriptDialogOpening' && p.type==='beforeunload') prompts++
+    })`)
+  const check = async(n:number,accept:boolean,hold=false)=>{
+    const checking = read({inspect:true})
+    await until('leave prompt',()=>worker('prompts==='+n))
+    if (hold) {
+      await wait(15_500)
+      assert.equal((await read()).running,true)
+      assert.equal(await attached(),true)
+    }
+    await command('Page.handleJavaScriptDialog',{accept})
+    await checking
+    return until('manual detach',async()=>{
+      const d = await read()
+      return !d.loading && !d.running && !await attached() && d
+    },3000)
+  }
+  const idle = await check(1,false)
+  assert.equal(idle.issue,undefined)
+  assert.equal(idle.main,undefined)
+  const initial = await check(2,true)
+  assert.equal(initial.main?.context.secure,true)
+  // Supply user activation through a short-lived test attachment.
+  await control(`chrome.debugger.attach({tabId:${id}},'1.3')`)
+  try {
+    for (const type of ['mousePressed','mouseReleased'])
+      await control(`chrome.debugger.sendCommand({tabId:${id}},'Input.dispatchMouseEvent',
+        {type:'${type}',x:30,y:30,button:'left',clickCount:1})`)
+  } finally { await control(`chrome.debugger.detach({tabId:${id}})`) }
+  const restored = await check(3,false,true)
+  assert.equal(restored.issue,undefined)
+  assert.equal(restored.main?.at,initial.main?.at)
+  assert.deepEqual(restored.main?.axes,initial.main?.axes)
+  assert.equal(await control(`chrome.storage.session.get('summary.${id}').then(s=>s['summary.${id}']?.at)`),initial.main?.at)
+  await check(4,true)
+  assert.equal((await observed(initial.main?.at)).main?.context.secure,true)
+})
+
 test('external links retain the document and reconnect before the next response',async t=>{
   const {id,worker,control,read,go,attached,evaluate} = await start(t)
   await worker(`globalThis.trace={attempts:0,reasons:[]}

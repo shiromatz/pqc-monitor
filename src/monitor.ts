@@ -37,14 +37,15 @@ chrome.permissions.onAdded.addListener(invalidateAccess)
 
 // Limit the worker bypass to a user-requested navigation. Reset it as soon as
 // the main response arrives, including when the inspection ends prematurely.
-async function bypassWorker(target:chrome.debugger.Debuggee, page:Page) {
+async function bypassWorker(target:chrome.debugger.Debuggee, page:Page, manual:boolean) {
   const restore = () => {
     if (page.restoreWorker !== restore) return
     page.restoreWorker = undefined
     clearTimeout(timer)
     void send(target,'Network.setBypassServiceWorker',{bypass:false}).catch(() => {})
   }
-  const timer = setTimeout(restore,15000)
+  // A one-time check has its own deadline which pauses for beforeunload.
+  const timer = manual ? undefined : setTimeout(restore,15000)
   page.restoreWorker = restore
   try { await send(target,'Network.setBypassServiceWorker',{bypass:true}) }
   catch { restore() }
@@ -458,13 +459,13 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
             if (await check.allowed && access.get(page) === check && current(message.id) === page && page.epoch === epoch) {
               const target = {tabId:message.id}
               page.favicon = new FaviconHold(origin,(method,args) => send(target,method,args))
-              await Promise.all([page.favicon.enable(),bypassWorker(target,page)])
+              await Promise.all([page.favicon.enable(),bypassWorker(target,page,manual)])
             }
           }
           const live = await chrome.tabs.get(message.id)
           if (current(message.id) !== page || page.epoch !== epoch || live.url !== tab.url || live.pendingUrl ||
               sessions.manual !== manual || !sessions.enabled) throw Error()
-          if (!manual) page.waitForReload(() => stillOnPrevious(message.id,page))
+          page.waitForReload(() => stillOnPrevious(message.id,page))
           await chrome.tabs.reload(message.id,{bypassCache:true})
         })
       } else return {...await details(message.id),issue:'waiting'}

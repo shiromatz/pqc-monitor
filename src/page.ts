@@ -97,6 +97,8 @@ export class Page {
   private retired = new Set<string>()
   private earlyStart?: {frame:string; loader:string; time:number}
   private reload?: {unchanged:()=>Promise<boolean>; timer?:ReturnType<typeof setTimeout>; dialog?:string}
+  onReloadDialog?: (open:boolean) => void
+  onRollback?: () => void
   private update: () => void
   private securityInfo: boolean
   epoch = 0
@@ -187,9 +189,10 @@ export class Page {
   }
 
   beforeUnloadOpened(frame:string) {
-    if (!this.reload) return
+    if (!this.reload || this.reload.dialog) return
     clearTimeout(this.reload.timer)
     this.reload.dialog = frame
+    this.onReloadDialog?.(true)
   }
 
   dialogClosed(frame:string, accepted:boolean) {
@@ -201,6 +204,7 @@ export class Page {
 
   private endReloadWait() {
     clearTimeout(this.reload?.timer)
+    if (this.reload?.dialog) this.onReloadDialog?.(false)
     this.reload = undefined
   }
 
@@ -267,6 +271,7 @@ export class Page {
       this.active = this.previous
       this.previous = undefined
       this.epoch++
+      this.onRollback?.()
     } else {
       this.restoreWorker?.()
       this.favicon?.release()

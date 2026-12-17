@@ -23,6 +23,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Pause the one-time inspection deadline for leave prompts. Cancelling detaches and restores the previous result or the idle state.
+
 - Keep the last assessment on debugger disconnect for the same document. Retry once after a detected external navigation.
 
 - Separate [browser measurements and test coverage](docs/en/measurements.md) from the [architecture guide](docs/en/architecture.md).

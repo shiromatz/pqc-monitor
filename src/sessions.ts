@@ -54,7 +54,7 @@ export class Sessions {
     if (this.slots.get(id) !== slot) return
     const main = slot.page.displayed.main ?? slot.retained?.main
     const label = slot.retained ? slot.problem ? 'disconnectedResult' : 'reconnectedResult' : undefined
-    const icon = iconFor(main)
+    const icon = !main && slot.once === 'finished' && !slot.problem ? 'neutral' : iconFor(main)
     const estimated = !!main?.axes.chain.estimated
     if (slot.icon === icon && slot.estimated === estimated && slot.label === label) return
     slot.label = label
@@ -128,6 +128,10 @@ export class Sessions {
       return
     }
     slot.reconnected = false
+    if (slot.once === 'running' && slot.page.displayedDocument.documentId !== documentId) {
+      const clear = this.driver.saveSummary
+      if (clear) void this.serial(id,() => clear(id))
+    }
     if (slot.once === 'finished' && slot.page.documentId) {
       if (slot.page.documentId !== documentId) void this.remove(id)
       return
@@ -141,37 +145,72 @@ export class Sessions {
     if (this.slots.get(id) !== slot || slot.once !== 'running') return
     slot.once = 'finished'
     clearTimeout(slot.deadline)
+    slot.page.onReloadDialog = slot.page.onRollback = undefined
     if (issue) {
       slot.problem = issue
       slot.page.reset()
+      const clear = this.driver.saveSummary
+      if (clear) void this.serial(id,() => clear(id))
     }
     slot.page.finish()
     if (!issue) this.remember(id,slot)
     void this.serial(id,() => this.release(id,slot))
   }
 
+  private startDeadline(id:number, slot:Slot) {
+    let remaining = 15000
+    let started = Date.now()
+    const resume = () => {
+      started = Date.now()
+      slot.deadline = setTimeout(() => this.finish(id,slot,'inspectTimeout'),remaining)
+    }
+    slot.page.onReloadDialog = open => {
+      if (slot.once !== 'running' || this.slots.get(id) !== slot) return
+      if (open) {
+        clearTimeout(slot.deadline)
+        remaining = Math.max(0,remaining - (Date.now() - started))
+      } else resume()
+    }
+    resume()
+  }
+
   async inspect(id:number, reload:() => Promise<void>) {
     if (!this.enabled || this.slots.get(id)?.once === 'running') return
     const once = this.manual
-    if (once) {
-      await this.remove(id)
-      if (!this.manual || !this.enabled || this.slots.has(id)) return
+    const previous = once ? this.slots.get(id) : undefined
+    if (previous) {
+      // The finished slot has already queued its detach. Keep the saved
+      // summary until the next document commits or the check completes.
+      this.slots.delete(id)
+      previous.page.cancelTimers()
     }
     const pending = this.watch(id,{once})
     const slot = this.slots.get(id)
     if (!slot) return
-    if (once) slot.deadline = setTimeout(() => this.finish(id,slot,'inspectTimeout'),15000)
+    if (once) this.startDeadline(id,slot)
     await pending
     if (this.slots.get(id) !== slot || !slot.owned || slot.problem || slot.once === 'finished' ||
         once !== this.manual || !this.enabled) return
     // Both kinds of inspection start with a fresh navigation. Do not attribute
     // the document seen during attachment to the user's explicit reload.
-    if (once) slot.page.reset()
-    else slot.page.beginInspection()
+    if (once) {
+      if (previous?.page.documentId && previous.page.snapshot.main && !slot.page.documentId) {
+        slot.page.documentId = previous.page.documentId
+        Object.assign(slot.page.snapshot,previous.page.snapshot)
+      }
+      const summaryOnly = previous?.summaryOnly
+      slot.page.onRollback = () => {
+        slot.summaryOnly = summaryOnly
+        this.finish(id,slot)
+      }
+    }
+    slot.page.beginInspection()
     const epoch = slot.page.epoch
     try { await reload() } catch {
-      if (this.slots.get(id) === slot && slot.page.epoch === epoch && !slot.page.snapshot.main)
-        slot.page.failedNavigation()
+      if (this.slots.get(id) === slot && slot.page.epoch === epoch && !slot.page.snapshot.main) {
+        if (once && !previous) this.finish(id,slot,'failed')
+        else slot.page.failedNavigation()
+      }
     }
   }
 
@@ -256,7 +295,7 @@ export class Sessions {
     clearTimeout(slot.deadline)
     slot.page.cancelTimers()
     const save = this.driver.saveSummary
-    if ((slot.once === 'finished' || slot.retained) && save) void this.serial(id,() => save(id))
+    if ((slot.once || slot.retained) && save) void this.serial(id,() => save(id))
     const clear = this.driver.saveProblem
     if (!slot.once && canReconnect(slot.problem) && clear) void this.serial(id,() => clear(id))
     if (!closed) void this.driver.icon(id,'neutral').catch(() => {})
