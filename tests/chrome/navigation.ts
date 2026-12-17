@@ -16,6 +16,10 @@ async function start(t:TestContext) {
   const id = await control<number>(`chrome.tabs.create({url:'${site.origin}/start'}).then(t=>t.id)`)
   const read = (options:object={})=>control<Model>(`chrome.runtime.sendMessage({id:${id},...${JSON.stringify(options)}})`)
   const attached = ()=>control<boolean>(`chrome.debugger.getTargets().then(ts=>ts.some(t=>t.tabId===${id} && t.attached))`)
+  // The observation can arrive before Chrome finishes the queued icon and title update.
+  const waitForTitle = (key:'historyResult'|'reconnectedResult'|'disconnectedResult')=>
+    until('toolbar title for '+key,()=>control<boolean>(`chrome.action.getTitle({tabId:${id}})
+      .then(title=>title.includes(chrome.i18n.getMessage('${key}')))`),3000)
   const update = (path:string)=>control(`chrome.tabs.update(${id},{url:'${site.origin}${path}'}).then(()=>true)`)
   const observed = (at?:number)=>until('a new observation',async()=>{
     const d = await read()
@@ -31,7 +35,7 @@ async function start(t:TestContext) {
   const evaluate = (expression:string)=>command('Runtime.evaluate',{expression,userGesture:true,awaitPromise:true,returnByValue:true})
   await until('attached',attached)
   await until('ready',async()=>!(await read()).loading)
-  return {id,site,worker,control,read,attached,update,observed,go,command,evaluate}
+  return {id,site,worker,control,read,attached,waitForTitle,update,observed,go,command,evaluate}
 }
 
 test('earlier same-origin HTTP/1.1 connections permit only a matching classical server-key estimate',async t=>{
@@ -75,7 +79,7 @@ test('earlier same-origin HTTP/1.1 connections permit only a matching classical 
 })
 
 test('back and forward show the original observation only on actual BFCache restores',async t=>{
-  const {id,go,control,read,evaluate} = await start(t)
+  const {id,go,control,read,evaluate,waitForTitle} = await start(t)
   const a = await go('/history/a')
   await evaluate('true')
   const b = await go('/history/b')
@@ -95,7 +99,7 @@ test('back and forward show the original observation only on actual BFCache rest
     assert.equal(restored.main?.connectionId,undefined)
     assert.equal(restored.main?.candidate,undefined)
     assert.deepEqual(restored.rows,[])
-    assert.ok(await control(`chrome.action.getTitle({tabId:${id}}).then(s=>s.includes(chrome.i18n.getMessage('historyResult')))`))
+    await waitForTitle('historyResult')
   }
   await control(`chrome.tabs.reload(${id},{bypassCache:true})`)
   await until('new network observation after reload',async()=>{
@@ -197,7 +201,7 @@ test('manual inspections pause while deciding and restore the result or idle sta
 })
 
 test('external links retain the document and reconnect before the next response',async t=>{
-  const {id,worker,control,read,go,attached,evaluate} = await start(t)
+  const {id,worker,control,read,go,attached,evaluate,waitForTitle} = await start(t)
   await worker(`globalThis.trace={attempts:0,reasons:[]}
     const originalAttach=chrome.debugger.attach
     chrome.debugger.attach=function(target,...args){
@@ -220,7 +224,7 @@ test('external links retain the document and reconnect before the next response'
     })
     assert.equal(after.main?.at,before.main?.at)
     assert.deepEqual(after.main?.axes,before.main?.axes)
-    assert.ok(await control(`chrome.action.getTitle({tabId:${id}}).then(s=>s.includes(chrome.i18n.getMessage('reconnectedResult')))`))
+    await waitForTitle('reconnectedResult')
     await evaluate("fetch('/data').then(r=>r.status)")
     await until('new traffic',async()=>!!(await read()).rows?.some(r=>r.item.role==='resource'))
     before = await go('/next-'+count)
@@ -237,7 +241,7 @@ test('external links retain the document and reconnect before the next response'
   assert.equal(disconnected.main?.at,embedded.main?.at)
   assert.deepEqual(disconnected.main?.axes,embedded.main?.axes)
   assert.equal(await worker('trace.attempts'),count)
-  assert.ok(await control(`chrome.action.getTitle({tabId:${id}}).then(s=>s.includes(chrome.i18n.getMessage('disconnectedResult')))`))
+  await waitForTitle('disconnectedResult')
   await control(`chrome.tabs.reload(${id})`)
   await until('old result cleared after same-URL reload',async()=>!(await read()).main && await attached())
 })
