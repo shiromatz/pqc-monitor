@@ -417,6 +417,7 @@ test('disconnect during a pending navigation reconnects before the first respons
   let attempts = 0
   for (const status of [204,200]) {
     const before = await go('/before-'+status)
+    if (status===200) site.closeConnections()
     await worker('reads.length=0')
     await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
     await update('/held')
@@ -435,6 +436,7 @@ test('disconnect during a pending navigation reconnects before the first respons
         return model.main && model.main.at!==before.main?.at && !model.pending && model.main
       })
       assert.equal(next.responseOnly,true)
+      assert.notEqual(next.connectionId,before.main?.connectionId)
       assert.equal(next.context.secure,true)
       assert.equal(next.axes.group.status,'hybrid')
       assert.equal(next.axes.handshake.status,'classical')
@@ -445,8 +447,25 @@ test('disconnect during a pending navigation reconnects before the first respons
       if (counts.some(n=>n<=0)) assert.equal(next.axes.chain.status,'unknown')
       t.diagnostic('Response-only certificate counts '+counts.join('/')+' · '+next.axes.chain.status)
     }
-    await evaluate("fetch('/data').then(r=>r.status)")
+    // Consume the body so Chrome reports loadingFinished for this request.
+    await evaluate("fetch('/data').then(r=>r.text())")
     await until('monitoring resumed',async()=>!!(await read()).rows?.length)
+    if (status===200) {
+      const counts = await worker<number[]>('reads')
+      if (counts[0]===0 && counts[1]===0) {
+        const result = await until('recovery on a later resource',async()=>{
+          const main = (await read()).main
+          return main?.recovery==='resource' && main
+        })
+        assert.equal(result.axes.chain.status,'classical')
+        assert.equal(result.axes.chain.estimated,true)
+        assert.equal(result.context.verifiedPath,false)
+        const pairs = await worker<number[]>('reads')
+        assert.equal(pairs.length,4)
+        assert.ok(pairs[2]>0 && pairs[2]===pairs[3])
+        t.diagnostic('Same connection · '+pairs.join('/')+' · '+result.axes.chain.status)
+      } else assert.equal(counts.length,2)
+    }
     assert.deepEqual(await worker('trace'),{attempts,reasons:Array(attempts).fill('target_closed')})
   }
 })

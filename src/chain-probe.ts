@@ -10,12 +10,32 @@ export function sameLeafAttributes(a:LeafDetails, b:LeafDetails) {
     JSON.stringify([...a.sanList].sort()) === JSON.stringify([...b.sanList].sort())
 }
 
+// Connection IDs alone cannot distinguish origins on a coalesced socket.
+// Keep a bounded identity, never the response or its headers.
+export function peer(r:Protocol.Network.Response, cached = false) {
+  const t = r.securityDetails
+  if (cached || r.fromDiskCache || r.fromPrefetchCache || r.fromServiceWorker || r.serviceWorkerResponseSource ||
+      r.serviceWorkerRouterInfo || r.status <= 0 || r.status === 304 || r.securityState !== 'secure' ||
+      !Number.isSafeInteger(r.connectionId) || r.connectionId <= 0 || !r.responseTime ||
+      !t?.protocol || !t.cipher || !t.serverSignatureAlgorithm || !t.sanList?.length || t.sanList.length > 128 ||
+      !t.issuer || !t.subjectName || !t.validFrom || !t.validTo) return
+  const {subjectName,issuer,validFrom,validTo,serverSignatureAlgorithm,sanList} = t
+  return {id:r.connectionId,protocol:t.protocol,cipher:t.cipher,group:t.keyExchangeGroup,exchange:t.keyExchange,
+    leaf:{subjectName,issuer,validFrom,validTo,serverSignatureAlgorithm,sanList}}
+}
+export type Peer = NonNullable<ReturnType<typeof peer>>
+export function samePeer(a:Peer, b?:Peer) {
+  return !!b && a.id === b.id && a.protocol === b.protocol && a.cipher === b.cipher &&
+    a.group === b.group && a.exchange === b.exchange && sameLeafAttributes(a.leaf,b.leaf)
+}
+
 // CDP returns canonical base64 DER, in path order. Keep both short-lived
 // results private, including when the second command finishes first.
 export class ChainProbe {
   private read: () => Promise<string[]>
   private details: LeafDetails
-  private publish: (chain?: Chain) => void
+  private publish: (chain: Chain, bothEmpty?:boolean) => void
+  private failed = false
   private captured: () => void
   private response?: string[]
   private navigation?: string[]
@@ -27,7 +47,7 @@ export class ChainProbe {
   private cancelled = false
   private timeout: ReturnType<typeof setTimeout>
 
-  constructor(read: () => Promise<string[]>, details: LeafDetails, late: boolean, publish: (chain?: Chain) => void,
+  constructor(read: () => Promise<string[]>, details: LeafDetails, late: boolean, publish: (chain: Chain, bothEmpty?:boolean) => void,
       captured: () => void) {
     this.read = read
     this.captured = captured
@@ -81,8 +101,9 @@ export class ChainProbe {
     let values: string[] = []
     try {
       const data = await this.read()
-      if (data.length <= 12 && data.every(v => v.length > 0 && v.length <= 180000)) values = data
-    } catch { /* A failed lookup can never be upgraded by a later one. */ }
+      if (data.length <= 12 && data.every(v => typeof v === 'string' && v.length > 0 && v.length <= 180000)) values = data
+      else this.failed = true
+    } catch { this.failed = true }
     if (this.closed) return
     this[phase] = values
     // Do not hold the favicon while waiting for webRequest or parsing DER.
@@ -98,7 +119,8 @@ export class ChainProbe {
     const first = this.response ?? []
     const second = this.navigation ?? []
     this.response = this.navigation = undefined
-    if (!first.length && !second.length) return this.publish(noChain(this.reason ?? (expired ? 'readTimeout' : 'noCapture')))
+    if (!first.length && !second.length) return this.publish(noChain(this.reason ?? (expired ? 'readTimeout' : 'noCapture')),
+      !expired && !this.failed && !this.reason && !this.overlap)
     if (expired || !first.length || !second.length) this.reason ??= 'incompleteChain'
     else if (first.length !== second.length || first.some((v,i) => v !== second[i])) this.reason ??= 'chainChanged'
     void candidateChain(first.length ? first : second,this.details,this.web ?? noChain(),this.reason,this.overlap)

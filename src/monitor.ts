@@ -28,6 +28,7 @@ function prepareNavigation(page:Page, url:string) {
 function invalidateAccess() {
   for (const {page} of sessions.slots.values()) {
     access.delete(page)
+    page.cancelRecovery()
     page.favicon?.release()
     page.restoreWorker?.()
   }
@@ -109,9 +110,10 @@ const sessions = new Sessions({
     page.readCertificates = async origin => {
       const check = prepareAccess(page,origin)
       const valid = () => current(tabId) === page && page.epoch === check.epoch && access.get(page) === check
-      if (!await check.allowed || !valid()) return []
+      if (!await check.allowed || !valid()) throw Error('Site access unavailable')
       const result = await send<Protocol.Network.GetCertificateResponse>(target,'Network.getCertificate',{origin})
-      return valid() ? result?.tableNames ?? [] : []
+      if (!valid() || !Array.isArray(result?.tableNames)) throw Error('Invalid certificate response')
+      return result.tableNames
     }
     const epoch = page.epoch
     // Subscribe first. Do not spend two protocol round trips waiting for the
@@ -469,6 +471,9 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       break
     case 'Network.responseReceived':
       page.response(session,params as unknown as Protocol.Network.ResponseReceivedEvent)
+      break
+    case 'Network.loadingFinished':
+      if (!session) page.loaded(String(params.requestId))
       break
     case 'Network.loadingFailed':
       page.failed(session,String(params.requestId),!!params.canceled || params.errorText === 'net::ERR_ABORTED')
