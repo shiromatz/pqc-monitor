@@ -62,3 +62,50 @@ footer { margin-top:14px; padding-top:10px; border-top:1px solid #e4e9f1 }
 .welcome label { display:block; font-weight:600; margin-top:20px }
 .welcome input[type=file] { display:block; width:100%; margin-top:8px; font:inherit }
 .welcome .cert p { margin-top:4px }
+
+/* Full-page setup and the compact toolbar share one disclosure. */
+.setup { width:min(960px,96%); margin:5vh auto; border:1px solid #d9e5ed; border-radius:18px; box-shadow:0 16px 52px #122b4614 }
+.setup header { padding:17px 28px; font-size:18px }
+.choice { padding:16px; display:grid; gap:16px }
+.choice h1 { font-size:21px; color:#102840 }
+.choice h2 { margin:0; font-size:15px; color:#143750 }
+.choice .about h2 { margin:18px 0 6px }
+.choice p, .welcome .choice p { margin-top:6px; line-height:1.55; color:#364e65; font-size:13px }
+.choice .purpose { font-weight:500; color:#21516b }
+.choice .private { font-weight:650; color:#00654b }
+.choice .alert { margin:0; color:#714607; font-size:13px }
+.choice .log-link { padding:6px 0 0 }
+.option { margin-top:12px; border:1px solid #d7e3ea; border-radius:12px; padding:14px 16px; background:#fff }
+.option button { width:100%; margin-top:12px; padding:10px; background:#125b76; border:none; color:white; font-size:14px; border-radius:7px }
+.option button:hover { background:#103e58 }
+.decline { display:block; margin:10px auto 0; border:none; color:#44596c; font-size:14px }
+.setup .choice { padding:26px 30px; font-size:15px }
+.setup .choice p { font-size:14px }
+.setup .choice h1 { font-size:26px }
+.setup .choice h2 { font-size:17px }
+.setup .choice .about p { font-size:15px; margin-top:12px }
+.setup .choice .purpose { font-size:17px }
+.setup .choice .log-link { margin-top:8px }
+.consent-tools { display:flex; align-items:center; justify-content:space-between; margin-top:12px; border-top:1px solid #e4e9f1; padding-top:7px }
+.consent-tools button { margin:0; border:none; color:#405876 }
+.mode-label { color:#00654b; font-weight:650 }
+details[data-panel="site-access"] { margin:7px 0; border-radius:7px; background:#eff6fa; padding:0 10px }
+details[data-panel="site-access"] summary { color:#165470; padding:7px 0 }
+details[data-panel="site-access"] button { margin:8px 4px 0 0 }
+details[data-panel="site-access"][open] { padding-bottom:9px }
+@media (min-width:760px) {
+  .setup .choice { grid-template-columns:1fr 1fr; gap:36px }
+  html:has(.setup), html:has(.welcome) { background:#f3f7fa }
+  .setup, .welcome { background:white }
+}
+@media (max-width:520px) {
+  .setup { margin:8px auto }
+  .setup .choice { padding:16px }
+  .setup .choice h1 { font-size:21px }
+}
+
+/* When opened in a full tab, keep the popup at its toolbar width. */
+@media (min-width:700px) {
+  html { background:#f3f7fa }
+  body:not(.welcome,.setup) { background:#fff; margin:24px auto; border-radius:14px; box-shadow:0 12px 40px #173c5c16 }
+}

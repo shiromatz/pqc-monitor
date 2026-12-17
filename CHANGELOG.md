@@ -6,6 +6,16 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Provide the privacy policy, localized publishing guide, store text and four screenshots per language. Document the permission and timing comparisons.
+
+- Ship the project license and the five bundled packages’ notices. Use a separately padded 128 px store icon without changing the toolbar grids.
+
+- Show localized data handling and separate choices for one-time and automatic checks. Reopen the explanation, change optional site access or withdraw from the popup.
+
+- Require a current, explicit choice before browsing activity is processed. Keep manual inspections scoped to selected tabs and distinguish pausing from withdrawing consent.
+
+- Offer per-host or all-site HTTPS access for certificate lookups and manual reload aids. The standard build can observe other TLS fields without a host grant.
+
 - Allow one early navigation attempt per document after the retry limit. Keep the original cooldown deadline if Chrome rejects the attachment.
 
 - Show a pending popup during attachment and check session ownership without waiting for the renderer.

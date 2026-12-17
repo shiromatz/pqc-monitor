@@ -2,6 +2,14 @@
 
 [PQC monitor](../../README.ja.md) · [English](../en/architecture.md) · **日本語**
 
+## 同意と起動
+
+ワーカーは閲覧情報を扱う前に、ローカルの同意版、許可範囲、モード、有効状態を検証します。未設定、不正、旧設定、停止中のいずれでも監視を開始しません。初回画面はタブ ID を渡さずに状態を確認します。開いている全タブとデバッガーを調べるのは常時監視時だけです。単発検査では検査したタブの要約を復元し、無関係なタブの移動通知を無視します。停止すると同意を残し、セッションの記録とアラームを消去します。同意を取り消すと選択内容と任意のサイト許可も解除します。
+
+## 任意の HTTPS アクセス
+
+通常版の `https://*/*` は任意です。ポップアップから現在の HTTPS ホストだけ、または全 HTTPS ホストを許可できます。証明書の照会と再読み込みの補助処理 2 種の前に許可を確認し、解除時には処理中の照会などを無効にします。デバッガーは引き続き TLS 通知を受け取れます。実験用の `--security-info` ビルドは `webRequest` に HTTPS のホスト権限を要求します。
+
 ## ページ遷移からアイコン表示まで
 
 1. [バックグラウンドのワーカー](../../src/monitor.ts)が [chrome.debugger](https://developer.chrome.com/docs/extensions/reference/api/debugger) を介して対象のタブに接続します。[Sessions](../../src/sessions.ts) が接続の所有者と監視状態を管理します。[再接続の判定処理](../../src/retry-policy.ts) は現在の状態と時刻から再試行の可否と期限を求めます。Sessions がその場で試行枠を確保し、保存とデバッガー操作をタブごとに順番に実行します。Chrome DevTools Protocol（CDP）の [Network](https://chromedevtools.github.io/devtools-protocol/tot/Network/) と Page を有効にし、子ターゲットは flat session で可能な範囲を観測します。

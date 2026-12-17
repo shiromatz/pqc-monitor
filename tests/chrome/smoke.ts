@@ -3,6 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import test from 'node:test'
 import type { Snapshot } from '../../src/page.ts'
 import { startFixture, until } from './browser.ts'
+import './access.ts'
 import './navigation.ts'
 
 type Model = Partial<Snapshot> & {manual:boolean; loading:boolean; running?:boolean; pending?:boolean; summaryOnly?:boolean}
@@ -10,11 +11,12 @@ type Model = Partial<Snapshot> & {manual:boolean; loading:boolean; running?:bool
 test('built extension in Chrome for Testing',{timeout:150_000},async t=>{
   const executable = process.env.CHROME_PATH
   assert.ok(executable,'Set CHROME_PATH to the Chrome for Testing executable')
-  const {site,send,attach} = await startFixture(t,executable)
+  const {site,send,attach} = await startFixture(t,executable,'dist',true)
   const {origin} = site
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
   await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))
+  assert.equal(await control("chrome.runtime.sendMessage({consent:'automatic'}).then(s=>s.enabled)"),true)
   // Observe successful subscriptions and payload presence, never body contents.
   await worker(`(()=>{
     const send=chrome.debugger.sendCommand

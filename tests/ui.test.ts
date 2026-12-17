@@ -81,7 +81,8 @@ test('locale choice, paired content keys, substitutions and visible classificati
 test('four independent toolbar cells in reading order, with dedicated warnings and neutral default', () => {
   const manifest = JSON.parse(readFileSync('public/manifest.json','utf8'))
   assert.equal(manifest.default_locale,'en')
-  assert.deepEqual(manifest.icons,icons('neutral'))
+  assert.deepEqual(manifest.icons,{...icons('neutral'),128:'icons/store-128.png'})
+  assert.ok(existsSync('public/'+manifest.icons[128]))
   for (const path of Object.values(icons('neutral'))) assert.ok(existsSync('public/'+path))
   const context: Context = {evidence:'network',secure:true,verifiedPath:true,plain:false,broken:false}
   const axis = (status:Status):Axis => ({status,reason:'fixture'})

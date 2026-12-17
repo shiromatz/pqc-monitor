@@ -2,6 +2,14 @@
 
 [PQC monitor](../../README.md) · **English** · [日本語](../ja/architecture.md)
 
+## Consent and startup
+
+Before reading any browsing state, the worker validates a local consent version, scope, mode and enabled flag. Missing, invalid, legacy and paused settings leave monitoring off. The initial page asks for status without a tab ID. Only automatic monitoring scans open tabs and debugger targets. Manual checks can restore summaries for inspected tabs without scanning unrelated tabs. Navigation handlers ignore unrelated events. Stopping preserves consent but clears session data and alarms. Withdrawal also removes the choice and optional site grants.
+
+## Optional HTTPS access
+
+The standard build declares `https://*/*` as optional. Users can grant a single HTTPS host or all HTTPS hosts from the popup. The extension checks the grant before certificate reads and the two reload aids. Removing it invalidates pending work. The debugger can still receive TLS events. The experimental `--security-info` build requires HTTPS host access for `webRequest`.
+
 ## From navigation to toolbar
 
 1. [The service worker](../../src/monitor.ts) attaches to eligible tabs through [chrome.debugger](https://developer.chrome.com/docs/extensions/reference/api/debugger). [Sessions](../../src/sessions.ts) tracks ownership and monitoring state. The [retry policy](../../src/retry-policy.ts) calculates eligibility and deadlines from the current state and time. Sessions reserves the attempt synchronously, then serializes storage and debugger operations per tab. The worker enables the Chrome DevTools Protocol (CDP) [Network](https://chromedevtools.github.io/devtools-protocol/tot/Network/) and Page domains. Flat sessions provide partial coverage of child targets.

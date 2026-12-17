@@ -9,10 +9,11 @@ type Model = Partial<Snapshot> & {running?:boolean; pending?:boolean; loading?:b
 async function start(t:TestContext) {
   const path = process.env.CHROME_PATH
   assert.ok(path)
-  const {site,attach,send} = await startFixture(t,path)
+  const {site,attach,send} = await startFixture(t,path,'dist',true)
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
   await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))
+  assert.equal(await control("chrome.runtime.sendMessage({consent:'automatic'}).then(s=>s.enabled)"),true)
   const id = await control<number>(`chrome.tabs.create({url:'${site.origin}/start'}).then(t=>t.id)`)
   const read = (options:object={})=>control<Model>(`chrome.runtime.sendMessage({id:${id},...${JSON.stringify(options)}})`)
   const attached = ()=>control<boolean>(`chrome.debugger.getTargets().then(ts=>ts.some(t=>t.tabId===${id} && t.attached))`)

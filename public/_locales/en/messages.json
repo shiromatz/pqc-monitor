@@ -60,7 +60,7 @@
     "message": "PQC monitor"
   },
   "description": {
-    "message": "See the key exchange, symmetric encryption, certificate chain and handshake signature used by the current page."
+    "message": "Check the post-quantum readiness of TLS connections on demand or across regular tabs. Analysis stays in Chrome."
   },
   "neutral": {
     "message": "Idle, paused or out of scope"
@@ -75,16 +75,16 @@
     "message": "One or more checks failed"
   },
   "intro": {
-    "message": "See what protects this page"
+    "message": "Your connection checks are ready"
   },
   "welcomeText": {
-    "message": "PQC monitor checks the main page’s TLS connection. Pin the icon to see the four checks. Turn off Auto-monitor in the popup to check a single tab on demand. Select any check below to learn more."
+    "message": "Pin PQC monitor and open it on a web page. Select any of the four checks below for an explanation."
   },
   "warningBar": {
     "message": "Chrome shows a debugging banner during monitoring. Canceling it stops monitoring for all tabs until you resume it here."
   },
   "welcomePrivacy": {
-    "message": "Analysis stays in this browser. Open the icon to see the evidence. If the first response was missed, reload the page when convenient."
+    "message": "If the first response was missed, save your work before inspecting again. A reload can resubmit a form."
   },
   "stop": {
     "message": "Stop monitoring"
@@ -355,7 +355,7 @@
     "message": "Certificate could not be uniquely matched to this response."
   },
   "noPermission": {
-    "message": "Site access was not granted."
+    "message": "Allow optional HTTPS checks for a certificate estimate, then inspect again."
   },
   "badParams": {
     "message": "Invalid or unsupported algorithm parameters."
@@ -719,5 +719,86 @@
   },
   "saved": {
     "message": "Details from the earlier response"
+  },
+  "siteChecks": {
+    "message": "Optional HTTPS checks"
+  },
+  "siteInfo": {
+    "message": "Allow certificate lookups. For a manual reload this also allows a temporary service worker bypass and a brief favicon delay. The debugger can still observe TLS without this access."
+  },
+  "allowHost": {
+    "message": "Allow this host"
+  },
+  "allowHttps": {
+    "message": "Allow all HTTPS sites"
+  },
+  "removeHttps": {
+    "message": "Remove HTTPS access"
+  },
+  "nextCheck": {
+    "message": "Applies from the next connection."
+  },
+  "accessDenied": {
+    "message": "Access unchanged."
+  },
+  "consentManual": {
+    "message": "Agree to one-time checks"
+  },
+  "consentAuto": {
+    "message": "Agree and start monitoring"
+  },
+  "decline": {
+    "message": "Not now"
+  },
+  "consentData": {
+    "message": "To match each page to its TLS connection, the extension uses full URLs (including queries), timing, requests for related resources and certificate details. Debugger events may include headers, cookies and request data. The extension does not extract passwords or page text."
+  },
+  "consentStore": {
+    "message": "Settings stay on this device. Chrome keeps assessment summaries in memory for the session, including up to three previous pages per tab in automatic mode. You can stop or withdraw consent at any time."
+  },
+  "scopeManual": {
+    "message": "Use the popup on a selected tab. An inspection reloads the page and may resubmit a form."
+  },
+  "scopeAuto": {
+    "message": "Also monitor all eligible open and future tabs, including background tabs. Incognito windows are excluded."
+  },
+  "withdraw": {
+    "message": "Withdraw consent"
+  },
+  "privacyLink": {
+    "message": "Privacy policy"
+  },
+  "consentTitle": {
+    "message": "Choose how to check connections"
+  },
+  "consentPurpose": {
+    "message": "See which parts of a web connection use post-quantum cryptography."
+  },
+  "consentLocal": {
+    "message": "What stays on this device"
+  },
+  "noUpload": {
+    "message": "No browsing logs or results are sent to the developer."
+  },
+  "singleMode": {
+    "message": "One-time checks"
+  },
+  "grantState": {
+    "message": "Certificate lookups allowed for this host"
+  },
+  "allGranted": {
+    "message": "All HTTPS sites allowed"
+  },
+  "noGrant": {
+    "message": "Certificate lookups need separate site access."
+  },
+  "viewChoice": {
+    "message": "Review consent"
+  },
+  "cancelChoice": {
+    "message": "Back"
+  },
+  "decisionFailed": {
+    "message": "Could not save the change. Reopen the popup to check your settings."
   }
 }
