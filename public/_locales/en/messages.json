@@ -670,6 +670,12 @@
   "mixed": {
     "message": "Other traffic failed at least one check. This does not change the four cells for the main page."
   },
+  "lostTraffic": {
+    "message": "The previous traffic list and its warnings were cleared when monitoring disconnected."
+  },
+  "trafficSinceReconnect": {
+    "message": "Only traffic observed since reconnection is shown. The earlier list and its warnings were cleared."
+  },
   "omitted": {
     "message": "Some observations were omitted."
   },

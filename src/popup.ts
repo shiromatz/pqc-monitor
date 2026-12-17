@@ -266,6 +266,8 @@ function draw(data: Model, main: DocumentFragment) {
     main.append(el('p',msg(data.warning),'note'))
   const rows = data.rows ?? []
   if (otherTrafficWarning(rows)) main.append(el('p',msg('mixed'),'note'))
+  if (data.retained && !data.restored && !data.summaryOnly)
+    main.append(el('p',msg(canReconnect(data.issue) ? 'lostTraffic' : 'trafficSinceReconnect'),'note compact'))
   if (data.omitted) main.append(el('p',msg('omitted'),'note alert'))
   const other = disclosure(msg('observations',number.format(rows.length)),'traffic')
   // Rows are appended in observation order for the lifetime of a document.

@@ -35,6 +35,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Explain when a retained assessment has lost its earlier traffic list and warnings. Show new warnings independently after reconnection.
+
 - Give Chrome tests up to 30 seconds to find the extension worker on startup. Keep the existing timeouts for other targets and commands. Update the test counts in both measurement guides.
 
 - Renew the extra early navigation attempt along with the retry limit after a successful manual reconnection. Keep the previous deadline if Chrome rejects the retry.

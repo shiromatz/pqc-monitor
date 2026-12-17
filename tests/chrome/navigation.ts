@@ -460,7 +460,8 @@ async function recoveryPopup({control,attach}:Awaited<ReturnType<typeof start>>)
 }
 
 async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
-  await worker(`globalThis.trace={attempts:0,reasons:[]}
+  await worker(`(()=>{
+    globalThis.trace={attempts:0,reasons:[]}
     const originalAttach=chrome.debugger.attach
     chrome.debugger.attach=function(target,...args){
       if(target.tabId===${id}) trace.attempts++
@@ -477,7 +478,8 @@ async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
       }
       return result
     }
-    chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})`)
+    chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})
+  })()`)
 }
 
 test('stop and manual mode detach during a held reconnect and never restore stale ownership',async t=>{
@@ -1112,6 +1114,46 @@ test('error documents clear retained results and repaint after reconnect or whil
     await until('previous summary removed',()=>control(`chrome.storage.session.get('summary.${id}')
       .then(s=>!s['summary.${id}'])`))
   }
+})
+
+test('the popup explains lost traffic separately from live warnings after reconnecting',async t=>{
+  const {go,read,attached,control,attach,evaluate} = await start(t)
+  const check = async (notice:string|undefined,mixed:boolean)=>{
+    const tab = await control<number>("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(t=>t.id)")
+    try {
+      const popup=await attach('page','/popup.html')
+      await until('traffic list rendered',()=>popup(`document.readyState==='complete' &&
+        !!document.querySelector('details[data-panel="traffic"]')`))
+      const visible=await popup<string[]>(`['trafficSinceReconnect','lostTraffic','mixed'].filter(key=>{
+        const message=chrome.i18n.getMessage(key)
+        return message && document.body.textContent.includes(message)
+      })`)
+      t.diagnostic('Traffic notices '+JSON.stringify(visible))
+      assert.deepEqual(visible,[...(notice?[notice]:[]),...(mixed?['mixed']:[])])
+    } finally { await control(`chrome.tabs.remove(${tab})`) }
+  }
+  const resource = async()=>{
+    await evaluate("fetch('/data').then(r=>r.ok)")
+    await until('red resource',async()=>!!(await read()).rows?.some(r=>r.item.overall==='red'))
+  }
+  const before=await go('/notice')
+  await resource()
+  await check(undefined,true)
+  await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+  const result=await until('retained main result',async()=>{
+    const d=await read()
+    return d.retained && !d.issue && await attached() && d
+  })
+  assert.equal(result.main?.at,before.main?.at)
+  assert.equal(result.rows?.length,0)
+  await check('trafficSinceReconnect',false)
+  await resource()
+  await check('trafficSinceReconnect',true)
+  await go('/late-embed')
+  await check(undefined,false)
+  await evaluate("setTimeout(()=>window.dispatchEvent(new Event('embed')),0);true")
+  await until('foreign frame disconnected',async()=>!await attached() && (await read()).issue==='disconnected')
+  await check('lostTraffic',false)
 })
 
 test('external links retain the document and reconnect before the next response',async t=>{
