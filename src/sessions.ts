@@ -1,4 +1,4 @@
-import { Page } from './page.ts'
+import { Page, type Observation } from './page.ts'
 import { canReconnect, iconFor, type ConnectionProblem, type Icon } from './presentation.ts'
 import { fromSummary, summarize, type Summary } from './summary.ts'
 
@@ -7,17 +7,21 @@ export interface Driver {
   attach(id: number): Promise<void>
   detach(id: number): Promise<void>
   configure(id: number, page: Page): Promise<void>
-  icon(id: number, value: Icon, estimated?: boolean): Promise<void>
+  icon(id: number, value: Icon, estimated?: boolean, label?:string): Promise<void>
   save(enabled: boolean, manual: boolean): Promise<void>
   saveSummary?(id:number, summary?:Summary): Promise<void>
   saveProblem?(id:number, problem?:ConnectionProblem): Promise<void>
 }
+type Retained = {documentId:string; main:Observation}
+type WatchOptions = {recover?:boolean; once?:boolean; background?:boolean; reconnected?:boolean; retained?:Retained}
 interface Slot {
   page: Page
   owned: boolean
   problem?: string
   icon?: Icon
   estimated?: boolean
+  label?: string
+  retained?: Retained
   once?: 'running' | 'finished'
   summaryOnly?: boolean
   retryOnCommit?: boolean
@@ -48,13 +52,15 @@ export class Sessions {
 
   private async paint(id: number, slot: Slot) {
     if (this.slots.get(id) !== slot) return
-    const main = slot.page.displayed.main
+    const main = slot.page.displayed.main ?? slot.retained?.main
+    const label = slot.retained ? slot.problem ? 'disconnectedResult' : 'reconnectedResult' : undefined
     const icon = iconFor(main)
     const estimated = !!main?.axes.chain.estimated
-    if (slot.icon === icon && slot.estimated === estimated) return
+    if (slot.icon === icon && slot.estimated === estimated && slot.label === label) return
+    slot.label = label
     slot.icon = icon
     slot.estimated = estimated
-    await this.driver.icon(id,icon,estimated).catch(() => { slot.icon = undefined })
+    await this.driver.icon(id,icon,estimated,label).catch(() => { slot.icon = undefined })
   }
 
   repaint(id: number) {
@@ -66,7 +72,14 @@ export class Sessions {
   }
 
   restore(id:number, origin:string, documentId:string, saved:Summary) {
-    if (!this.enabled || !this.manual || this.slots.has(id) || !origin || saved.documentId !== documentId) return false
+    if (!this.enabled || !origin || saved.documentId !== documentId) return false
+    const existing = this.slots.get(id)
+    if (!this.manual && existing?.problem) {
+      existing.retained = {documentId,main:fromSummary(saved,origin)}
+      void this.paint(id,existing)
+      return true
+    }
+    if (!this.manual || existing) return false
     const page = new Page(() => {})
     page.documentId = documentId
     page.snapshot.main = fromSummary(saved,origin)
@@ -104,6 +117,11 @@ export class Sessions {
   committed(id:number, documentId:string) {
     const slot = this.slots.get(id)
     if (!slot) return
+    if (slot.retained && slot.retained.documentId !== documentId) {
+      slot.retained = undefined
+      const clear = this.driver.saveSummary
+      if (clear) void this.serial(id,() => clear(id))
+    }
     if (slot.problem && !slot.once) {
       if (slot.retryOnCommit && slot.problem === 'disconnected') void this.retry(id,true)
       else this.repaint(id)
@@ -157,25 +175,35 @@ export class Sessions {
     }
   }
 
-  async retry(id:number, automatic = false) {
+  async retry(id:number, automatic = false, immediate = false) {
     const slot = this.slots.get(id)
     if (!this.enabled || this.manual || !slot || !canReconnect(slot.problem) || slot.owned || slot.once) return
-    if (automatic && (!slot.retryOnCommit || slot.problem !== 'disconnected')) return
+    if (automatic && ((!immediate && !slot.retryOnCommit) || slot.problem !== 'disconnected')) return
     // Replace the slot synchronously. Both operations use the same per-tab
     // queue, so tab updates and popup reads cannot start a second attempt.
-    void this.remove(id)
-    await this.watch(id,{reconnected:automatic})
+    void this.remove(id,!!slot.retained)
+    await this.watch(id,{reconnected:automatic,retained:slot.retained})
   }
 
   private connectionProblem(id:number, slot:Slot, problem:ConnectionProblem) {
     slot.problem = problem
     slot.retryOnCommit = false
+    const {documentId,snapshot,settled} = slot.page.displayedDocument
+    if (documentId && settled && snapshot.main) {
+      const main = fromSummary(summarize(documentId,snapshot.main),snapshot.main.origin)
+      slot.retained = {documentId,main}
+    }
     slot.page.reset()
+    const store = this.driver.saveSummary
+    if (slot.retained && store) {
+      const summary = summarize(slot.retained.documentId,slot.retained.main)
+      void this.serial(id,() => store(id,summary))
+    }
     const save = this.driver.saveProblem
     if (save) void this.serial(id,() => save(id,problem))
   }
 
-  watch(id: number, {recover = false, once = false, background = false, reconnected = false} = {}) {
+  watch(id: number, {recover = false, once = false, background = false, reconnected = false, retained}:WatchOptions = {}) {
     if (!this.enabled || this.manual !== once) return Promise.resolve()
     // A slot exists while attach and Network.enable are still pending.
     if (this.slots.has(id)) return this.work.get(id) ?? Promise.resolve()
@@ -183,7 +211,7 @@ export class Sessions {
       void this.paint(id,slot)
       if (page.settled || page.snapshot.issue) this.finish(id,slot,page.snapshot.issue)
     },this.driver.securityInfo)
-    const slot: Slot = {page,owned:recover,once:once ? 'running' : undefined,reconnected}
+    const slot: Slot = {page,owned:recover,once:once ? 'running' : undefined,reconnected,retained}
     this.slots.set(id,slot)
     return this.serial(id,async () => {
       const current = () => this.slots.get(id) === slot && slot.once !== 'finished' && !slot.problem
@@ -228,7 +256,7 @@ export class Sessions {
     clearTimeout(slot.deadline)
     slot.page.cancelTimers()
     const save = this.driver.saveSummary
-    if (slot.once === 'finished' && save) void this.serial(id,() => save(id))
+    if ((slot.once === 'finished' || slot.retained) && save) void this.serial(id,() => save(id))
     const clear = this.driver.saveProblem
     if (!slot.once && canReconnect(slot.problem) && clear) void this.serial(id,() => clear(id))
     if (!closed) void this.driver.icon(id,'neutral').catch(() => {})
@@ -238,7 +266,7 @@ export class Sessions {
     })
   }
 
-  detached(id: number, reason: string) {
+  detached(id: number, reason: string, external = false) {
     const slot = this.slots.get(id)
     if (!slot) return Promise.resolve()
     if (slot.once === 'finished') return Promise.resolve()
@@ -246,7 +274,7 @@ export class Sessions {
     if (reason === 'canceled_by_user') return this.set(false)
     if (slot.once) this.finish(id,slot,'inspectionDisconnected')
     else if (!slot.problem) this.connectionProblem(id,slot,reason !== 'target_closed' ? 'conflict' :
-      slot.reconnected ? 'reconnectFailed' : 'disconnected')
+      slot.reconnected && !external ? 'reconnectFailed' : 'disconnected')
     return Promise.resolve()
   }
 

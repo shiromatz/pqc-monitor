@@ -3,6 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import test from 'node:test'
 import type { Snapshot } from '../../src/page.ts'
 import { startFixture, until } from './browser.ts'
+import './navigation.ts'
 
 type Model = Partial<Snapshot> & {manual:boolean; loading:boolean; running?:boolean; pending?:boolean; summaryOnly?:boolean}
 

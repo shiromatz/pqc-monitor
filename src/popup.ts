@@ -14,7 +14,7 @@ const date = new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'mediu
 const number = new Intl.NumberFormat(locale)
 let id: number
 let enabled = true
-type Model = Partial<Snapshot> & { enabled: boolean; manual:boolean; running?:boolean; pending?:boolean; loading?:boolean; origin?: string; warning?: string; summaryOnly?:boolean }
+type Model = Partial<Snapshot> & { enabled: boolean; manual:boolean; running?:boolean; pending?:boolean; loading?:boolean; origin?: string; warning?: string; summaryOnly?:boolean; retained?:boolean }
 let poll: ReturnType<typeof setTimeout> | undefined
 let watchTab = false
 
@@ -236,7 +236,8 @@ function draw(data: Model, main: DocumentFragment) {
     busy && !item ? 'checking' : !item ? 'notCaptured' :
     allEstimated ? 'allEstimated' : title)))
   if (!inactive && !data.running && item)
-    info.append(el('p',msg(data.manual ? 'inspected' : 'monitoring')))
+    info.append(el('p',msg(data.retained ? (canReconnect(data.issue) ? 'disconnectedResult' : 'reconnectedResult') :
+      data.manual ? 'inspected' : 'monitoring')))
   if (item) info.append(el('p',msg('observed',date.format(item.at))))
   hero.append(img,info)
   main.append(hero)

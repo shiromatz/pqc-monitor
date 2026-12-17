@@ -113,7 +113,8 @@ export class Page {
   get loader() { return this.active.loader }
   get started() { return this.active.started }
   get snapshot() { return this.active.snapshot }
-  get displayed() { return this.previous && !this.active.documentId ? this.previous.snapshot : this.snapshot }
+  get displayedDocument() { return this.previous && !this.active.documentId ? this.previous : this.active }
+  get displayed() { return this.displayedDocument.snapshot }
   get navigatingAway() { return !!this.previous && !this.active.documentId }
   get priorLoader() { return this.previous?.loader }
   get documentId() { return this.active.documentId }

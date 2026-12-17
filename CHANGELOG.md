@@ -23,6 +23,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Keep the last assessment on debugger disconnect for the same document. Retry once after a detected external navigation.
+
 - Separate [browser measurements and test coverage](docs/en/measurements.md) from the [architecture guide](docs/en/architecture.md).
 - Set the debugger’s response body buffers to zero for tabs and child targets. Limit inline POST data to one byte while retaining TLS observations and response counts.
 - Show a warning for other traffic only when a response has a red overall result. Keep incomplete results in the list.

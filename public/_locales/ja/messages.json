@@ -104,6 +104,12 @@
   "conflict": {
     "message": "このタブの監視を開始できませんでした。DevTools やほかのデバッガーが接続を妨げている場合は、閉じてからもう一度お試しください。"
   },
+  "disconnectedResult": {
+    "message": "監視切断中・前回の観測結果"
+  },
+  "reconnectedResult": {
+    "message": "監視再開・前回の観測結果"
+  },
   "disconnected": {
     "message": "監視接続が切断されました。このタブで次の監視対象ページを開くと、1 回だけ自動で再接続を試みます。"
   },

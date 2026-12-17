@@ -3,7 +3,7 @@
   "name": "Local iframe test fixture",
   "version": "1.0",
   "content_scripts": [
-    {"matches": ["https://fixture.invalid/embedded"], "js": ["embed.js"]}
+    {"matches": ["https://fixture.invalid/embedded", "https://fixture.invalid/late-embed"], "js": ["embed.js"]}
   ],
   "web_accessible_resources": [
     {"resources": ["frame.html"], "matches": ["https://fixture.invalid/*"]}

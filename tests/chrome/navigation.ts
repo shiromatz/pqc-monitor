@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict'
+import test, { type TestContext } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import type { Snapshot } from '../../src/page.ts'
+import { startFixture, until } from './browser.ts'
+
+type Model = Partial<Snapshot> & {running?:boolean; pending?:boolean; loading?:boolean; retained?:boolean}
+
+async function start(t:TestContext) {
+  const path = process.env.CHROME_PATH
+  assert.ok(path)
+  const {site,attach} = await startFixture(t,path)
+  const worker = await attach('service_worker','/monitor.js')
+  const control = await attach('page','/popup.html?welcome')
+  const id = await control<number>(`chrome.tabs.create({url:'${site.origin}/start'}).then(t=>t.id)`)
+  const read = (options:object={})=>control<Model>(`chrome.runtime.sendMessage({id:${id},...${JSON.stringify(options)}})`)
+  const attached = ()=>control<boolean>(`chrome.debugger.getTargets().then(ts=>ts.some(t=>t.tabId===${id} && t.attached))`)
+  const update = (path:string)=>control(`chrome.tabs.update(${id},{url:'${site.origin}${path}'}).then(()=>true)`)
+  const observed = (at?:number)=>until('a new observation',async()=>{
+    const d = await read()
+    return d.main && d.main.at!==at && !d.loading && !d.pending && !d.running && !d.issue && d
+  })
+  const go = async(path:string)=>{
+    const at = (await read()).main?.at
+    await update(path)
+    return observed(at)
+  }
+  const command = (method:string,params:object)=>worker(`chrome.debugger.sendCommand({tabId:${id}},
+    '${method}',${JSON.stringify(params)})`)
+  const evaluate = (expression:string)=>command('Runtime.evaluate',{expression,userGesture:true,awaitPromise:true,returnByValue:true})
+  await until('attached',attached)
+  await until('ready',async()=>!(await read()).loading)
+  return {id,site,worker,control,read,attached,update,observed,go,command,evaluate}
+}
+
+test('external links retain the document and reconnect before the next response',async t=>{
+  const {id,worker,control,read,go,attached,evaluate} = await start(t)
+  await worker(`globalThis.trace={attempts:0,reasons:[]}
+    const originalAttach=chrome.debugger.attach
+    chrome.debugger.attach=function(target,...args){
+      if(target.tabId===${id}) trace.attempts++
+      return originalAttach.call(this,target,...args)
+    }
+    chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})`)
+  let before = await go('/external')
+  let count = 0
+  for (const action of [
+    "const a=document.createElement('a');a.href='pqctest-none://test';document.body.append(a);a.click()",
+    "location.href='pqctest-none://test'",
+    "const f=document.createElement('iframe');f.src='pqctest-none://test';document.body.append(f)"
+  ]) {
+    await evaluate('setTimeout(()=>{'+action+'},0);true')
+    count++
+    const after = await until('reconnected observation',async()=>{
+      const d = await read()
+      return d.retained && !d.issue && await attached() && d
+    })
+    assert.equal(after.main?.at,before.main?.at)
+    assert.deepEqual(after.main?.axes,before.main?.axes)
+    assert.ok(await control(`chrome.action.getTitle({tabId:${id}}).then(s=>s.includes(chrome.i18n.getMessage('reconnectedResult')))`))
+    await evaluate("fetch('/data').then(r=>r.status)")
+    await until('new traffic',async()=>!!(await read()).rows?.some(r=>r.item.role==='resource'))
+    before = await go('/next-'+count)
+    assert.equal(before.main?.context.secure,true)
+    assert.equal(before.retained,undefined)
+    assert.deepEqual(await worker('trace'),{attempts:count,reasons:Array(count).fill('target_closed')})
+  }
+  const embedded = await go('/late-embed')
+  await evaluate("setTimeout(()=>window.dispatchEvent(new Event('embed')),0);true")
+  await until('foreign extension frame detach',async()=>!await attached())
+  await wait(250)
+  const disconnected = await read()
+  assert.equal(disconnected.issue,'disconnected')
+  assert.equal(disconnected.main?.at,embedded.main?.at)
+  assert.deepEqual(disconnected.main?.axes,embedded.main?.axes)
+  assert.equal(await worker('trace.attempts'),count)
+  assert.ok(await control(`chrome.action.getTitle({tabId:${id}}).then(s=>s.includes(chrome.i18n.getMessage('disconnectedResult')))`))
+  await control(`chrome.tabs.reload(${id})`)
+  await until('old result cleared after same-URL reload',async()=>!(await read()).main && await attached())
+})

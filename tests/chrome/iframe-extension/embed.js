@@ -1,3 +1,5 @@
 const frame = document.createElement('iframe')
 frame.src = chrome.runtime.getURL('frame.html')
-document.body.append(frame)
+if (location.pathname === '/late-embed')
+  window.addEventListener('embed',()=>document.body.append(frame),{once:true})
+else document.body.append(frame)

@@ -1,6 +1,6 @@
 import type { Protocol } from 'devtools-protocol'
 import { Page, site } from './page.ts'
-import { canReconnect, icons, iconTitle, type Icon } from './presentation.ts'
+import { canReconnect, icons, iconTitle, msg, type Icon } from './presentation.ts'
 import { Sessions } from './sessions.ts'
 import { FaviconHold } from './favicon.ts'
 import type { Summary } from './summary.ts'
@@ -68,13 +68,13 @@ async function children(target: chrome.debugger.DebuggerSession, page: Page) {
 // PNGs load asynchronously. Keep the most recent action last across rapid
 // navigation, certificate updates and stopping the monitor.
 const painting = new Map<number,Promise<void>>()
-function setAction(tabId: number, value: Icon, estimated = false) {
+function setAction(tabId: number, value: Icon, estimated = false, label?:string) {
   const previous = painting.get(tabId) ?? Promise.resolve()
   const update = previous.catch(() => {}).then(async () => {
     if (painting.get(tabId) !== update) return
     await Promise.all([
       chrome.action.setIcon({tabId,path:icons(value)}),
-      chrome.action.setTitle({tabId,title:iconTitle(value,estimated)})
+      chrome.action.setTitle({tabId,title:(label ? msg(label)+'\n' : '')+iconTitle(value,estimated)})
     ])
   })
   painting.set(tabId,update)
@@ -136,6 +136,7 @@ function current(id:number) {
 }
 function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl || tab.url) {
   if (tab.id === undefined) return
+  if (url && externalScheme(url) && site(tab.url) && !tab.incognito && !tab.discarded) return
   if (tab.incognito || tab.discarded || !site(url)) {
     void sessions.remove(tab.id)
     return
@@ -184,7 +185,6 @@ const ready = Promise.all([
     for (const [key,value] of Object.entries(stored)) {
       if (canReconnect(value)) sessions.restoreProblem(Number(key),value)
     }
-    return
   }
   // Restore before either the startup scan or a popup can reset the icon.
   await Promise.all(Object.entries(stored).map(async ([key,value]) => {
@@ -229,7 +229,7 @@ chrome.webNavigation.onBeforeNavigate.addListener(d => {
     return
   }
   if (!site(d.url)) {
-    void sessions.remove(d.tabId)
+    if (!externalScheme(d.url)) void sessions.remove(d.tabId)
   } else if (!slot) {
     void ready.then(() => chrome.tabs.get(d.tabId)).then(t => targetTab(t,d.url)).catch(() => {})
   } else sessions.beforeNavigate(d.tabId,d.timeStamp)
@@ -242,7 +242,7 @@ chrome.webNavigation.onCommitted.addListener(d => {
     void ready.then(() => {
       const restored = sessions.slots.get(d.tabId)
       if (restored?.summaryOnly && restored.page.documentId !== d.documentId) void sessions.remove(d.tabId)
-      if (restored?.problem === 'disconnected' && site(d.url)) sessions.committed(d.tabId,d.documentId)
+      if (restored?.problem && site(d.url)) sessions.committed(d.tabId,d.documentId)
     })
     return
   }
@@ -293,13 +293,35 @@ if (ENABLE_SECURITY_INFO) {
   },filter,['securityInfo','securityInfoRawDer'])
 }
 
+// Keep only a short-lived signal. External URLs can contain private data.
+const externalStart = new WeakMap<Page,number>()
+function externalScheme(url:string) {
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1].toLowerCase()
+  return !!scheme && !/^(?:https?|wss?|about|blob|data|file|filesystem|javascript|ftp|devtools|view-source|chrome(?:-.*)?)$/.test(scheme)
+}
+async function reconnectExternal(id:number, page:Page, documentId?:string) {
+  const [tab,frame] = await Promise.all([chrome.tabs.get(id),chrome.webNavigation.getFrame({tabId:id,frameId:0})])
+  const slot = sessions.slots.get(id)
+  if (slot?.page !== page || slot.retryOnCommit || !frame || frame.documentLifecycle !== 'active' ||
+      (documentId && frame.documentId !== documentId) || !site(frame.url) || tab.incognito || tab.discarded ||
+      (tab.pendingUrl && !externalScheme(tab.pendingUrl))) return
+  await sessions.retry(id,true,true)
+}
 chrome.debugger.onDetach.addListener(({tabId},reason) => {
   if (tabId === undefined) return
   void chrome.storage.session.remove(String(tabId))
   if (reason === 'canceled_by_user' && !sessions.slots.has(tabId)) {
     canceled = true
     void sessions.set(false)
-  } else void sessions.detached(tabId,reason)
+  } else {
+    const slot = sessions.slots.get(tabId)
+    const page = slot?.page
+    const documentId = slot?.retained?.documentId ?? page?.displayedDocument.documentId
+    const external = !!page && !slot?.once && reason === 'target_closed' &&
+      Date.now() - (externalStart.get(page) ?? 0) < 1000
+    void sessions.detached(tabId,reason,external)
+    if (external) void reconnectExternal(tabId,page,documentId).catch(() => {})
+  }
 })
 
 chrome.debugger.onEvent.addListener((s,method,params) => {
@@ -335,6 +357,11 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       break
     case 'Page.frameStartedNavigating': {
       const n = params as unknown as Protocol.Page.FrameStartedNavigatingEvent
+      externalStart.delete(page)
+      if (externalScheme(n.url)) {
+        externalStart.set(page,Date.now())
+        break
+      }
       if (!session && !['sameDocument','historySameDocument'].includes(n.navigationType)) {
         page.navigating(n.frameId,n.loaderId,Date.now())
         // A new tab can miss requestWillBeSent while the frame tree is loading.
@@ -345,6 +372,7 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
     }
     case 'Page.frameNavigated': {
       const n = params as unknown as Protocol.Page.FrameNavigatedEvent
+      externalStart.delete(page)
       if (!session) page.commit(n.frame,n.type === 'BackForwardCacheRestore')
       break
     }
@@ -385,6 +413,13 @@ async function details(id: number) {
   if (!slot || !sessions.enabled || !origin || tab.incognito) return base
   const page = slot.page
   const snapshot = page.displayed
+  const retained = slot.retained
+  if (retained && !snapshot.main) {
+    const frame = await chrome.webNavigation.getFrame({tabId:id,frameId:0})
+    if (sessions.slots.get(id) !== slot || slot.retained !== retained || frame?.documentLifecycle !== 'active' ||
+        frame.documentId !== retained.documentId || retained.main.origin !== origin) return base
+    return {...base,...snapshot,main:retained.main,retained:true,pending:page.navigatingAway}
+  }
   const main = snapshot.main
   const epoch = page.epoch
   let warning

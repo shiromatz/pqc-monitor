@@ -104,6 +104,12 @@
   "conflict": {
     "message": "Chrome could not start monitoring this tab. If DevTools or another debugger is blocking the connection, close it and try again."
   },
+  "disconnectedResult": {
+    "message": "Disconnected · Previous observation"
+  },
+  "reconnectedResult": {
+    "message": "Monitoring resumed · Previous observation"
+  },
   "disconnected": {
     "message": "Monitoring was disconnected. The extension will try once to reconnect when you open the next eligible page in this tab."
   },
