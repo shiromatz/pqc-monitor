@@ -40,7 +40,7 @@ interface Slot {
   estimated?: boolean
   label?: string
   retained?: Retained
-  priorFrame?: {root:string; loader:string; documentId:string}
+  priorFrame?: {root:string; loader:string; documentId:string; pendingLoader?:string}
   priorCheck?: Retained
   recovering?: Promise<void>
   once?: 'running' | 'finished'
@@ -322,8 +322,10 @@ export class Sessions {
     if (trigger === 'early' || pending) {
       next.early = 'trying'
       const prior = slot.priorFrame
-      if (prior && prior.documentId===tab.documentId)
+      if (prior && prior.documentId===tab.documentId) {
         next.page.resumeNavigation(prior.root,prior.loader,prior.documentId)
+        if (trigger==='external' && prior.pendingLoader) next.page.start(prior.pendingLoader,Date.now())
+      }
     }
     await watching
     if (this.slots.get(id) !== next) return
@@ -340,7 +342,8 @@ export class Sessions {
     // Preserve a top-level load already under way before resetting CDP state.
     slot.retryOnCommit = retriesOnNavigation(problem) && (slot.page.navigatingAway || !!slot.deferredExternal || !!slot.early)
     const {documentId,snapshot,settled,root,loader} = slot.page.displayedDocument
-    if (documentId && root && loader) slot.priorFrame = {documentId,root,loader}
+    if (documentId && root && loader) slot.priorFrame = {documentId,root,loader,
+      pendingLoader:slot.page.navigatingAway ? slot.page.loader : undefined}
     if (documentId && settled && snapshot.main) {
       const main = fromSummary(summarize(documentId,snapshot.main),snapshot.main.origin)
       slot.retained = {documentId,main}

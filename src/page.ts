@@ -713,9 +713,10 @@ class DocumentCapture {
     if (this.unmatched?.item) return
     this.mainRequest = identify('',p.requestId)
     this.remember(frameId,loaderId,r.url,item)
-    // Only an already identified, navigating top frame can support two
-    // certificate reads. Never synthesize a request time for webRequest.
-    if (this.root === frameId && this.loader === loaderId && !this.confirmed) {
+    // Reattachment can miss both start events. A known top frame may start
+    // the first lookup, but only an exact frame/loader/URL commit can publish it.
+    if (this.root === frameId && !this.confirmed && r.status !== 204 && r.status !== 205) {
+      if (!this.loader) this.loader = loaderId
       this.connection(origin,r)
       this.capture(item,r,'cdp')
     }

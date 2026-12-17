@@ -291,9 +291,20 @@ test('disconnect during a pending navigation reconnects before the first respons
   const fixture = await start(t)
   const {worker,site,go,update,evaluate,attached,read} = fixture
   await traceReconnects(fixture)
+  await worker(`(()=>{
+    globalThis.reads=[]
+    const send=chrome.debugger.sendCommand
+    chrome.debugger.sendCommand=function(target,method,...args){
+      const result=send.call(this,target,method,...args)
+      if(target.tabId===${fixture.id} && method==='Network.getCertificate')
+        result.then(data=>reads.push(data.tableNames.length),()=>reads.push(-1))
+      return result
+    }
+  })()`)
   let attempts = 0
   for (const status of [204,200]) {
     const before = await go('/before-'+status)
+    await worker('reads.length=0')
     await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
     await update('/held')
     await until('navigation pending',async()=>site.waiting)
@@ -315,6 +326,11 @@ test('disconnect during a pending navigation reconnects before the first respons
       assert.equal(next.axes.group.status,'hybrid')
       assert.equal(next.axes.handshake.status,'classical')
       assert.equal(next.axes.cipher.status,'strong')
+      const counts = await worker<number[]>('reads')
+      assert.equal(counts.length,2)
+      assert.equal(next.context.verifiedPath,false)
+      if (counts.some(n=>n<=0)) assert.equal(next.axes.chain.status,'unknown')
+      t.diagnostic('Response-only certificate counts '+counts.join('/')+' · '+next.axes.chain.status)
     }
     await evaluate("fetch('/data').then(r=>r.status)")
     await until('monitoring resumed',async()=>!!(await read()).rows?.length)

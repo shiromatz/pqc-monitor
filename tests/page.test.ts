@@ -533,6 +533,52 @@ function otherConnection(p: Page, connectionId = 6) {
   p.response('',r)
 }
 
+test('reattachment binds a response-only certificate probe to the exact pending page',async()=>{
+  for (const mode of ['known','missing','frame','loader','url','changed','empty','cached','worker','cancel','conflict']) {
+    const p = new Page(()=>{})
+    try {
+      p.resumeNavigation('root','a','original')
+      if (mode!=='missing') p.start('b',Date.now())
+      let reads = 0
+      p.readCertificates = async()=>{
+        reads++
+        if (mode==='empty') return []
+        if (mode==='changed' && reads===2) return path.slice(0,1)
+        return path
+      }
+      const event = liveResponse('b')
+      Object.assign(event.response.securityDetails!,meta)
+      if (mode==='frame') event.frameId='child'
+      if (mode==='loader') event.loaderId='stale'
+      if (mode==='cached') event.response.fromDiskCache=true
+      if (mode==='worker') event.response.fromServiceWorker=true
+      p.response('',event)
+      assert.equal(p.snapshot.main,undefined)
+      assert.equal(reads,['frame','loader','cached','worker'].includes(mode)?0:1,mode)
+      if (mode==='conflict') otherConnection(p)
+      if (mode==='cancel') p.failedNavigation()
+      else p.commit({...frame('b'),url:mode==='url'?url+'/different':url+'#anchor'},false,true)
+      await setImmediate()
+      const main = p.displayed.main
+      if (['frame','loader','url','cancel'].includes(mode)) {
+        assert.equal(main,undefined,mode)
+      } else if (['cached','worker'].includes(mode)) {
+        assert.equal(reads,0)
+        assert.equal(main?.candidate,undefined)
+      } else {
+        assert.equal(reads,2,mode)
+        assert.equal(main?.responseOnly,true)
+        assert.equal(main?.context.verifiedPath,false)
+        if (mode==='known'||mode==='missing') assert.equal(main?.candidate?.match,'attributes')
+        else {
+          assert.equal(main?.candidate?.estimate,undefined)
+          assert.equal(main?.candidate?.reason,mode==='empty'?'noCapture':mode==='changed'?'chainChanged':'connectionConflict')
+        }
+      }
+    } finally { p.cancelTimers() }
+  }
+})
+
 test('only the securityInfo build waits 250 ms for response matching', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   for (const securityInfo of [false,true]) {
