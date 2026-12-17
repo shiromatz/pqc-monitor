@@ -184,9 +184,6 @@
       }
     }
   },
-  "network": {
-    "message": "Network response"
-  },
   "cache": {
     "message": "Cached response. Values describe the earlier fetch."
   },
@@ -374,9 +371,6 @@
   },
   "partial": {
     "message": "Path unconfirmed"
-  },
-  "unavailable": {
-    "message": "Unavailable"
   },
   "web": {
     "message": "Matched certificates ($COUNT$)",
@@ -649,9 +643,6 @@
   },
   "redirect": {
     "message": "Redirect"
-  },
-  "main": {
-    "message": "Main page"
   },
   "row": {
     "message": "$ROLE$ · $COUNT$ responses · $VERDICT$",

@@ -1,7 +1,8 @@
 import type { Axis } from './assessment.ts'
 import type { Cert, Chain } from './certificates.ts'
 import type { Observation, Snapshot } from './page.ts'
-import { canReconnect, colors, iconFor, icons, language, mark, msg, otherTrafficWarning, positions, PopupUpdates, type Mark } from './presentation.ts'
+import { canReconnect } from './retry-policy.ts'
+import { colors, iconFor, icons, language, mark, msg, otherTrafficWarning, positions, PopupUpdates, type Mark } from './presentation.ts'
 import { maxLogBytes, mtcTarget, readMtcLog, type Report } from './netlog.ts'
 
 const locale = language(chrome.i18n.getUILanguage())

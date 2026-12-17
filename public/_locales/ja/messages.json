@@ -184,9 +184,6 @@
       }
     }
   },
-  "network": {
-    "message": "ネットワーク応答"
-  },
   "cache": {
     "message": "キャッシュからの応答です。取得時の情報を表示しています。"
   },
@@ -374,9 +371,6 @@
   },
   "partial": {
     "message": "経路未確認"
-  },
-  "unavailable": {
-    "message": "未取得"
   },
   "web": {
     "message": "応答に紐づいた証明書（$COUNT$ 枚）",
@@ -649,9 +643,6 @@
   },
   "redirect": {
     "message": "リダイレクト"
-  },
-  "main": {
-    "message": "ページ本体"
   },
   "row": {
     "message": "$ROLE$・$COUNT$ 件・$VERDICT$",

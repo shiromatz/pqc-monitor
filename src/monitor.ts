@@ -1,7 +1,8 @@
 import type { Protocol } from 'devtools-protocol'
 import { Page, site } from './page.ts'
-import { canReconnect, icons, iconTitle, msg, type Icon } from './presentation.ts'
-import { Sessions, type RetryState } from './sessions.ts'
+import { icons, iconTitle, msg, type Icon } from './presentation.ts'
+import { Sessions } from './sessions.ts'
+import { canReconnect, type RetryState } from './retry-policy.ts'
 import { FaviconHold } from './favicon.ts'
 import type { Summary } from './summary.ts'
 
@@ -153,7 +154,7 @@ const sessions = new Sessions({
       // Attachment can follow the document commit but precede the last byte.
       // Never bind an old frame lookup to a newer loader or a pending check.
       const slot = sessions.slots.get(tabId)
-      if (slot && !slot.once && !slot.early && !slot.problem && !page.navigatingAway &&
+      if (slot && !slot.once && !slot.retry.early && !slot.problem && !page.navigatingAway &&
           epoch===page.epoch && !page.documentId && page.loader===frame.loaderId &&
           !frame.unreachableUrl && active?.documentLifecycle==='active' && !active.errorOccurred &&
           site(active.url) && active.url.split('#',1)[0]===frame.url.split('#',1)[0] &&
@@ -334,7 +335,7 @@ chrome.runtime.onInstalled.addListener(details => {
 chrome.runtime.onStartup.addListener(() => void ready.then(() => scan()))
 chrome.tabs.onCreated.addListener(t => void ready.then(() => targetTab(t,t.pendingUrl || t.url,true)))
 chrome.tabs.onUpdated.addListener((id,change,t) => {
-  if (change.status === 'complete' && sessions.slots.get(id)?.deferredExternal)
+  if (change.status === 'complete' && sessions.slots.get(id)?.retry.externalPending)
     void reconnectExternal(id).catch(() => {})
   if (change.status === 'complete') {
     const slot = sessions.slots.get(id)
@@ -425,7 +426,7 @@ chrome.webNavigation.onErrorOccurred.addListener(d => {
   }
   if (d.frameId === 0 && d.documentLifecycle === 'active' && d.error !== 'net::ERR_ABORTED')
     void checkErrorDocument(d.tabId,d.documentId)
-  if (d.frameId === 0 && d.error === 'net::ERR_ABORTED' && sessions.slots.get(d.tabId)?.deferredExternal)
+  if (d.frameId === 0 && d.error === 'net::ERR_ABORTED' && sessions.slots.get(d.tabId)?.retry.externalPending)
     void reconnectExternal(d.tabId).catch(() => {})
   const page = current(d.tabId)
   if (!page || d.frameId !== 0 || page.snapshot.main || d.timeStamp < page.started) return
@@ -465,7 +466,7 @@ function externalScheme(url:string) {
 }
 async function reconnectExternal(id:number) {
   const slot = sessions.slots.get(id)
-  if (!slot?.deferredExternal) return
+  if (!slot?.retry.externalPending) return
   const documentId = slot.tab.documentId ?? slot.retained?.documentId
   const [tab,frame] = await Promise.all([chrome.tabs.get(id),chrome.webNavigation.getFrame({tabId:id,frameId:0})])
   if (sessions.slots.get(id) !== slot || !frame || frame.documentLifecycle !== 'active' ||

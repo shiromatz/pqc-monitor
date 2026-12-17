@@ -35,6 +35,12 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Separate reconnect decisions and time limits from debugger operations. Keep reservations synchronous and preserve the session storage format.
+
+- Isolate the bounded queue for early iframe and worker events in FrameTracker. Page still decides which document can accept them.
+
+- Remove unused declarations, test-only accessors and obsolete translations. Reuse each tab's existing document history and check unused locals and parameters during type checking.
+
 - Explain when a retained assessment has lost its earlier traffic list and warnings. Show new warnings independently after reconnection.
 
 - Give Chrome tests up to 30 seconds to find the extension worker on startup. Keep the existing timeouts for other targets and commands. Update the test counts in both measurement guides.

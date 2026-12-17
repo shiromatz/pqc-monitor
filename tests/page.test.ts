@@ -11,7 +11,8 @@ import { peer, RecentEstimate } from '../src/chain-probe.ts'
 import { FaviconHold } from '../src/favicon.ts'
 import { Collector, limit } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
-import { Sessions, type Driver, type RetryState } from '../src/sessions.ts'
+import { Sessions, type Driver } from '../src/sessions.ts'
+import type { RetryState } from '../src/retry-policy.ts'
 import { DocumentHistory, summarize, type Summary } from '../src/summary.ts'
 
 const url = 'https://example.org/a?token=private'
@@ -147,7 +148,7 @@ test('an uncommitted download, no-content response or cancellation preserves the
   p.children.add('worker')
   p.frames.set('sub','iframe')
   const original = p.snapshot
-  const oldWeb = p.web
+  const oldWeb = p.webRequest().web
   let reads = 0
   p.readCertificates = async () => { reads++; return path }
   for (const [index,status] of [200,204,205,0].entries()) {
@@ -215,13 +216,13 @@ test('only the active main request survives a slow response, including optional 
   for (const seconds of [20,40]) {
     const p = page(true)
     p.request('',request('b'))
-    p.web.begin('main',url,Date.now(),true)
+    p.webRequest().web.begin('main',url,Date.now(),true)
     p.request('',request('b','asset','Fetch'))
     p.frames.set('child','sub')
     p.request('',{...request('sub','child'),frameId:'child'})
     wait(seconds)
     assert.equal(p.snapshot.omitted,seconds===40)
-    p.web.headers('main',url,Date.now(),200,{certificates:[],state:'broken'})
+    p.webRequest().web.headers('main',url,Date.now(),200,{certificates:[],state:'broken'})
     if (seconds===40) p.commit(frame('b'))
     p.response('',liveResponse('b'))
     if (seconds===20) p.commit(frame('b'))
@@ -495,8 +496,8 @@ test('redirect hops reuse one request ID but independent simultaneous requests s
         q.wallTime = (now+step)/1000
         if (step) q.redirectResponse = {...liveResponse('b').response,status:302,url:routes[step-1]}
         p.request('',q)
-        p.web.begin('web',location,now+step,true)
-        p.web.headers('web',location,now+step,step+1 === routes.length ? 200 : 302,{certificates:[],state:'secure'})
+        p.webRequest().web.begin('web',location,now+step,true)
+        p.webRequest().web.headers('web',location,now+step,step+1 === routes.length ? 200 : 302,{certificates:[],state:'secure'})
       }
       const r = liveResponse('b')
       Object.assign(r.response.securityDetails!,meta)
@@ -534,9 +535,9 @@ test('response before certificate, navigation invalidates pending associations',
     const time = Date.now()
     r.response.responseTime = time
     p.request('',q)
-    p.web.begin('web',url,q.wallTime*1000,true)
+    p.webRequest().web.begin('web',url,q.wallTime*1000,true)
     p.response('',r)
-    p.web.headers('web',url,time,200,{certificates:[],state:'broken'})
+    p.webRequest().web.headers('web',url,time,200,{certificates:[],state:'broken'})
     if (loader==='b') p.reset('c')
     t.mock.timers.tick(300)
     assert.equal(p.snapshot.main?.overall,loader==='a'?'red':undefined)
@@ -963,8 +964,8 @@ test('a response fingerprint without DER can identify a classical key and repain
     p.commit(frame('a'))
     p.readCertificates = async () => path
     navigation(p)
-    p.web.begin('w',url,p.started,true)
-    p.web.headers('w',url,p.started,200,{state:'secure',certificates:[{fingerprint:{sha256:leaf.fingerprint256}}]})
+    p.webRequest().web.begin('w',url,p.started,true)
+    p.webRequest().web.headers('w',url,p.started,200,{state:'secure',certificates:[{fingerprint:{sha256:leaf.fingerprint256}}]})
     p.commit(frame('b'))
     assert.equal(p.snapshot.main?.overall,'yellow')
     await changed.promise
@@ -1172,7 +1173,7 @@ test('the navigation exception does not consume a timed retry or lose the origin
     const s = new Sessions({
       attach:async()=>{ if (++count===1) await gate.promise },
       detach:async()=>{},configure:async()=>{},icon:async()=>{},save:async()=>{},
-      saveRetry:async(_,r)=>{record=r},saveProblem:async(_,problem,r)=>{record=r}
+      saveRetry:async(_,r)=>{record=r},saveProblem:async(_,_problem,r)=>{record=r}
     })
     t.mock.timers.setTime(5000)
     await s.set(true)
@@ -1394,6 +1395,25 @@ test('unknown sessions expire or are discarded without transferring gaps across 
     assert.equal(p.awaitingChildren,false)
     p.finish()
   }
+})
+
+test('resolving or canceling a frame check clears its timer and leaves the next check intact',t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const p=new Page(()=>{})
+  let calls=0
+  for (const action of ['resolve','cancel','expire']) {
+    p.beginFrames()
+    p.attachChild(action,'')
+    p.checkChildren=()=>{ calls++ }
+    if (action==='resolve') p.resolveChildren(false,()=>assert.fail())
+    if (action==='cancel') p.discardChildren()
+    t.mock.timers.tick(30_000)
+    assert.equal(calls,action==='expire'?1:0)
+    assert.equal(p.awaitingChildren,action==='expire')
+  }
+  p.finish()
+  assert.equal(p.checkChildren,undefined)
+  assert.equal(p.awaitingChildren,false)
 })
 
 const nestedTree:Protocol.Page.FrameTree[] = [{
@@ -1746,7 +1766,7 @@ test('on demand ignores other tabs and detaches after the main response, failure
   const calls: string[] = []
   const s = new Sessions({
     attach:async id => {calls.push('attach'+id)}, detach:async id => {calls.push('detach'+id)},
-    configure:async (id,p) => { p.commit(frame('a')) },icon:async () => {},save:async () => {}
+    configure:async (_,p) => { p.commit(frame('a')) },icon:async () => {},save:async () => {}
   })
   await s.set(true,true)
   await s.watch(4)

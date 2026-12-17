@@ -991,7 +991,7 @@ test('a successful manual retry renews the navigation exception on the same docu
 
 test('a refused limit exception survives cancellation and worker restart, then the alarm reconnects',async t=>{
   const fixture = await start(t)
-  const {id,site,worker,control,read,attached,evaluate,go,update,send,attach} = fixture
+  const {id,site,worker,control,read,attached,go,update,send,attach} = fixture
   await traceReconnects(fixture)
   const before = await go('/limited-cancel')
   await exhaustRetries(fixture)
