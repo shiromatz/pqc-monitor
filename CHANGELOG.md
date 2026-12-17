@@ -6,6 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Show the original assessment and observation time for up to three recent documents restored from the back/forward cache.
+
 - Exercise startup and a basic TLS assessment on Chrome 144 alongside the Chrome 159 suite in CI. Require the GitHub Actions `test` check on `main`.
 - Check the package and extension manifest versions for equality in the unit tests.
 - Identify prefetched responses separately from ordinary cache hits. Explain why all four cells stay yellow and point to the inspection button for a fresh page load.

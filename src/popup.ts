@@ -237,7 +237,7 @@ function draw(data: Model, main: DocumentFragment) {
     allEstimated ? 'allEstimated' : title)))
   if (!inactive && !data.running && item)
     info.append(el('p',msg(data.retained ? (canReconnect(data.issue) ? 'disconnectedResult' : 'reconnectedResult') :
-      data.manual ? 'inspected' : 'monitoring')))
+      data.restored ? 'historyResult' : data.manual ? 'inspected' : 'monitoring')))
   if (item) info.append(el('p',msg('observed',date.format(item.at))))
   hero.append(img,info)
   main.append(hero)
@@ -246,6 +246,7 @@ function draw(data: Model, main: DocumentFragment) {
     main.append(el('p',msg(data.issue ?? 'waiting'),'note'))
   if (item) main.append(lines(item,data.warning,data.pending))
   else main.append(matrix())
+  if (data.restored) main.append(el('p',msg('restored'),'note compact'))
   if (!data.issue && mtcTarget(item)) {
     const link = el('a',msg('logOpen'),'log-link')
     link.href = chrome.runtime.getURL('popup.html#mtc-'+id)

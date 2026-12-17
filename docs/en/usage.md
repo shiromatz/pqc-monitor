@@ -30,6 +30,8 @@ A red bar alone does not mean the certificate is invalid or someone can decrypt 
 
 The icon keeps the current page’s result until Chrome commits a new document. A download, a cancelled navigation or an HTTP 204 or 205 response can leave the page in place. With **Auto-monitor** on, the extension continues tracking that page’s requests. Frames and workers created by the current page while it waits for a new one stay in the current page’s traffic list.
 
+When Chrome restores a document with Back or Forward, **Observation before history restore** shows its previous four results and original time if available. Select **Reload and inspect without cache** for a fresh observation.
+
 Without a network observation, all four cells are yellow. For a cached response, expand **Details from the earlier response** to read any saved TLS details. For a service worker response, the popup explains how the worker supplied the page when Chrome reports the source. It hides TLS details that may belong to the worker script.
 
 If Chrome fetched the page before you opened it and reports a prefetch hit, the popup identifies the prefetched response. The four cells stay yellow because opening the page supplied no fresh connection evidence. The popup points to **Reload and inspect without cache**. The page stays open until you choose to reload it.

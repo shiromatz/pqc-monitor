@@ -12,6 +12,7 @@ async function start(t:TestContext) {
   const {site,attach} = await startFixture(t,path)
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
+  await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))
   const id = await control<number>(`chrome.tabs.create({url:'${site.origin}/start'}).then(t=>t.id)`)
   const read = (options:object={})=>control<Model>(`chrome.runtime.sendMessage({id:${id},...${JSON.stringify(options)}})`)
   const attached = ()=>control<boolean>(`chrome.debugger.getTargets().then(ts=>ts.some(t=>t.tabId===${id} && t.attached))`)
@@ -32,6 +33,36 @@ async function start(t:TestContext) {
   await until('ready',async()=>!(await read()).loading)
   return {id,site,worker,control,read,attached,update,observed,go,command,evaluate}
 }
+
+test('back and forward show the original observation only on actual BFCache restores',async t=>{
+  const {id,go,control,read,evaluate} = await start(t)
+  const a = await go('/history/a')
+  await evaluate('true')
+  const b = await go('/history/b')
+  await evaluate('true')
+  assert.notEqual(a.main?.at,b.main?.at)
+  for (const [method,expected] of [['goBack',a],['goForward',b]] as const) {
+    await control(`chrome.tabs.${method}(${id})`)
+    await until('persisted pageshow',async()=>{
+      const result = await evaluate('window.persisted') as {result:{value?:boolean}}
+      return result.result.value
+    })
+    const restored = await until('observation for the restored document',async()=>{
+      const d = await read()
+      return !d.loading && d.restored && d.main?.at===expected.main?.at && d
+    })
+    assert.deepEqual(restored.main?.axes,expected.main?.axes)
+    assert.equal(restored.main?.connectionId,undefined)
+    assert.equal(restored.main?.candidate,undefined)
+    assert.deepEqual(restored.rows,[])
+    assert.ok(await control(`chrome.action.getTitle({tabId:${id}}).then(s=>s.includes(chrome.i18n.getMessage('historyResult')))`))
+  }
+  await control(`chrome.tabs.reload(${id},{bypassCache:true})`)
+  await until('new network observation after reload',async()=>{
+    const d = await read()
+    return !d.restored && d.main?.context.evidence==='network' && d.main.at!==b.main?.at
+  })
+})
 
 test('iframe and worker created during navigation stay with the displayed document',async t=>{
   const {site,worker,go,update,read,observed,evaluate} = await start(t)

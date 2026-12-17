@@ -4,7 +4,7 @@
 
 ## Why are all four cells yellow?
 
-If the observation time is missing, check the message below the status. Monitoring may have started after the page opened, the request may lack a matching response, or Chrome may have restored a page from history. A new tab can load before the debugger attaches. If only the request start was missed, a matching main page response can still supply the TLS details.
+If the observation time is missing, check the message below the status. Monitoring may have started after the page opened, the request may lack a matching response, or Chrome may have restored a page from history without a matching summary. A new tab can load before the debugger attaches. If only the request start was missed, a matching main page response can still supply the TLS details.
 
 An observation time with four yellow cells can mean a cached response, a `304`, a service worker, or missing TLS details. Even when Chrome lists the network as the source, a [service worker response can inherit TLS information from its script](https://github.com/chromium/chromium/blob/159.0.8154.107/content/browser/service_worker/service_worker_main_resource_loader.cc#L1313-L1319). The monitor hides those details. Select **Reload and inspect without cache** to request the page directly. With HTTPS site access this temporarily bypasses the service worker. This leaves **Auto-monitor** unchanged. Normal browsing retains its usual cache and service worker behavior.
 

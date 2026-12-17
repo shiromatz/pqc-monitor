@@ -137,6 +137,9 @@
   "unmatchedResponse": {
     "message": "A response arrived, but its connection could not be linked to this page."
   },
+  "historyResult": {
+    "message": "Observation before history restore"
+  },
   "restored": {
     "message": "Chrome restored this page from the back/forward cache without a new request."
   },

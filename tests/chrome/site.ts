@@ -48,6 +48,10 @@ export async function startSite(dir:string) {
   const server = createServer({...certificates(dir,profile),minVersion:'TLSv1.3'},async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     const path = req.url
+    if (path?.startsWith('/history/')) {
+      return res.writeHead(200,{'Cache-Control':'private, max-age=120','Content-Type':'text/html'})
+        .end('<!doctype html><link rel="icon" href="data:,"><script>onpageshow=e=>window.persisted=e.persisted</script>')
+    }
     if (path === '/held') { held = res; return }
     if (path === '/speculation') {
       return res.writeHead(200,{'Content-Type':'text/html'}).end(`<!doctype html>

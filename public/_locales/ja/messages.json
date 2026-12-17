@@ -137,6 +137,9 @@
   "unmatchedResponse": {
     "message": "応答は届きましたが、このページの通信かどうかを特定できませんでした。"
   },
+  "historyResult": {
+    "message": "履歴から復元する前の観測結果"
+  },
   "restored": {
     "message": "戻る・進む操作でページが復元されたため、新しい通信はありません。"
   },

@@ -2,6 +2,7 @@ import type { Protocol } from 'devtools-protocol'
 import { authentication, exchange, signature, symmetric, verdict, type Axes, type Context, type Verdict } from './assessment.ts'
 import { chainAxis, noChain, type Chain } from './certificates.ts'
 import { ChainProbe, type ReadCertificates } from './chain-probe.ts'
+import { fromSummary, summarize, type Summary } from './summary.ts'
 import type { FaviconHold } from './favicon.ts'
 import { Collector, lifetime, limit, type RequestKey } from './collector.ts'
 
@@ -34,6 +35,7 @@ export interface Observation {
 }
 export interface Snapshot {
   main?: Observation
+  restored?: boolean
   rows: {item: Observation; count: number}[]
   omitted: boolean
   issue?: string
@@ -95,6 +97,7 @@ export class Page {
   private active: DocumentCapture
   private previous?: DocumentCapture
   private retired = new Set<string>()
+  private history?: Map<string,Summary>
   private earlyStart?: {frame:string; loader:string; time:number}
   private reload?: {unchanged:()=>Promise<boolean>; timer?:ReturnType<typeof setTimeout>; dialog?:string}
   onReloadDialog?: (open:boolean) => void
@@ -104,9 +107,10 @@ export class Page {
   epoch = 0
   readCertificates?: ReadCertificates
 
-  constructor(update: () => void, securityInfo = false) {
+  constructor(update: () => void, securityInfo = false, rememberHistory = false) {
     this.update = update
     this.securityInfo = securityInfo
+    if (rememberHistory) this.history = new Map()
     this.active = this.create('',0)
   }
 
@@ -120,7 +124,23 @@ export class Page {
   get navigatingAway() { return !!this.previous && !this.active.documentId }
   get priorLoader() { return this.previous?.loader }
   get documentId() { return this.active.documentId }
-  set documentId(value:string | undefined) { this.active.documentId = value }
+  set documentId(value:string | undefined) {
+    // A history commit can precede every CDP event for this navigation.
+    if (value && this.active.confirmed && this.active.documentId && this.active.documentId !== value)
+      this.replace('',Date.now(),true)
+    this.active.documentId = value
+    this.restoreHistory()
+  }
+  private restoreHistory() {
+    const doc = this.active
+    if (!doc.restoredOrigin || !doc.documentId || doc.snapshot.main) return
+    const summary = this.history?.get(doc.documentId)
+    if (!summary) return
+    doc.snapshot.main = fromSummary(summary,doc.restoredOrigin)
+    doc.snapshot.restored = true
+    this.history?.delete(doc.documentId)
+    this.update()
+  }
   get missingReason() { return this.active.missingReason }
   get settled() { return this.active.settled }
   get children() { return this.active.children }
@@ -142,6 +162,11 @@ export class Page {
 
   private retire(doc?:DocumentCapture) {
     if (!doc) return
+    if (this.history && doc.confirmed && doc.documentId && doc.settled && doc.snapshot.main &&
+        doc.snapshot.main.context.evidence === 'network') {
+      this.history.set(doc.documentId,summarize(doc.documentId,doc.snapshot.main))
+      if (this.history.size > 3) this.history.delete(this.history.keys().next().value!)
+    }
     doc.finish()
     if (doc.loader) {
       this.retired.add(doc.loader)
@@ -252,7 +277,9 @@ export class Page {
       return
     }
     if (restored) {
+      const documentId = this.active.confirmed ? undefined : this.active.documentId
       this.reset(frame.loaderId)
+      this.active.documentId = documentId
       this.retired.delete(frame.loaderId)
     } else {
       if (this.retired.has(frame.loaderId) || this.previous?.loader === frame.loaderId) return
@@ -262,6 +289,7 @@ export class Page {
     this.retire(this.previous)
     this.previous = undefined
     this.active.commit(frame,restored,initial)
+    if (restored) this.restoreHistory()
   }
 
   failedNavigation() {
@@ -374,6 +402,7 @@ class DocumentCapture {
   frames = new Map<string,string>()
   snapshot: Snapshot = {rows:[], omitted:false}
   missingReason = 'waiting'
+  restoredOrigin?: string
   readCertificates?: ReadCertificates
   favicon?: FaviconHold
   restoreWorker?: () => void
@@ -488,6 +517,7 @@ class DocumentCapture {
       this.missingReason = 'unmatchedResponse'
     } else if (restored) {
       this.missingReason = 'restored'
+      this.restoredOrigin = site(frame.url)
     } else if (!this.snapshot.main && frame.loaderId && site(frame.url)) {
       if (earlier?.item && earlier.loader === frame.loaderId && earlier.frame === frame.id) {
         if (earlier.url === frame.url.split('#',1)[0]) {

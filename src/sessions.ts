@@ -53,7 +53,8 @@ export class Sessions {
   private async paint(id: number, slot: Slot) {
     if (this.slots.get(id) !== slot) return
     const main = slot.page.displayed.main ?? slot.retained?.main
-    const label = slot.retained ? slot.problem ? 'disconnectedResult' : 'reconnectedResult' : undefined
+    const label = slot.retained ? slot.problem ? 'disconnectedResult' : 'reconnectedResult' :
+      slot.page.displayed.restored ? 'historyResult' : undefined
     const icon = !main && slot.once === 'finished' && !slot.problem ? 'neutral' : iconFor(main)
     const estimated = !!main?.axes.chain.estimated
     if (slot.icon === icon && slot.estimated === estimated && slot.label === label) return
@@ -249,7 +250,7 @@ export class Sessions {
     const page:Page = new Page(() => {
       void this.paint(id,slot)
       if (page.settled || page.snapshot.issue) this.finish(id,slot,page.snapshot.issue)
-    },this.driver.securityInfo)
+    },this.driver.securityInfo,!once)
     const slot: Slot = {page,owned:recover,once:once ? 'running' : undefined,reconnected,retained}
     this.slots.set(id,slot)
     return this.serial(id,async () => {

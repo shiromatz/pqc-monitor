@@ -76,6 +76,37 @@ function liveResponse(loader: string) {
   return event
 }
 
+test('history requires an exact document ID and a BFCache signal in either order',()=>{
+  for (const first of [true,false]) {
+    const p = new Page(()=>{},false,true)
+    try {
+      p.commit(frame('a'))
+      p.documentId = 'first'
+      p.request('',request('a'))
+      p.response('',liveResponse('a'))
+      const initial = p.snapshot.main!
+      p.start('b',Date.now())
+      p.commit(frame('b'))
+      p.documentId = 'second'
+      assert.equal(p.snapshot.main,undefined)
+      if (first) p.documentId = 'first'
+      p.commit(frame('a'),true)
+      if (!first) {
+        assert.equal(p.snapshot.main,undefined)
+        p.documentId = 'first'
+      }
+      const result = p.displayed
+      assert.equal(result.restored,true)
+      assert.equal(result.main?.at,initial.at)
+      assert.deepEqual(result.main?.axes,initial.axes)
+      assert.equal(result.main?.connectionId,undefined)
+      p.commit(frame('c'),true)
+      p.documentId = 'same-url-different-document'
+      assert.equal(p.snapshot.main,undefined)
+    } finally { p.cancelTimers() }
+  }
+})
+
 test('an uncommitted download, no-content response or cancellation preserves the live document', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   const p = page()
