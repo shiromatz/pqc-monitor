@@ -156,6 +156,11 @@ const sessions = new Sessions({
           site(active.url) && active.url.split('#',1)[0]===frame.url.split('#',1)[0] &&
           (!slot.tab.documentId || slot.tab.documentId===active.documentId))
         sessions.committed(tabId,active.documentId,site(active.url))
+      if (page.awaitingChildren) {
+        const initial = active?.documentLifecycle==='active' && site(active.url) &&
+          site(active.url)===site(frame.url) && !frame.unreachableUrl ? active.documentId : undefined
+        matchInitialChildren(tabId,page,initial,frame.id,frame.loaderId)
+      }
     }
   },
   icon: setAction,
@@ -177,6 +182,45 @@ function current(id:number) {
   const slot = sessions.slots.get(id)
   return slot?.once === 'finished' || slot?.problem ? undefined : slot?.page
 }
+
+function registerChild(tabId:number, page:Page, sessionId:string, parent:string, frameId?:string) {
+  const owner = page.attachChild(sessionId,parent,frameId)
+  if (!owner) return
+  const child = {tabId,sessionId}
+  const live = () => current(tabId)===page && page.hasChild(sessionId,owner)
+  void enableNetwork(child).then(() => {
+    if (live()) return children(child,owner)
+  }).catch(() => { if (live()) owner.omitted = true })
+}
+
+// Re-read the active document after the frame tree arrives. This work must
+// never hold up the top-level subscription, explicit checks or detach.
+function matchInitialChildren(tabId:number, page:Page, initial:string|undefined, root:string, loader:string) {
+  const owner = page.displayedDocument
+  let version = 0
+  const check = async () => {
+    const attempt = ++version
+    const epoch = page.epoch
+    const [active,tab] = await Promise.all([
+      chrome.webNavigation.getFrame({tabId,frameId:0}).catch(()=>null),
+      chrome.tabs.get(tabId).catch(()=>null)
+    ])
+    if (current(tabId)!==page || page.checkChildren!==check || attempt!==version ||
+        epoch!==page.epoch || page.displayedDocument!==owner) return
+    if (page.navigatingAway || site(tab?.pendingUrl)) return
+    if (initial && active && active.documentId!==initial) {
+      page.discardChildren()
+      return
+    }
+    const same = !!initial && active?.documentId===initial && active.documentLifecycle==='active' &&
+      !!tab && !tab.discarded && !tab.incognito && owner.confirmed && owner.root===root &&
+      !!loader && owner.loader===loader && (!owner.documentId || owner.documentId===initial)
+    page.resolveChildren(same,(id,frame)=>registerChild(tabId,page,id,'',frame))
+  }
+  page.checkChildren = check
+  void check()
+}
+
 function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl || tab.url, created = false) {
   if (tab.id === undefined) return
   if (url && externalScheme(url) && site(tab.url) && !tab.incognito && !tab.discarded) return
@@ -291,6 +335,7 @@ chrome.tabs.onUpdated.addListener((id,change,t) => {
     void reconnectExternal(id).catch(() => {})
   if (change.status === 'complete') {
     const slot = sessions.slots.get(id)
+    slot?.page.checkChildren?.()
     if (slot?.retained || slot?.problem || slot?.leavingCheck || slot?.page.snapshot.issue === 'failed')
       void checkErrorDocument(id)
     if (!slot && sessions.enabled && sessions.manual && !t.incognito && site(t.url))
@@ -347,6 +392,7 @@ chrome.webNavigation.onCommitted.addListener(d => {
     void sessions.suspend(d.tabId)
     return
   }
+  slot.page.discardChildren()
   sessions.committed(d.tabId,d.documentId,site(d.url))
 })
 async function stillOnPrevious(id:number, page:Page) {
@@ -370,7 +416,10 @@ async function checkErrorDocument(id:number, expected?:string) {
 }
 
 chrome.webNavigation.onErrorOccurred.addListener(d => {
-  if (d.frameId === 0 && d.error === 'net::ERR_ABORTED') sessions.aborted(d.tabId)
+  if (d.frameId === 0 && d.error === 'net::ERR_ABORTED') {
+    sessions.aborted(d.tabId)
+    current(d.tabId)?.checkChildren?.()
+  }
   if (d.frameId === 0 && d.documentLifecycle === 'active' && d.error !== 'net::ERR_ABORTED')
     void checkErrorDocument(d.tabId,d.documentId)
   if (d.frameId === 0 && d.error === 'net::ERR_ABORTED' && sessions.slots.get(d.tabId)?.deferredExternal)
@@ -480,11 +529,7 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       break
     case 'Target.attachedToTarget': {
       const {sessionId,targetInfo} = params as unknown as Protocol.Target.AttachedToTargetEvent
-      const owner = page.attachChild(sessionId,session,targetInfo.type === 'iframe' ? targetInfo.targetId : undefined)
-      if (!owner) break
-      const child = {tabId:s.tabId,sessionId}
-      void enableNetwork(child).then(() => children(child,owner))
-        .catch(() => { owner.omitted = true })
+      registerChild(s.tabId!,page,sessionId,session,targetInfo.type === 'iframe' ? targetInfo.targetId : undefined)
       break
     }
     case 'Target.detachedFromTarget':

@@ -73,6 +73,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Fixed
 
+- Resume monitoring existing workers and out-of-process frames after a restart or reconnect when the same document is still active. Keep old traffic out of replacement pages.
+
 - Reconnect once on the next eligible page after Chrome disconnects an automatic session. Keep manual retries available and respect cancellation.
 - Retain the active main request through slow responses while keeping the normal expiry for frames and resources.
 

@@ -47,7 +47,7 @@ export function launch(executable:string,profile:string,extension='dist') {
   const child = spawn(executable,[
     '--headless=new','--remote-debugging-pipe','--no-first-run','--no-default-browser-check',
     '--disable-background-networking','--disable-background-timer-throttling','--no-proxy-server',
-    '--host-resolver-rules=MAP fixture.invalid 127.0.0.1, MAP * ~NOTFOUND',
+    '--host-resolver-rules=MAP fixture.invalid 127.0.0.1, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND',
     '--user-data-dir='+profile,'--load-extension='+[resolve(extension),resolve('tests/chrome/iframe-extension')].join(','),
     '--window-size=520,460','--lang=en','about:blank'
   ],{windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']})

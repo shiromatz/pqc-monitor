@@ -103,6 +103,12 @@ export class Page {
   private retired = new Set<string>()
   private history?: DocumentHistory
   private earlyStart?: {frame:string; loader:string; time:number}
+  // Only direct children can arrive before the first frame tree. Nested
+  // discovery starts after their parent session has an owner.
+  private unassigned = new Map<string,string|undefined>()
+  private childExpiry?: ReturnType<typeof setTimeout>
+  private missedChild = false
+  checkChildren?: () => void
   private reload?: {unchanged:()=>Promise<boolean>; timer?:ReturnType<typeof setTimeout>; dialog?:string}
   onReloadDialog?: (open:boolean) => void
   onRollback?: () => void
@@ -194,6 +200,7 @@ export class Page {
   private replace(loader:string, time:number, retain:boolean) {
     this.endReloadWait()
     const old = this.active
+    if (!retain || !old.confirmed) this.discardChildren()
     old.cancelRecovery()
     if (retain && old.confirmed) {
       this.retire(this.previous)
@@ -262,12 +269,14 @@ export class Page {
   }
 
   finish() {
+    this.discardChildren()
     this.endReloadWait()
     this.retire(this.previous)
     this.previous = undefined
     this.active.finish()
   }
   cancelTimers() {
+    this.discardChildren()
     this.endReloadWait()
     this.active.cancelTimers()
     this.previous?.cancelTimers()
@@ -296,11 +305,20 @@ export class Page {
       owner?.commit(frame)
       return
     }
+    if (!initial) this.discardChildren()
     const start = this.earlyStart
     this.earlyStart = undefined
     // Initial attachment can return about:blank after navigation has started.
     if (initial && start?.frame === frame.id && start.loader && start.loader !== frame.loaderId) {
       this.root = frame.id
+      // A real page can also precede a pending navigation. Keep its loader
+      // available for the existing rollback check if the response is a 204.
+      if (this.awaitingChildren && site(frame.url) && !frame.unreachableUrl) {
+        this.previous = this.create(frame.loaderId,Date.now())
+        this.previous.root = frame.id
+        this.previous.confirmed = true
+        this.previous.missingReason = 'lateStart'
+      }
       this.start(start.loader,start.time)
       return
     }
@@ -322,11 +340,15 @@ export class Page {
 
   failedNavigation() {
     this.endReloadWait()
+    // An abort can precede the initial frame tree. Do not bind its pending
+    // loader when Chrome subsequently supplies the still-visible frame.
+    this.earlyStart = undefined
     if (this.previous && !this.active.documentId && !this.active.confirmed) {
       this.retire(this.active)
       this.active = this.previous
       this.previous = undefined
       this.epoch++
+      this.checkChildren?.()
       this.onRollback?.()
     } else {
       this.restoreWorker?.()
@@ -364,9 +386,21 @@ export class Page {
     this.frameOwner(parent)?.frames.set(id,'')
   }
   attachChild(id:string, parentSession:string, frameId?:string) {
-    // Auto-attach can discover the old document's workers or frames before
-    // the first frame tree. Without a known owner, never adopt their traffic.
-    if (!this.displayedDocument.confirmed) return
+    if (this.hasChild(id)) return
+    if (!this.displayedDocument.confirmed) {
+      if (!parentSession && !this.root) {
+        if (this.unassigned.size < limit) this.unassigned.set(id,frameId)
+        else this.missedChild = true
+        this.childExpiry ??= setTimeout(()=>{
+          this.childExpiry = undefined
+          if (this.unassigned.size) this.missedChild = true
+          this.unassigned.clear()
+          this.checkChildren?.()
+        },lifetime)
+      }
+      return
+    }
+    this.unassigned.delete(id)
     // The top-level session is shared while navigation is provisional.
     // Nested sessions and out-of-process frames already have an owner.
     const owner = parentSession ? this.previous?.children.has(parentSession) ? this.previous :
@@ -375,8 +409,25 @@ export class Page {
     owner?.children.add(id)
     return owner?.snapshot
   }
-  hasChild(id:string) { return this.children.has(id) || !!this.previous?.children.has(id) }
+  get awaitingChildren() { return this.unassigned.size>0 || this.missedChild }
+  discardChildren() {
+    clearTimeout(this.childExpiry)
+    this.childExpiry = this.checkChildren = undefined
+    this.unassigned.clear()
+    this.missedChild = false
+  }
+  resolveChildren(accept:boolean, register:(id:string,frameId?:string)=>void) {
+    if (this.missedChild || (!accept && this.unassigned.size)) this.displayed.omitted = true
+    if (accept) for (const [id,frameId] of this.unassigned) register(id,frameId)
+    this.discardChildren()
+  }
+  hasChild(id:string, snapshot?:Snapshot) {
+    const owner = this.children.has(id) ? this.active :
+      this.previous?.children.has(id) ? this.previous : undefined
+    return !!owner && (!snapshot || owner.snapshot===snapshot)
+  }
   detachChild(id:string) {
+    this.unassigned.delete(id)
     this.children.delete(id)
     this.previous?.children.delete(id)
   }

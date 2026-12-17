@@ -544,6 +544,84 @@ test('four early reattachments awaiting responses leave room for a fifth tab',as
   } finally { site.release() }
 })
 
+test('existing worker and cross-site iframe resume after restart, external detach and a 204',async t=>{
+  const {site,id,worker,read,go,update,evaluate,attached} = await start(t)
+  await go('/owner')
+  await worker(`(()=>{
+    const send=chrome.debugger.sendCommand
+    const targets=new Map()
+    globalThis.childTrace={enabled:[],seen:[],lost:0}
+    chrome.debugger.onDetach.addListener(s=>{if(s.tabId===${id}) childTrace.lost++})
+    chrome.debugger.onEvent.addListener((s,m,p)=>{
+      if(s.tabId!==${id} || m!=='Target.attachedToTarget') return
+      targets.set(p.sessionId,p.targetInfo.type)
+      childTrace.seen.push(p.targetInfo.type)
+    })
+    chrome.debugger.sendCommand=function(s,m,...args){
+      const result=send.call(this,s,m,...args)
+      if(s.tabId===${id} && s.sessionId && m==='Network.enable')
+        result.then(()=>childTrace.enabled.push(targets.get(s.sessionId)),()=>{})
+      return result
+    }
+  })()`)
+  await evaluate(`(()=>{
+    window.job=new Worker('/post.js')
+    window.child=document.createElement('iframe')
+    child.src='${site.frameOrigin}/child-frame'
+    document.body.append(child)
+  })()`)
+  const ready=()=>until('both child sessions subscribed',()=>worker(
+    "childTrace.enabled.includes('worker') && childTrace.enabled.includes('iframe')"))
+  const traffic=async()=>{
+    const counts=async()=>{
+      const {rows}=await read()
+      return [site.origin,site.frameOrigin].map(origin=>(rows??[]).filter(r=>
+        r.item.origin===origin && r.item.role==='resource').reduce((n,r)=>n+r.count,0))
+    }
+    const before=await counts(),posts=site.workerRequests,ticks=site.frameRequests
+    await evaluate(`Promise.all([
+      new Promise(resolve=>{job.onmessage=()=>resolve(true);job.postMessage(1)}),
+      new Promise(resolve=>{
+        onmessage=e=>{if(e.source===child.contentWindow && e.data==='done') resolve(true)}
+        child.contentWindow.postMessage('tick','${site.frameOrigin}')
+      })
+    ])`)
+    assert.equal(site.workerRequests,posts+1)
+    assert.equal(site.frameRequests,ticks+1)
+    await until('one new observation from each child',async()=>
+      (await counts()).every((count,i)=>count===before[i]+1))
+    assert.deepEqual(await worker('childTrace.enabled.slice().sort()'),['iframe','worker'])
+  }
+  await ready()
+  await until('iframe loaded',()=>worker(`chrome.webNavigation.getAllFrames({tabId:${id}}).then(fs=>
+    fs.some(f=>f.url==='${site.frameOrigin}/child-frame' && !f.errorOccurred))`))
+  for (const action of ['restart','external','cancel']) {
+    await worker('childTrace.enabled=[];childTrace.seen=[];true')
+    if (action==='external') {
+      await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+      await until('external detach',()=>worker('childTrace.lost===1'))
+    } else {
+      await read({enabled:false})
+      await until('detached',async()=>!await attached())
+      if (action==='cancel') {
+        await update('/held')
+        await until('pending navigation',async()=>site.waiting)
+      }
+      try {
+        await read({enabled:true})
+        await until('existing targets discovered',()=>worker(
+          "childTrace.seen.includes('iframe') && childTrace.seen.includes('worker')"))
+      } finally { site.release(204) }
+    }
+    await ready()
+    await traffic()
+    const d=await read()
+    assert.equal(d.main,undefined)
+    assert.equal(d.omitted,false)
+    t.diagnostic(action+' · one worker POST and one cross-site frame request')
+  }
+})
+
 test('resuming without a frame tree never transfers old iframe and worker traffic',async t=>{
   const {worker,site,go,read,evaluate,update,observed,attached} = await start(t)
   const sibling = await site.sibling()

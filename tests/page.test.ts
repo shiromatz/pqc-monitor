@@ -1249,6 +1249,56 @@ test('unknown children are not inherited by the first committed document',()=>{
   p.finish()
 })
 
+test('initial child IDs survive an aborted move in either frame-tree order and register once',()=>{
+  for (const abortFirst of [true,false]) {
+    const p = new Page(()=>{})
+    p.navigating('root','next',Date.now())
+    p.attachChild('worker','')
+    p.attachChild('worker','')
+    p.attachChild('gone','')
+    p.attachChild('sub','','frame')
+    p.detachChild('gone')
+    if (abortFirst) p.failedNavigation()
+    p.commit(frame('old'),false,true)
+    if (!abortFirst) {
+      assert.equal(p.priorLoader,'old')
+      p.failedNavigation()
+    }
+    assert.equal(p.loader,'old')
+    assert.equal(p.hasChild('worker'),false)
+    const registered:string[] = []
+    p.resolveChildren(true,(id,frameId)=>{
+      assert.equal(p.attachChild(id,'',frameId),p.snapshot)
+      registered.push(id)
+    })
+    assert.deepEqual(registered,['worker','sub'])
+    assert.equal(p.attachChild('worker',''),undefined)
+    assert.equal(p.attachChild('nested','worker'),p.snapshot)
+    assert.equal(p.snapshot.omitted,false)
+    p.finish()
+  }
+})
+
+test('unknown sessions expire or are discarded without transferring gaps across documents',t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const action of ['expire','overflow','reject','reload','restore','stop']) {
+    const p = new Page(()=>{})
+    p.attachChild('first','')
+    if (action==='expire') t.mock.timers.tick(30_000)
+    if (action==='overflow') for (let i=0;i<256;i++) p.attachChild(String(i),'')
+    p.commit(frame('a'),false,true)
+    if (action==='stop') p.cancelTimers()
+    if (action==='reload') p.commit(frame('b'))
+    if (action==='restore') { p.commit(frame('b')); p.commit(frame('a'),true) }
+    let count=0
+    p.resolveChildren(action!=='reject',()=>count++)
+    assert.equal(count,action==='overflow'?256:0)
+    assert.equal(p.snapshot.omitted,['expire','overflow','reject'].includes(action))
+    assert.equal(p.awaitingChildren,false)
+    p.finish()
+  }
+})
+
 test('setup never holds the four attach permits, stop or a newer session hostage', async()=>{
   const setup = Promise.withResolvers<void>()
   const stored = new Set<number>()

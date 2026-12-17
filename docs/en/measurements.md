@@ -64,6 +64,12 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
 
+### Existing workers and frames on 2026-12-17
+
+In Chrome for Testing 144 and 159 we compared `af53fdb` with the child registration fix. A page already had a dedicated worker and a cross-site iframe on a separate debugger session. After each of three stop/resume cycles and one automatic reconnection triggered by an unregistered external scheme, we sent ten requests from each child. In each browser, the server received 40 requests per child per build. The monitor recorded 0 of 40 for each child before the fix and 40 of 40 afterwards. The test used fresh requests only.
+
+A separate regression case checked a cancelled navigation with a 204 response. Both children still reported traffic. The completed-navigation case kept the destination clear of old traffic. Unit tests simulated the expiry and capacity limits.
+
 ### New tab comparison on 2026-12-17
 
 We compared the Phase 26-A build (`7cd863c`) with early `Network.enable` in Phase 26-B. Both used the packaged extension with a running worker in headless Chrome for Testing on Windows. For each Chrome version we ran ten pairs of fresh profiles, reversing the build order after each pair. Each profile opened ten active tabs per nominal delay with `tabs.create`, interleaving the delays. Each cell shows the counts before → after per 100 new tabs. The certificate column counts classical estimates for the local HTTPS fixture.
