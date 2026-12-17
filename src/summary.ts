@@ -14,17 +14,24 @@ export type Summary = ReturnType<typeof summarize>
 // This bounded history belongs to one tab, independent of debugger lifetime.
 export class DocumentHistory {
   private entries = new Map<string,Summary>()
+  private changed?: (summaries:Summary[])=>void
+
+  constructor(saved:Summary[] = [], changed?:(summaries:Summary[])=>void) {
+    this.changed = changed
+    for (const item of saved.slice(-3)) this.entries.set(item.documentId,item)
+  }
 
   remember(documentId:string, main:Observation) {
     if (main.context.evidence !== 'network') return
     this.entries.delete(documentId)
     this.entries.set(documentId,summarize(documentId,main))
     if (this.entries.size > 3) this.entries.delete(this.entries.keys().next().value!)
+    this.changed?.([...this.entries.values()])
   }
 
   take(documentId:string) {
     const entry = this.entries.get(documentId)
-    this.entries.delete(documentId)
+    if (this.entries.delete(documentId)) this.changed?.([...this.entries.values()])
     return entry
   }
 }

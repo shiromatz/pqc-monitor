@@ -9,7 +9,7 @@ type Model = Partial<Snapshot> & {running?:boolean; pending?:boolean; loading?:b
 async function start(t:TestContext) {
   const path = process.env.CHROME_PATH
   assert.ok(path)
-  const {site,attach} = await startFixture(t,path)
+  const {site,attach,send} = await startFixture(t,path)
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
   await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))
@@ -35,7 +35,7 @@ async function start(t:TestContext) {
   const evaluate = (expression:string)=>command('Runtime.evaluate',{expression,userGesture:true,awaitPromise:true,returnByValue:true})
   await until('attached',attached)
   await until('ready',async()=>!(await read()).loading)
-  return {id,site,worker,control,read,attach,attached,waitForTitle,update,observed,go,command,evaluate}
+  return {id,site,worker,control,read,attach,send,attached,waitForTitle,update,observed,go,command,evaluate}
 }
 
 test('earlier same-origin HTTP/1.1 connections permit only a matching classical server-key estimate',async t=>{
@@ -133,6 +133,60 @@ test('reconnection preserves both the retained result and earlier BFCache entrie
     assert.deepEqual(d.rows,[])
     await waitForTitle('historyResult')
   }
+})
+
+test('back from a disconnected foreign frame restores both earlier documents by ID',async t=>{
+  const {id,go,control,read,evaluate,attached,waitForTitle} = await start(t)
+  const first = await go('/history/first')
+  await evaluate('true')
+  const second = await go('/history/second')
+  await evaluate('true')
+  await go('/late-embed')
+  await evaluate("setTimeout(()=>window.dispatchEvent(new Event('embed')),0);true")
+  await until('foreign frame disconnection',async()=>!await attached() && (await read()).issue==='disconnected')
+  for (const expected of [second,first]) {
+    await control(`chrome.tabs.goBack(${id})`)
+    await until('reattached after back',attached)
+    const model = await until('matching restored assessment',async()=>{
+      const d = await read()
+      return !d.loading && d.restored && d.main?.at===expected.main?.at && d
+    })
+    assert.equal((await evaluate('window.persisted') as {result:{value:boolean}}).result.value,true)
+    assert.equal(model.issue,undefined)
+    assert.deepEqual(model.main?.axes,expected.main?.axes)
+    assert.equal(model.main?.connectionId,undefined)
+    await waitForTitle('historyResult')
+  }
+})
+
+test('history survives chrome://version and worker shutdown and clears on tab close',async t=>{
+  const {id,go,control,read,worker,send,attach,evaluate,attached,waitForTitle} = await start(t)
+  const original = await go('/history/away')
+  await evaluate('true')
+  const history = ()=>control(`chrome.storage.session.get('history.${id}').then(s=>s['history.${id}'])`)
+  await control(`chrome.tabs.update(${id},{url:'chrome://version/'}).then(()=>true)`)
+  await until('unmonitored internal page',async()=>!await attached() && (await read()).issue==='outside')
+  const saved = await until('tab history',history)
+  assert.doesNotMatch(JSON.stringify(saved),/fixture\.invalid|connectionId|fingerprint|certs|rows|origin|https?:/)
+  await worker.detach()
+  await until('idle worker shutdown',async()=>{
+    await wait(500)
+    return !(await send('Target.getTargets')).targetInfos.some(info=>info.type==='service_worker' && info.url.endsWith('/monitor.js'))
+  },60_000)
+  await control(`chrome.tabs.goBack(${id})`)
+  const fresh = await attach('service_worker','/monitor.js')
+  await until('history after worker restart',async()=>{
+    const d = await read()
+    return !d.loading && d.restored && d.main?.at===original.main?.at && await attached()
+  })
+  assert.equal(await fresh(`chrome.debugger.sendCommand({tabId:${id}},'Runtime.evaluate',
+    {expression:'window.persisted'}).then(r=>r.result.value)`),true)
+  assert.deepEqual((await read()).main?.axes,original.main?.axes)
+  await waitForTitle('historyResult')
+  await go('/after-back')
+  await until('history saved again',history)
+  await control(`chrome.tabs.remove(${id})`)
+  await until('history removed',async()=>!await history())
 })
 
 test('iframe and worker created during navigation stay with the displayed document',async t=>{

@@ -10,10 +10,11 @@ export interface Driver {
   icon(id: number, value: Icon, estimated?: boolean, label?:string): Promise<void>
   save(enabled: boolean, manual: boolean): Promise<void>
   saveSummary?(id:number, summary?:Summary): Promise<void>
+  saveHistory?(id:number, history:Summary[]): Promise<void>
   saveProblem?(id:number, problem?:ConnectionProblem, retry?:RetryState): Promise<void>
   activeDocument?(id:number):Promise<string | undefined>
 }
-type Retained = {documentId:string; main:Observation}
+type Retained = {documentId:string; main:Observation; historical?:boolean}
 const maxImmediate = 3
 const minute = 60_000
 export type RetryState = {documentId?:string; attempts:number[]; due?:number; resumed?:number}
@@ -56,6 +57,7 @@ export class Sessions {
   enabled = false
   manual = false
   slots = new Map<number, Slot>()
+  private histories = new Map<number,DocumentHistory>()
   private work = new Map<number,Promise<void>>()
   private waiting: (() => void)[] = []
   private background: (() => void)[] = []
@@ -64,6 +66,40 @@ export class Sessions {
   private saving = Promise.resolve()
 
   constructor(driver: Driver) { this.driver = driver }
+
+  history(id:number, saved?:Summary[]) {
+    let history = this.histories.get(id)
+    if (!history) {
+      const save = this.driver.saveHistory
+      history = new DocumentHistory(saved, entries=>{
+        if (save && this.histories.get(id)===history) void this.serial(id,()=>save(id,entries))
+      })
+      this.histories.set(id,history)
+    }
+    return history
+  }
+
+  private forgetHistory(id:number) {
+    const save = this.driver.saveHistory
+    if (this.histories.delete(id) && save) return this.serial(id,()=>save(id,[]))
+    return Promise.resolve()
+  }
+
+  close(id:number) {
+    void this.remove(id,true)
+    void this.forgetHistory(id)
+  }
+
+  // An ineligible page owns no debugger. Keep only this tab's bounded history.
+  suspend(id:number) {
+    const slot = this.slots.get(id)
+    if (slot && !slot.once) {
+      const {documentId,snapshot,settled} = slot.page.displayedDocument
+      if (documentId && settled && snapshot.main) slot.tab.history.remember(documentId,snapshot.main)
+      else if (slot.retained) slot.tab.history.remember(slot.retained.documentId,slot.retained.main)
+    }
+    return this.remove(id)
+  }
 
   private serial(id: number, task: () => Promise<void>) {
     const next = (this.work.get(id) ?? Promise.resolve()).then(task).catch(() => {})
@@ -77,6 +113,7 @@ export class Sessions {
     if (this.slots.get(id) !== slot) return
     const main = slot.page.displayed.main ?? slot.retained?.main
     const label = slot.once && slot.problem && main ? 'recheckFailed' :
+      slot.retained?.historical ? 'historyResult' :
       slot.retained ? slot.problem ? 'disconnectedResult' : 'reconnectedResult' :
       slot.page.displayed.restored ? 'historyResult' : undefined
     const icon = !main && slot.once === 'finished' && !slot.problem ? 'neutral' : iconFor(main)
@@ -128,6 +165,7 @@ export class Sessions {
   restoreProblem(id:number, problem:ConnectionProblem, retry?:RetryState) {
     if (!this.enabled || this.manual || this.slots.has(id)) return
     const tab = newTab()
+    tab.history = this.history(id)
     if (retry) Object.assign(tab,retry)
     const slot:Slot = {tab,page:new Page(()=>{}),owned:false,problem,retryOnCommit:retriesOnNavigation(problem)}
     this.slots.set(id,slot)
@@ -172,10 +210,15 @@ export class Sessions {
   }
 
   // The CDP result and webNavigation commit may arrive in either order.
-  committed(id:number, documentId:string) {
+  committed(id:number, documentId:string, origin = '') {
     const slot = this.slots.get(id)
     if (!slot) return
     const changed = slot.tab.documentId !== documentId
+    // Chrome can restore a document while CDP is unavailable. The active
+    // top-level commit supplies its identity even before the next attach.
+    const historical = changed && origin && !slot.once &&
+      (slot.problem || slot.early || slot.reconnected || !slot.tab.documentId) ?
+      slot.tab.history.take(documentId) : undefined
     if (changed) {
       slot.tab.documentId = documentId
       resetRetries(slot.tab)
@@ -188,6 +231,7 @@ export class Sessions {
       const clear = this.driver.saveSummary
       if (clear) void this.serial(id,() => clear(id))
     }
+    if (historical) slot.retained = {documentId,main:fromSummary(historical,origin),historical:true}
     if (slot.problem && !slot.once) {
       if (changed && slot.retryOnCommit && retriesOnNavigation(slot.problem)) void this.retry(id,'navigation')
       else this.repaint(id)
@@ -363,6 +407,7 @@ export class Sessions {
     if (!this.enabled || this.manual !== once) return Promise.resolve()
     // A slot exists while attach and Network.enable are still pending.
     if (this.slots.has(id)) return this.work.get(id) ?? Promise.resolve()
+    if (!once) tab.history = this.history(id)
     const page:Page = new Page(() => {
       void this.paint(id,slot)
       if (page.settled || page.snapshot.issue) this.finish(id,slot,page.snapshot.issue)
@@ -447,6 +492,7 @@ export class Sessions {
     this.enabled = enabled
     this.saving = this.saving.catch(() => {}).then(() => this.driver.save(enabled,manual))
     const jobs = enabled && !changed ? [] : [...this.slots.keys()].map(id => this.remove(id))
+    if (!enabled || changed) for (const id of this.histories.keys()) jobs.push(this.forgetHistory(id))
     await Promise.all([this.saving,...jobs])
   }
 }

@@ -28,7 +28,7 @@ Monitoring starts automatically in regular windows. Chrome displays a debugging 
 | `tabs` | Identify eligible existing and new tabs and the active tab for the popup. |
 | `webNavigation` | Track top-level navigation, committed document IDs, and load failures. |
 | `https://*/*` | Check site access before looking up the HTTPS certificate chain. The optional test build also requests `webRequest` to match response fingerprints. |
-| `storage` | Save monitoring preferences locally. Keep debugger state, retry times and document summaries for one-time checks and disconnected tabs in session storage, keyed by tab ID. |
+| `storage` | Save monitoring preferences locally. Keep debugger state, retry times, one-time and disconnected assessments, and up to three recent document summaries per tab in session storage. |
 | `alarms` | Wake the worker once to retry after the rate limit expires. |
 
 The extension analyzes traffic locally. It has no telemetry, remote analysis service, or remote code. See [data handling](architecture.md#data-handling) for retention limits.

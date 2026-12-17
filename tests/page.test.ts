@@ -107,6 +107,36 @@ test('history requires an exact document ID and a BFCache signal in either order
   }
 })
 
+test('session history stays bounded and isolated by tab and committed document',async()=>{
+  const store = new Map<number,Summary[]>()
+  const s = new Sessions({attach:async()=>{},detach:async()=>{},configure:async()=>{},icon:async()=>{},
+    save:async()=>{},saveHistory:async(id,items)=>{store.set(id,items)}})
+  await s.set(true)
+  const p = page()
+  p.request('',request('a'))
+  p.response('',liveResponse('a'))
+  for (const doc of ['old','one','two','three']) s.history(1).remember(doc,p.snapshot.main!)
+  await s.watch(1)
+  assert.deepEqual(store.get(1)?.map(item=>item.documentId),['one','two','three'])
+  assert.doesNotMatch(JSON.stringify(store.get(1)),/origin|example.org|connectionId|certs|rows|private/)
+  await s.suspend(1)
+  await s.watch(2)
+  s.committed(2,'two','https://example.org')
+  assert.equal(s.slots.get(2)?.retained,undefined)
+  await s.watch(1)
+  s.committed(1,'new','https://example.org')
+  assert.equal(s.slots.get(1)?.retained,undefined)
+  await s.suspend(1)
+  s.restoreProblem(1,'disconnected')
+  s.committed(1,'two','https://example.org')
+  await s.watch(1)
+  assert.equal(s.slots.get(1)?.retained?.historical,true)
+  await s.suspend(1)
+  await s.set(true,true)
+  assert.deepEqual(store.get(1),[])
+  p.cancelTimers()
+})
+
 test('an uncommitted download, no-content response or cancellation preserves the live document', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   const p = page()
