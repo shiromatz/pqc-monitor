@@ -1,6 +1,6 @@
 import type { Protocol } from 'devtools-protocol'
 import { Page, site } from './page.ts'
-import { icons, iconTitle, type Icon } from './presentation.ts'
+import { canReconnect, icons, iconTitle, type Icon } from './presentation.ts'
 import { Sessions } from './sessions.ts'
 import { FaviconHold } from './favicon.ts'
 import type { Summary } from './summary.ts'
@@ -84,7 +84,8 @@ function setAction(tabId: number, value: Icon, estimated = false) {
 }
 
 declare const ENABLE_SECURITY_INFO: boolean
-// Debugger ownership uses bare tab IDs. Detaching must leave results intact.
+// Bare tab IDs store true for owned debuggers or a disconnected state.
+// Detaching must leave one-time results intact.
 const summaryKey = (id:number) => 'summary.'+id
 function saveSummary(id:number, summary?:Summary) {
   const key = summaryKey(id)
@@ -125,11 +126,13 @@ const sessions = new Sessions({
   },
   icon: setAction,
   saveSummary,
+  saveProblem: (id,problem) => problem ? chrome.storage.session.set({[String(id)]:problem}) :
+    chrome.storage.session.remove(String(id)),
   save: (enabled,manual) => chrome.storage.local.set({enabled,manual})
 })
 function current(id:number) {
   const slot = sessions.slots.get(id)
-  return slot?.once === 'finished' ? undefined : slot?.page
+  return slot?.once === 'finished' || slot?.problem ? undefined : slot?.page
 }
 function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl || tab.url) {
   if (tab.id === undefined) return
@@ -156,7 +159,7 @@ async function scan(priority?: number) {
     }
     // A target can also belong to DevTools. Never detach or take over that session.
     let owned = false
-    if (stored[String(t.id)] && attached.has(t.id) && !sessions.slots.has(t.id)) {
+    if (stored[String(t.id)] === true && attached.has(t.id) && !sessions.slots.has(t.id)) {
       owned = await send({tabId:t.id},'Page.getFrameTree').then(() => true,() => false)
     }
     if (sessions.enabled && !sessions.manual && !t.discarded && site(t.pendingUrl || t.url)) {
@@ -170,12 +173,20 @@ async function scan(priority?: number) {
 }
 
 let canceled = false
-const ready = chrome.storage.local.get({enabled:true,manual:false}).then(async s => {
+const ready = Promise.all([
+  chrome.storage.local.get({enabled:true,manual:false}),
+  chrome.storage.session.get(null).catch(() => ({}))
+]).then(async ([s,stored]) => {
   sessions.manual = !!s.manual
   sessions.enabled = !!s.enabled && !canceled
-  if (!sessions.enabled || !sessions.manual) return
+  if (!sessions.enabled) return
+  if (!sessions.manual) {
+    for (const [key,value] of Object.entries(stored)) {
+      if (canReconnect(value)) sessions.restoreProblem(Number(key),value)
+    }
+    return
+  }
   // Restore before either the startup scan or a popup can reset the icon.
-  const stored = await chrome.storage.session.get(null).catch(() => ({}))
   await Promise.all(Object.entries(stored).map(async ([key,value]) => {
     if (!key.startsWith('summary.')) return
     const id = Number(key.slice('summary.'.length))
@@ -217,12 +228,11 @@ chrome.webNavigation.onBeforeNavigate.addListener(d => {
     leavingSnapshot.add(slot.page)
     return
   }
-  const page = current(d.tabId)
   if (!site(d.url)) {
     void sessions.remove(d.tabId)
-  } else if (!page) {
+  } else if (!slot) {
     void ready.then(() => chrome.tabs.get(d.tabId)).then(t => targetTab(t,d.url)).catch(() => {})
-  } else page.beforeNavigate(d.timeStamp)
+  } else sessions.beforeNavigate(d.tabId,d.timeStamp)
 })
 chrome.webNavigation.onCommitted.addListener(d => {
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
@@ -232,6 +242,7 @@ chrome.webNavigation.onCommitted.addListener(d => {
     void ready.then(() => {
       const restored = sessions.slots.get(d.tabId)
       if (restored?.summaryOnly && restored.page.documentId !== d.documentId) void sessions.remove(d.tabId)
+      if (restored?.problem === 'disconnected' && site(d.url)) sessions.committed(d.tabId,d.documentId)
     })
     return
   }

@@ -145,6 +145,58 @@ test('superseded failures cannot restore a different document or mask a committe
   } finally { p.finish() }
 })
 
+test('only the active main request survives a slow response, including optional webRequest matching', t => {
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1e12})
+  const wait = (seconds:number) => {
+    for (let n=0;n<seconds;n++) t.mock.timers.tick(1000)
+  }
+  for (const seconds of [20,40]) {
+    const p = page(true)
+    p.request('',request('b'))
+    p.web.begin('main',url,Date.now(),true)
+    p.request('',request('b','asset','Fetch'))
+    p.frames.set('child','sub')
+    p.request('',{...request('sub','child'),frameId:'child'})
+    wait(seconds)
+    assert.equal(p.snapshot.omitted,seconds===40)
+    p.web.headers('main',url,Date.now(),200,{certificates:[],state:'broken'})
+    if (seconds===40) p.commit(frame('b'))
+    p.response('',liveResponse('b'))
+    if (seconds===20) p.commit(frame('b'))
+    t.mock.timers.tick(250)
+    assert.equal(p.snapshot.main?.context.evidence,'network')
+    assert.equal(p.snapshot.main?.context.broken,true)
+    assert.ok(!p.snapshot.main?.responseOnly)
+    p.response('',response('b','asset'))
+    p.response('',{...response('sub','child'),frameId:'child'})
+    assert.equal(p.snapshot.rows.length,seconds===20 ? 2 : 0)
+    p.finish()
+  }
+})
+
+test('a cancelled or superseded slow navigation cannot replace the live assessment', t => {
+  t.mock.timers.enable({apis:['Date','setTimeout'],now:1e12})
+  const p = page()
+  navigation(p)
+  p.commit(frame('b'))
+  const visible = p.snapshot.main
+  p.request('',request('c','cancelled'))
+  t.mock.timers.tick(40_000)
+  p.failed('','cancelled')
+  assert.equal(p.snapshot.main,visible)
+  p.request('',request('d','first'))
+  t.mock.timers.tick(40_000)
+  p.request('',request('e','next'))
+  p.response('',response('d','first'))
+  p.response('',response('c','cancelled'))
+  assert.equal(p.displayed.main,visible)
+  p.response('',response('e','next','P-256'))
+  p.commit(frame('e'))
+  assert.equal(p.snapshot.main?.axes.group.name,'P-256')
+  assert.equal(p.snapshot.omitted,false)
+  p.finish()
+})
+
 test('a delayed main request can still match its current loader but not a retired document', () => {
   const p = page()
   try {
@@ -719,6 +771,78 @@ test('retry is explicit, limited to one conflicted tab and respects cancellation
   assert.equal(s.enabled,false)
   assert.deepEqual(attempts,[1,2,1,1,1])
   assert.deepEqual(released,[2])
+})
+
+test('target_closed retries once on a later document, then requires an explicit retry on failure', async()=>{
+  const attempts:number[] = []
+  const changes:(string|undefined)[] = []
+  let fail = false
+  const driver:Driver = {
+    attach:async id=>{ attempts.push(id); if (fail) throw Error('restricted') },
+    configure:async(_,p)=>p.commit(frame('a')), detach:async()=>{}, icon:async()=>{},save:async()=>{},
+    saveProblem:async(_,problem)=>{changes.push(problem)}
+  }
+  const s = new Sessions(driver)
+  await s.set(true)
+  await s.watch(1)
+  await s.detached(1,'target_closed')
+  s.committed(1,'same-navigation')
+  await s.watch(1)
+  assert.equal(s.slots.get(1)?.problem,'disconnected')
+  assert.deepEqual(changes,['disconnected'])
+  s.beforeNavigate(1,Date.now())
+  await s.watch(1)
+  assert.deepEqual(attempts,[1])
+  fail = true
+  s.committed(1,'second')
+  await Promise.all([s.watch(1),s.watch(1)])
+  assert.equal(s.slots.get(1)?.problem,'reconnectFailed')
+  s.beforeNavigate(1,Date.now())
+  s.committed(1,'third')
+  await s.watch(1)
+  assert.deepEqual(attempts,[1,1])
+  assert.equal(changes.at(-1),'reconnectFailed')
+  fail = false
+  await s.retry(1)
+  assert.equal(s.slots.get(1)?.owned,true)
+  assert.deepEqual(attempts,[1,1,1])
+  await s.detached(1,'target_closed')
+  await s.set(false)
+  s.committed(1,'after-stop')
+  assert.deepEqual(attempts,[1,1,1])
+  assert.equal(changes.at(-1),undefined)
+})
+
+test('restoring a disconnected tab never reattaches on popup reads or after user cancellation', async()=>{
+  const attempts:number[] = []
+  const s = new Sessions({
+    attach:async id=>{attempts.push(id)},detach:async()=>{},configure:async(_,p)=>p.commit(frame('a')),
+    icon:async()=>{},save:async()=>{}
+  })
+  await s.set(true)
+  s.restoreProblem(1,'disconnected')
+  s.restoreProblem(2,'reconnectFailed')
+  s.restoreProblem(3,'conflict')
+  await Promise.all([s.watch(1),s.watch(2),s.watch(3)])
+  assert.deepEqual(attempts,[])
+  for (const id of [1,2,3]) s.committed(id,'new')
+  await s.watch(1)
+  assert.deepEqual(attempts,[1])
+  await s.detached(1,'target_closed')
+  assert.equal(s.slots.get(1)?.problem,'reconnectFailed')
+  await s.retry(1)
+  await s.detached(1,'canceled_by_user')
+  s.beforeNavigate(1,Date.now())
+  s.committed(1,'later')
+  assert.deepEqual(attempts,[1,1])
+  assert.equal(s.enabled,false)
+  await s.set(true,true)
+  await s.inspect(4,async()=>{await s.detached(4,'target_closed')})
+  assert.equal(s.slots.get(4)?.problem,'inspectionDisconnected')
+  s.committed(4,'manual')
+  await s.watch(4)
+  assert.deepEqual(attempts,[1,1,4])
+  await s.set(false)
 })
 
 test('switching back to automatic waits for the network listener and reinspection keeps both tabs attached', async () => {

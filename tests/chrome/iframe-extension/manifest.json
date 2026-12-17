@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Local iframe test fixture",
+  "version": "1.0",
+  "content_scripts": [
+    {"matches": ["https://fixture.invalid/embedded"], "js": ["embed.js"]}
+  ],
+  "web_accessible_resources": [
+    {"resources": ["frame.html"], "matches": ["https://fixture.invalid/*"]}
+  ]
+}

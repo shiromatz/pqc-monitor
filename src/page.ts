@@ -408,13 +408,27 @@ class DocumentCapture {
     this.matchExpiry = setTimeout(() => this.clearMatch(),lifetime)
   }
 
+  private get pendingMain() {
+    const req = this.mainRequest ? this.pending.get(this.mainRequest) : undefined
+    return req?.main && req.loader === this.loader ? req : undefined
+  }
+
   scheduleExpiry() {
     if (this.expiry) return
+    // An in-flight top-level navigation owns one request until it responds,
+    // fails or is retired. Do not wake every three seconds just for that entry.
+    if (!this.web.entries.size && this.pending.size === (this.pendingMain ? 1 : 0)) return
     this.expiry = setTimeout(() => {
       this.expiry = undefined
       const now = Date.now()
-      this.web.expire(now)
-      for (const [id,req] of this.pending) if (now - req.start > lifetime) {
+      const main = this.pendingMain
+      this.web.expire(now,main)
+      for (const [id,req] of this.pending) {
+        if (req === main) continue
+        // A commit can precede the CDP response. Give that response time
+        // to arrive even if the server already took longer than the limit.
+        const start = req.main ? Math.max(req.start,this.confirmedAt) : req.start
+        if (now - start <= lifetime) continue
         this.pending.delete(id)
         this.snapshot.omitted = true
       }
@@ -434,6 +448,7 @@ class DocumentCapture {
     this.root = frame.id
     this.confirmed = true
     this.confirmedAt = Date.now()
+    this.scheduleExpiry()
     if (frame.unreachableUrl) {
       this.favicon?.release()
       if (initial) this.missingReason = 'failed'

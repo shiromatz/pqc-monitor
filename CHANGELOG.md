@@ -37,6 +37,9 @@ The manifest and package currently use version `0.1.0`.
 
 ### Fixed
 
+- Reconnect once on the next eligible page after Chrome disconnects an automatic session. Keep manual retries available and respect cancellation.
+- Retain the active main request through slow responses while keeping the normal expiry for frames and resources.
+
 - Restore the main assessment and observation time for the same document after the extension worker stops. Save only a one-time summary in session storage.
 - Restore the previous observation and allow another check when the user cancels Chrome's leave prompt during automatic monitoring.
 

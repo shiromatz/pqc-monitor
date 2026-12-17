@@ -33,6 +33,8 @@ npm run test:chrome
 
 The test starts a loopback HTTPS server, creates temporary keys and adds a test CA scoped to the fixture in a fresh Chrome profile. It leaves the system trust store alone. The profile format is specific to Chrome, so check the [fixture setup](tests/chrome/site.ts) when updating the pinned browser and archive checksum. The test removes its temporary directory on teardown. Do not publish that directory if a run is interrupted.
 
+The test browser also loads a [local test extension](tests/chrome/iframe-extension) that embeds its own frame only on the fixture's `/embedded` page. This exercises a real debugger disconnect. Allow time for a 40-second response delay and a separate idle worker shutdown.
+
 ## Propose a change
 
 - Explain which observation or user action changes. For a new algorithm mapping, cite the specification and distinguish the TLS signature scheme from certificate algorithms.

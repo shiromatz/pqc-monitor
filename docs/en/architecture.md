@@ -81,7 +81,7 @@ An overlapping response on a different connection during the two reads can only 
 
 ## Data handling
 
-New tabs can attach as soon as the monitoring preference is available. They take priority over queued startup tabs. The worker sends `Network.enable` first and requests Page events and the frame tree in parallel. A matching active loader ID takes precedence over clock skew.
+New tabs can attach as soon as the monitoring preferences and session state are available. They take priority over queued startup tabs. The worker sends `Network.enable` first and requests Page events and the frame tree in parallel. A matching active loader ID takes precedence over clock skew.
 
 If `Network.requestWillBeSent` is missing, a top-level `Document` response can still match the committed page by frame ID, loader ID and URL excluding the fragment. The monitor keeps the matching key in memory for up to 30 seconds. It requires a connection ID and response time for direct network evidence. It never invents a request time for certificate matching. Only a known main navigation with both certificate captures can yield an estimate. Restored pages, cached responses and service worker responses cannot establish a new network result.
 
@@ -93,7 +93,9 @@ When the extension worker restarts, it checks the active top frame’s document 
 
 For an explicit HTTPS check with site access the extension requests [Network.setBypassServiceWorker](https://chromedevtools.github.io/devtools-protocol/tot/Network/#method-setBypassServiceWorker) on that tab. It requests restoration on the main response or commit, cancellation, a change of origin or permissions, failure, or a 15-second timeout. Ordinary reloads leave service worker routing alone. A worker response can carry the script's TLS information even when Chrome reports a network source. The popup explains the source and suppresses those TLS details.
 
-The extension does not request or log response bodies, cookies, or authorization headers. URLs used for matching remain in memory until matching or expiry. Pending requests are limited to 256 per API per document and expire after about 30 seconds. Certificate comparisons wait up to 3 seconds. Raw DER is discarded after analysis. Each certificate set is limited to 12 entries, and other traffic to 60 groups. A new document commit, stopping, and tab closure clear the previous observations.
+After a `target_closed` notification in automatic mode, the extension waits for a subsequent top-level navigation to commit in that tab before trying one attachment. It records the connection state in session storage so a worker restart or popup read cannot trigger a retry. A failed attempt requires a manual retry. A `canceled_by_user` notification still stops monitoring. Reconnecting never reloads the document or supplies TLS evidence for an earlier response.
+
+The extension does not request or log response bodies, cookies, or authorization headers. Matching URLs stay in memory. Pending requests are limited to 256 per API per document. Frames and resources expire after about 30 seconds. One active main request and its optional webRequest match can outlive that limit until a response, failure or replacement navigation. If the document commits first, the pending CDP request has a 30-second window after commit for a delayed response event. Certificate comparisons wait up to 3 seconds. Raw DER is discarded after analysis. Each certificate set is limited to 12 entries, and other traffic to 60 groups. A new document commit, stopping, and tab closure clear the previous observations.
 
 For tabs and attached child targets, the monitor sets both [CDP network buffer limits](https://github.com/ChromeDevTools/devtools-protocol/blob/master/pdl/domains/Network.pdl#L994-L1001) to zero (`maxTotalBufferSize` and `maxResourceBufferSize`). The monitor needs TLS metadata and certificates, so it never requests buffered response bodies. It sets `maxPostDataSize` to one byte because [Blink treats zero as unlimited](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/core/inspector/inspector_network_agent.cc#L1393-L1406). Very short POST bodies can still appear in events. The extension ignores them. These settings apply to the debugger session. They leave the page’s data stream and Chrome’s HTTP cache policies unchanged.
 
@@ -235,13 +237,13 @@ Chrome's [diagnostic](https://chromium.googlesource.com/chromium/src/+/25e6f1fd8
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 37 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 41 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, delayed and superseded requests, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
 The [CI workflow](../../.github/workflows/ci.yml) runs the standard build in a separate browser test after the Node.js tests. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
 
-On Windows, all nine [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
+On Windows, all eleven [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
 
 - A tab and a dedicated worker both used the configured network limits. Chrome omitted the 1 KiB POST payloads from the observed events while both responses reached the page and appeared in the traffic count.
 - An attachment response and HTTP 204 and 205 kept the original observation and subsequent resource tracking. Chrome denied downloads for this test, so it did not check file saving.
@@ -252,6 +254,8 @@ On Windows, all nine [browser cases](../../tests/chrome/smoke.ts) passed locally
 - An on-demand check detached the debugger, kept the result on HTTP 204 and cleared it on the next document commit.
 - A debugger session opened from the extension’s control page blocked a second attachment. After we released the first session, **Reconnect this tab** restored monitoring without a reload. The next navigation produced a secure observation.
 - With the test debugger detached from the extension worker, the worker stopped after 30.3 seconds. Reopening the popup restored the same four cells, observation time, authentication and overall verdicts, and toolbar title. A download and HTTP 204 and 205 left the document in place. Reloading the same URL cleared the summary.
+- A second extension embedded its own iframe. Chrome reported `target_closed`. HTTP 204 caused no new attachment. The next page triggered exactly one attachment without a reload. New resource requests were observed, and an explicit check captured the missed main response on a new load.
+- The server waited 40 seconds before returning the main response. The extension matched it to the original request, reported secure network evidence and estimated the certificate chain.
 
 In a separate local TLS 1.2 test with the same browser, `TLS_RSA_WITH_AES_128_GCM_SHA256` and `TLS_RSA_WITH_AES_128_CBC_SHA` both showed red for static RSA. The cipher cell was green for GCM and yellow for CBC. For `TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`, Chrome reported X25519 and an RSA-PSS signature. Only the cipher cell was yellow.
 

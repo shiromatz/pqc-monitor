@@ -56,6 +56,7 @@ export async function startSite(dir:string) {
       return res.end()
     }
     if (path === '/slow') await wait(400)
+    if (path === '/slow-main') await wait(40_000)
     if (path === '/hold.png') { image = res; return }
     if (path === '/post.js') {
       return res.writeHead(200,{'Content-Type':'text/javascript'}).end(`

@@ -102,7 +102,16 @@
     "message": "The page or its connection could not be read."
   },
   "conflict": {
-    "message": "Could not monitor this tab. Close DevTools or any other debugger for this tab and try again."
+    "message": "Chrome could not start monitoring this tab. If DevTools or another debugger is blocking the connection, close it and try again."
+  },
+  "disconnected": {
+    "message": "Monitoring was disconnected. The extension will try once to reconnect when you open the next eligible page in this tab."
+  },
+  "reconnectFailed": {
+    "message": "Automatic reconnection failed. Try reconnecting this tab manually on a page that Chrome allows the extension to monitor."
+  },
+  "inspectionDisconnected": {
+    "message": "Chrome disconnected the debugger during the check. Try again on a page that allows monitoring."
   },
   "retryTab": {
     "message": "Reconnect this tab"

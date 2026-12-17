@@ -16,6 +16,10 @@ interface WebEntry extends RequestKey {
 export const lifetime = 30_000
 export const limit = 256
 const tolerance = 150
+function sameRequest(w:WebEntry, key:RequestKey) {
+  return w.main === key.main && w.url === key.url && w.step === key.step &&
+    Math.abs(w.start - key.start) <= tolerance
+}
 
 // One instance per tab & navigation. IDs are only compared within their own API.
 export class Collector {
@@ -46,9 +50,7 @@ export class Collector {
   match(key: RequestKey, time: number, status: number, doc?: string) {
     const missing = (reason: string) => ({chain:noChain(reason), state:''})
     if (this.overflow || key.ambiguous) return missing('ambiguous')
-    const candidates = [...this.entries].filter(([,w]) =>
-      w.main === key.main && w.url === key.url && w.step === key.step &&
-      Math.abs(w.start - key.start) <= tolerance)
+    const candidates = [...this.entries].filter(([,w]) => sameRequest(w,key))
     if (candidates.length !== 1) return missing(candidates.length ? 'ambiguous' : 'noInfo')
     const [id, w] = candidates[0]
     if (w.ambiguous || (!w.main && (!doc || doc !== w.documentId))) return missing('ambiguous')
@@ -59,8 +61,12 @@ export class Collector {
     return w.info
   }
 
-  expire(now: number) {
+  expire(now: number, main?:RequestKey) {
     for (const [id,w] of this.entries) {
+      // Keep the optional webRequest match for a slow main document. After
+      // headers arrive the comparison still has its normal short deadline.
+      if (w.main && (w.headersAt ? now - w.headersAt <= 3000 :
+          main && !w.ambiguous && sameRequest(w,main))) continue
       if (now - w.start > lifetime || (w.headersAt && now - w.headersAt > 3000)) this.entries.delete(id)
     }
   }

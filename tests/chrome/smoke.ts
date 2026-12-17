@@ -278,8 +278,65 @@ test('built extension in Chrome for Testing',{timeout:150_000},async t=>{
     assert.equal((await go('/after-retry')).main?.context.secure,true)
   })
 
+  await t.test('a foreign extension frame disconnects monitoring until the next document commits',async t=>{
+    await worker(`(()=>{
+      const original=chrome.debugger.attach
+      const trace=globalThis.reconnectTrace={attempts:0,reasons:[],commits:0}
+      chrome.debugger.attach=function(target,...args){
+        if(target.tabId===${id}) trace.attempts++
+        return original.call(this,target,...args)
+      }
+      const detached=(target,reason)=>{if(target.tabId===${id}) trace.reasons.push(reason)}
+      const committed=d=>{if(d.tabId===${id} && d.frameId===0) trace.commits++}
+      chrome.debugger.onDetach.addListener(detached)
+      chrome.webNavigation.onCommitted.addListener(committed)
+      globalThis.endReconnectTrace=()=>{
+        chrome.debugger.attach=original
+        chrome.debugger.onDetach.removeListener(detached)
+        chrome.webNavigation.onCommitted.removeListener(committed)
+      }
+    })()`)
+    try {
+      await update('/embedded')
+      await until('target_closed',()=>worker("reconnectTrace.reasons.includes('target_closed')"))
+      assert.equal((await read()).issue,'disconnected')
+      await visible("!!document.querySelector('.retry') && document.body.textContent.includes(chrome.i18n.getMessage('disconnected'))")
+      assert.equal((await abort('/204')).issue,'disconnected')
+      assert.equal(await worker('reconnectTrace.attempts'),0)
+      await update('/returned')
+      await until('automatic reconnect',async()=>await attached() && !(await read()).loading)
+      await fetchResource()
+      const trace = await worker('reconnectTrace')
+      assert.deepEqual(trace,{attempts:1,reasons:['target_closed'],commits:2})
+      const resumed = await read()
+      assert.equal(resumed.issue,'lateStart')
+      t.diagnostic('One automatic attachment, no reload, first response missed')
+      await visible("document.querySelector('.inspect:not(.retry)')?.disabled===false")
+      await popup("document.querySelector('.inspect').click()")
+      assert.equal((await observed()).main?.context.secure,true)
+    } finally { await worker('endReconnectTrace()') }
+  })
+
+  await t.test('a 40-second wait for the main HTTPS response keeps the request match',async t=>{
+    const before = await read()
+    const start = Date.now()
+    await update('/slow-main')
+    await wait(37_000)
+    const result = await observed(before.main?.at)
+    const elapsed = Date.now()-start
+    assert.ok(elapsed>=40_000)
+    assert.equal(result.main?.context.evidence,'network')
+    assert.equal(result.main?.context.secure,true)
+    assert.ok(!result.main?.responseOnly)
+    assert.equal(result.main?.axes.chain.estimated,true)
+    assert.equal(result.omitted,false)
+    t.diagnostic('Matched main response after '+(elapsed/1000).toFixed(1)+' seconds')
+  })
+
   // This must run last. Debugging monitor.js itself would prevent idle shutdown.
   await t.test('a one-time summary survives natural worker shutdown only for the same document',async t=>{
+    // A one-time inspection reloads the current URL and has a 15-second limit.
+    await go('/one-time')
     await visible("document.querySelector('.inspect')?.disabled===false")
     await popup("document.querySelector('.automatic').click()")
     await visible(`document.querySelector('.automatic')?.getAttribute('aria-checked')==='false'`)

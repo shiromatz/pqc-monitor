@@ -87,7 +87,9 @@ Turn **Auto-monitor** off to disconnect the debuggers. You can still check the c
 
 If Chrome stops the extension worker, reopening the popup restores a [session summary](architecture.md#data-handling) for the same document. It includes the four checks and observation time. Inspect again for certificate details, other traffic or NetLog matching. A new document, even at the same URL, clears the summary. So do starting another check, changing the switch, stopping monitoring, closing the tab and restarting Chrome.
 
-If the debugger connection fails with **Auto-monitor** on, close any competing debugger and select **Reconnect this tab**. Only this tab reconnects. Reload when you are ready for a new observation.
+With **Auto-monitor** on, the monitor can wait longer than 30 seconds for the main page to respond. The 15-second limit still applies when the switch is off.
+
+If Chrome disconnects monitoring but keeps the tab open, **Auto-monitor** tries once to reconnect when the next eligible page commits. Reconnecting does not reload the page. If the original response was missed, select **Reload and inspect without cache**. If reconnection fails, select **Reconnect this tab** to retry manually. [See possible causes](faq.md).
 
 **Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. Automatic monitoring does not reload tabs.
 

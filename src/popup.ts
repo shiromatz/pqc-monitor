@@ -1,7 +1,7 @@
 import type { Axis } from './assessment.ts'
 import type { Cert, Chain } from './certificates.ts'
 import type { Observation, Snapshot } from './page.ts'
-import { colors, iconFor, icons, language, mark, msg, otherTrafficWarning, positions, PopupUpdates, type Mark } from './presentation.ts'
+import { canReconnect, colors, iconFor, icons, language, mark, msg, otherTrafficWarning, positions, PopupUpdates, type Mark } from './presentation.ts'
 import { maxLogBytes, mtcTarget, readMtcLog, type Report } from './netlog.ts'
 
 const locale = language(chrome.i18n.getUILanguage())
@@ -207,7 +207,7 @@ function draw(data: Model, main: DocumentFragment) {
   const item = data.main
   const inactive = !enabled || data.issue === 'outside'
   const busy = data.running || data.pending
-  if (!inactive && !data.manual && data.issue === 'conflict') {
+  if (!inactive && !data.manual && canReconnect(data.issue)) {
     const retry = el('button',msg('retryTab'),'inspect retry')
     retry.disabled = !!data.loading
     retry.addEventListener('click',() => void refresh({retry:true}))

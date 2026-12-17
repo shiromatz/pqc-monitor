@@ -8,7 +8,11 @@ If the observation time is missing, check the message below the status. Monitori
 
 An observation time with four yellow cells can mean a cached response, a `304`, a service worker, or missing TLS details. Even when Chrome lists the network as the source, a [service worker response can inherit TLS information from its script](https://github.com/chromium/chromium/blob/159.0.8154.107/content/browser/service_worker/service_worker_main_resource_loader.cc#L1313-L1319). The monitor hides those details. Select **Reload and inspect without cache** to request the page directly. With HTTPS site access this temporarily bypasses the service worker. This leaves **Auto-monitor** unchanged. Normal browsing retains its usual cache and service worker behavior.
 
-If the popup reports a debugger conflict, close DevTools or the other debugger for that tab. With **Auto-monitor** on, select **Reconnect this tab**. The extension makes one attempt, leaves other tabs alone and keeps your page open. Reload or inspect the page to observe a new response. With **Auto-monitor** off, use the inspection button again. Cancelling Chrome’s debugging banner still stops monitoring globally.
+## Why did monitoring disconnect?
+
+Chrome can disconnect the debugger when a page embeds a frame from another extension. The disconnect reason alone cannot identify the cause. With **Auto-monitor** on, PQC monitor waits for the next eligible page to commit in the same tab and tries once to reconnect. A download or a 204 response that leaves the original page open does not trigger the attempt.
+
+If the connection fails, choose **Reconnect this tab**. Close another debugger only if it is blocking the connection. Reconnecting leaves the page open and can miss its first response. Use the inspection button for a fresh result. With **Auto-monitor** off, start another check manually. Cancelling Chrome’s debugging banner still stops monitoring globally.
 
 ## Why does the certificate cell stay yellow on a trusted site?
 
