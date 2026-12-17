@@ -852,7 +852,10 @@ test('a later socket with the same certificate cannot fill empty readings',async
   await update('/held')
   await until('navigation pending',async()=>site.waiting)
   try {
-    await until('early reattachment',async()=>await worker('trace.attempts===1') && await attached())
+    // Chrome can report attachment before Network.enable is sent. Its reply
+    // can depend on the held response, so wait only for dispatch.
+    await until('Network.enable on the reattached tab',async()=>await attached() &&
+      await worker('trace.attempts===1 && networkAttempt===1'))
   } finally { site.release() }
   const {main} = await observed(before.main?.at)
   assert.ok(main?.connectionId && main.connectionId!==before.main?.connectionId)
