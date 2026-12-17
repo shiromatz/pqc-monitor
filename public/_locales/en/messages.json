@@ -120,7 +120,7 @@
     "message": "Retries paused after three attempts in 60 seconds. The monitor may retry once when a new page starts loading or when the pause ends. You can also reconnect manually."
   },
   "reconnectFailed": {
-    "message": "Automatic reconnection failed. Try reconnecting this tab manually on a page that Chrome allows the extension to monitor."
+    "message": "Automatic reconnection failed. Reconnect this tab manually or wait for one retry when the next eligible page opens."
   },
   "inspectionDisconnected": {
     "message": "Chrome disconnected the debugger during the check. Try again on a page that allows monitoring."
@@ -669,6 +669,12 @@
   },
   "mixed": {
     "message": "Other traffic failed at least one check. This does not change the four cells for the main page."
+  },
+  "lostTraffic": {
+    "message": "The previous traffic list and its warnings were cleared when monitoring disconnected."
+  },
+  "trafficSinceReconnect": {
+    "message": "Only traffic observed since reconnection is shown. The earlier list and its warnings were cleared."
   },
   "omitted": {
     "message": "Some observations were omitted."

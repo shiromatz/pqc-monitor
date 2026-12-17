@@ -132,14 +132,17 @@ const sessions = new Sessions({
     // Subscribe first. Do not spend two protocol round trips waiting for the
     // frame tree while the first document is already in flight.
     const network = subscription ?? enableNetwork(target)
+    page.beginFrames()
     const domain = send(target,'Page.enable')
     // Bind the top frame as soon as Chrome identifies it. Even one more
     // command round trip can lose the first certificate read on a new tab.
     const frameReady = send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree').then(tree=>{
       if (!tree || current(tabId)!==page || (page.root && !page.priorLoader)) return
       const frame = tree.frameTree.frame
-      if (epoch === page.epoch) page.commit(frame,false,true)
-      else if (!page.root) page.root = frame.id
+      if (epoch === page.epoch) {
+        page.seedFrames(tree.frameTree.childFrames)
+        page.commit(frame,false,true)
+      } else if (!page.root) page.root = frame.id
       return frame
     })
     const [frame,active] = await Promise.all([
@@ -160,8 +163,8 @@ const sessions = new Sessions({
         const initial = active?.documentLifecycle==='active' && site(active.url) &&
           site(active.url)===site(frame.url) && !frame.unreachableUrl ? active.documentId : undefined
         matchInitialChildren(tabId,page,initial,frame.id,frame.loaderId)
-      }
-    }
+      } else page.discardChildren()
+    } else page.discardChildren()
   },
   icon: setAction,
   saveSummary,

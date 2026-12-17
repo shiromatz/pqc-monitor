@@ -72,7 +72,8 @@ test('locale choice, paired content keys, substitutions and visible classificati
     'notCaptured','inspectFresh','freshHint','missedHint','lateStart','requestOnly','unmatchedResponse',
     'restored','responseOnly','noTlsDetails','prefetch','prefetchInspect','workerNetwork','workerCache','workerFallback','workerRetry',
     'leafEstimateTitle','partialLeaf','parallelLeaf','cachedLeaf','partialPath','invalidIssuer',
-    'missingNames','noCapture','readTimeout','staticRsa','staticRsaSignature','aesCbc','retryTab','retryHint','mixed'])
+    'missingNames','noCapture','readTimeout','staticRsa','staticRsaSignature','aesCbc','retryTab','retryHint','mixed',
+    'lostTraffic','trafficSinceReconnect'])
     assert.ok(ja[k] && en[k])
   assert.equal(ja.yellow.message,'未確認あり')
   assert.equal(en.yellow.message,'Assessment incomplete')

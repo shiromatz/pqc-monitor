@@ -6,11 +6,11 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 63 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 67 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
-The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and runs both browser tests in the required `test` job. On 2026-12-17 the local runs passed one test on Chrome 144 and 38 on Chrome 159, including the parent test as counted by Node.js. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
+The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and runs both browser tests in the required `test` job. On 2026-12-17 the local runs passed one test on Chrome 144 and 41 on Chrome 159, including the parent test as counted by Node.js. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
 
 On Windows, the [minimum-version test](../../tests/chrome/minimum.ts) loaded the extension in headless Chrome for Testing 144.0.7559.133. A local TLS 1.3 page negotiated `X25519MLKEM768`, `AES_256_GCM` and an ECDSA P-256 SHA-256 handshake signature. The certificate chain was estimated classical. The popup showed two green cells above two red cells. This CI test covers startup and a basic assessment on Chrome 144. The additional Chrome 144 results below come from separate local runs.
 
@@ -63,6 +63,22 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 ## Chrome observations
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
+
+### Traffic notices on 2026-12-17
+
+In headless Chrome 144 and 159 on Windows, a local resource triggered the warning for a failed check. At `0612702` a disconnect and automatic reconnection cleared that warning and left an empty list with no explanation. With the update, both browsers displayed the new notice, retained the main observation time and showed a separate warning when another resource failed a check. Moving to a new document cleared the notice. A frame from another extension triggered the disconnected notice. We checked both notices in the popup in English and Japanese.
+
+### Frames sharing a session on 2026-12-17
+
+We compared `40c7da1` and the frame-tree fix on Chrome 144 and 159. Two same-origin iframes, one inside the other, sent requests under distinct frame IDs on the top-level debugger session. After each of three restarts and one external-link reconnection, both frames sent ten requests each. For each browser and frame the local server received 40 requests per build. Observed counts rose from 0 to 40. The separate worker and cross-site iframe still recorded all 160 requests combined across both browsers.
+
+A controlled test delayed delivery of the initial frame tree. Requests sent before and after delivery appeared once after a restart, external reconnection or cancelled navigation (HTTP 204). A completed navigation kept the old traffic out. Unit tests simulated stale loaders, frame removal, expiry and overflow.
+
+### Rapid disconnections on 2026-12-17
+
+On local HTTPS pages we opened two unregistered external URLs 20, 25 or 30 ms apart, four trials per interval per browser. At `6361bbe`, monitoring was still disconnected two navigations later in 4 of 12 trials on Chrome 144 and 1 of 12 on Chrome 159. After the change both had 0 of 12. The number of actual disconnects varied. In one Chrome 159 trial the monitor reattached at commit and missed that response, then captured TLS on the following navigation.
+
+In a separate controlled test we deferred the Page subscription during a real reattachment. Both browsers recovered on the next commit after a second disconnect. The Chrome 159 retry-limit test passed 20 of 20 times both before and after the change in four batches of five concurrent runs. We could not reproduce a load-related failure in this sample. The revised test waits for debugger events and still checks the first TLS response.
 
 ### Extension worker discovery on 2026-12-17
 

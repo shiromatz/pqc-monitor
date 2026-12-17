@@ -35,6 +35,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Explain when a retained assessment has lost its earlier traffic list and warnings. Show new warnings independently after reconnection.
+
 - Give Chrome tests up to 30 seconds to find the extension worker on startup. Keep the existing timeouts for other targets and commands. Update the test counts in both measurement guides.
 
 - Renew the extra early navigation attempt along with the retry limit after a successful manual reconnection. Keep the previous deadline if Chrome rejects the retry.
@@ -76,6 +78,10 @@ The manifest and package currently use version `0.1.0`.
 - Use an exact response fingerprint to recover a missing server key classification. An estimated path never establishes verified authentication.
 
 ### Fixed
+
+- Restore existing nested frames on the top-level debugger session and match early resource summaries to the confirmed document.
+
+- Retry a failed automatic reconnection once at the next eligible document commit. Protect the replacement session from late attach replies. Synchronize the retry-limit test with actual debugger events.
 
 - Resume monitoring existing workers and out-of-process frames after a restart or reconnect when the same document is still active. Keep old traffic out of replacement pages.
 

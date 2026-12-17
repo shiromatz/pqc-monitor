@@ -14,6 +14,8 @@ interface Pending extends RequestKey {
   cached?: boolean
   role: Role
 }
+type InitialFrame = {parent:string; loader:string; parentLoader?:string}
+type InitialResource = {frame:string; loader:string; origin:string; start:number; cached?:boolean; item?:Observation}
 export interface Observation {
   role: Role
   origin: string
@@ -106,6 +108,10 @@ export class Page {
   // Only direct children can arrive before the first frame tree. Nested
   // discovery starts after their parent session has an owner.
   private unassigned = new Map<string,string|undefined>()
+  private initial?: {
+    frames:Map<string,InitialFrame|null>
+    resources:Map<string,InitialResource>
+  }
   private childExpiry?: ReturnType<typeof setTimeout>
   private missedChild = false
   checkChildren?: () => void
@@ -301,6 +307,7 @@ export class Page {
 
   commit(frame: Protocol.Page.Frame, restored = false, initial = false) {
     if (frame.parentId) {
+      this.trackFrame(frame.id,{parent:frame.parentId,loader:frame.loaderId})
       const owner = this.frameOwner(frame.id) ?? this.frameOwner(frame.parentId)
       owner?.commit(frame)
       return
@@ -364,6 +371,7 @@ export class Page {
 
   failed(session: string, id: string, canceled = true) {
     const key = identify(session,id)
+    this.initial?.resources.delete(key)
     this.active.resourceDone(key,false)
     const doc = this.requestOwner(key)
     const main = doc.mainRequest ? doc.mainRequest === key : doc.pending.get(key)?.main
@@ -383,7 +391,67 @@ export class Page {
     if (this.active.frames.has(id)) return this.active
   }
   attachFrame(id:string, parent:string) {
+    this.trackFrame(id,{parent,loader:''})
     this.frameOwner(parent)?.frames.set(id,'')
+  }
+  beginFrames() {
+    this.initial = {frames:new Map(),resources:new Map()}
+  }
+  private expireChildren() {
+    this.childExpiry ??= setTimeout(()=>{
+      this.childExpiry = undefined
+      if (this.awaitingChildren) this.missedChild = true
+      this.unassigned.clear()
+      this.initial = undefined
+      this.checkChildren?.()
+    },lifetime)
+  }
+  private trackFrame(id:string, value:InitialFrame|null) {
+    if (!this.initial) return
+    const {frames} = this.initial
+    if (frames.size>=limit && !frames.has(id)) {
+      // Losing even a detach marker would make the remaining tree unsafe.
+      this.initial = undefined
+      this.missedChild = true
+      return
+    }
+    frames.set(id,value)
+    this.expireChildren()
+  }
+  seedFrames(nodes?:Protocol.Page.FrameTree[],parentLoader?:string) {
+    // Page events can beat the snapshot. A null entry is a live detach or
+    // process swap, and must not be overwritten by an older tree.
+    for (const {frame,childFrames} of nodes ?? []) {
+      if (!this.initial) return
+      if (frame.parentId && !this.initial.frames.has(frame.id))
+        this.trackFrame(frame.id,{parent:frame.parentId,loader:frame.loaderId,parentLoader})
+      this.seedFrames(childFrames,frame.loaderId)
+    }
+  }
+  private restoreFrames(doc:DocumentCapture) {
+    if (!this.initial) return
+    const {frames,resources} = this.initial
+    // Live nested attaches need not have arrived in parent-first order.
+    const register = (id:string):boolean => {
+      const frame = frames.get(id)
+      if (frame===null) return false
+      if (id===doc.root || doc.frames.has(id)) return true
+      if (!frame) return false
+      frames.delete(id)
+      if (!register(frame.parent)) return false
+      // A frame that navigated since the snapshot no longer owns the
+      // descendants of its former document.
+      if (frame.parentLoader && doc.frames.get(frame.parent)!==frame.parentLoader) return false
+      doc.frames.set(id,frame.loader)
+      return true
+    }
+    for (const id of frames.keys()) register(id)
+    for (const [id,resource] of resources) {
+      if (resource.frame===doc.root) continue
+      if (resource.loader && doc.frames.get(resource.frame)===resource.loader)
+        doc.restoreResource(id,resource)
+      else doc.snapshot.omitted = true
+    }
   }
   attachChild(id:string, parentSession:string, frameId?:string) {
     if (this.hasChild(id)) return
@@ -391,12 +459,7 @@ export class Page {
       if (!parentSession && !this.root) {
         if (this.unassigned.size < limit) this.unassigned.set(id,frameId)
         else this.missedChild = true
-        this.childExpiry ??= setTimeout(()=>{
-          this.childExpiry = undefined
-          if (this.unassigned.size) this.missedChild = true
-          this.unassigned.clear()
-          this.checkChildren?.()
-        },lifetime)
+        this.expireChildren()
       }
       return
     }
@@ -409,16 +472,22 @@ export class Page {
     owner?.children.add(id)
     return owner?.snapshot
   }
-  get awaitingChildren() { return this.unassigned.size>0 || this.missedChild }
+  get awaitingChildren() {
+    return this.unassigned.size>0 || this.missedChild || !!this.initial?.frames.size || !!this.initial?.resources.size
+  }
   discardChildren() {
     clearTimeout(this.childExpiry)
+    this.initial = undefined
     this.childExpiry = this.checkChildren = undefined
     this.unassigned.clear()
     this.missedChild = false
   }
   resolveChildren(accept:boolean, register:(id:string,frameId?:string)=>void) {
-    if (this.missedChild || (!accept && this.unassigned.size)) this.displayed.omitted = true
-    if (accept) for (const [id,frameId] of this.unassigned) register(id,frameId)
+    if (this.missedChild || (!accept && this.awaitingChildren)) this.displayed.omitted = true
+    if (accept) {
+      this.restoreFrames(this.displayedDocument)
+      for (const [id,frameId] of this.unassigned) register(id,frameId)
+    }
     this.discardChildren()
   }
   hasChild(id:string, snapshot?:Snapshot) {
@@ -432,6 +501,7 @@ export class Page {
     this.previous?.children.delete(id)
   }
   detachFrame(id:string) {
+    this.trackFrame(id,null)
     this.frames.delete(id)
     this.previous?.frames.delete(id)
   }
@@ -455,17 +525,43 @@ export class Page {
       this.start(p.loaderId,time)
     }
     const doc = this.owner(session,p.loaderId,p.frameId)
+    // Hold only the origin and matching keys for early subresources.
+    // Documents always follow the ordinary main response matching path.
+    if (this.initial && !session && p.type!=='Document' && p.frameId && !this.frameOwner(p.frameId)) {
+      const origin = site(p.request.url)
+      if (!origin) return
+      const {resources} = this.initial
+      const id = identify(session,p.requestId)
+      if (resources.has(id) || resources.size>=limit) this.missedChild = true
+      if (resources.size<limit || resources.has(id))
+        resources.set(id,{origin,frame:p.frameId,loader:p.loaderId,start:p.wallTime*1000})
+      this.expireChildren()
+      return
+    }
     doc.readCertificates = this.readCertificates
     doc.request(session,p)
     if (doc === this.active && doc.mainRequest) this.endReloadWait()
   }
   cached(session:string, id:string) {
+    const pending = this.initial?.resources.get(identify(session,id))
+    if (pending) { pending.cached = true; return }
     this.requestOwner(identify(session,id)).cached(session,id)
   }
   response(session:string, p:Protocol.Network.ResponseReceivedEvent) {
     if (this.retired.has(p.loaderId)) return
     // A frame can detach after sending its request but before its response.
     const key = identify(session,p.requestId)
+    const pending = this.initial?.resources.get(key)
+    if (pending) {
+      if (pending.loader===p.loaderId && pending.origin===site(p.response.url) &&
+          (!p.frameId || p.frameId===pending.frame) && p.type!=='Document')
+        pending.item = observe(pending,p.response,'resource')
+      else {
+        this.initial?.resources.delete(key)
+        this.missedChild = true
+      }
+      return
+    }
     const doc = this.previous?.pending.has(key) || this.active.pending.has(key)
       ? this.requestOwner(key) : this.owner(session,p.loaderId,p.frameId)
     doc.readCertificates = this.readCertificates
@@ -643,6 +739,14 @@ class DocumentCapture {
     }
     if (this.snapshot.main || this.snapshot.issue) this.clearMatch()
     this.update()
+  }
+
+  restoreResource(id:string, resource:InitialResource) {
+    if (resource.item) return this.aggregate(resource.item)
+    if (this.pending.size>=limit || this.pending.has(id)) { this.snapshot.omitted=true; return }
+    const {origin,start,loader,cached} = resource
+    this.pending.set(id,{url:origin,origin,start,loader,cached,main:false,topFrame:false,role:'resource',step:0})
+    this.scheduleExpiry()
   }
 
   request(session: string, p: Protocol.Network.RequestWillBeSentEvent) {
