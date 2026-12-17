@@ -77,6 +77,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Fixed
 
+- Retry a failed automatic reconnection once at the next eligible document commit. Protect the replacement session from late attach replies. Synchronize the retry-limit test with actual debugger events.
+
 - Resume monitoring existing workers and out-of-process frames after a restart or reconnect when the same document is still active. Keep old traffic out of replacement pages.
 
 - Reconnect once on the next eligible page after Chrome disconnects an automatic session. Keep manual retries available and respect cancellation.

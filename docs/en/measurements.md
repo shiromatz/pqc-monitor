@@ -64,6 +64,12 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
 
+### Rapid disconnections on 2026-12-17
+
+On local HTTPS pages we opened two unregistered external URLs 20, 25 or 30 ms apart, four trials per interval per browser. At `6361bbe`, monitoring was still disconnected two navigations later in 4 of 12 trials on Chrome 144 and 1 of 12 on Chrome 159. After the change both had 0 of 12. The number of actual disconnects varied. In one Chrome 159 trial the monitor reattached at commit and missed that response, then captured TLS on the following navigation.
+
+In a separate controlled test we deferred the Page subscription during a real reattachment. Both browsers recovered on the next commit after a second disconnect. The Chrome 159 retry-limit test passed 20 of 20 times both before and after the change in four batches of five concurrent runs. We could not reproduce a load-related failure in this sample. The revised test waits for debugger events and still checks the first TLS response.
+
 ### Extension worker discovery on 2026-12-17
 
 After the extension worker stopped naturally, we waited 14 seconds from the start of target discovery before waking it with a local tab. The original 12-second wait timed out in both browsers. With a 30-second limit for `/monitor.js` discovery, the test connected after 14.08 s on Chrome 144 and 14.06 s on Chrome 159. We deliberately delayed a restart in this test. It does not establish the cause of previous CI startup delays. Other target waits and individual command timeouts are unchanged.

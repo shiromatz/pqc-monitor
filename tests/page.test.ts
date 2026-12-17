@@ -1043,7 +1043,7 @@ test('retry is explicit, limited to one conflicted tab and respects cancellation
   assert.deepEqual(released,[2])
 })
 
-test('target_closed retries once on a later document, then requires an explicit retry on failure', async()=>{
+test('a failed reconnect retries once per new commit, never at provisional start or on duplicate commits', async()=>{
   const attempts:number[] = []
   const changes:(string|undefined)[] = []
   let fail = false
@@ -1070,19 +1070,75 @@ test('target_closed retries once on a later document, then requires an explicit 
   await Promise.all([s.watch(1),s.watch(1)])
   assert.equal(s.slots.get(1)?.problem,'reconnectFailed')
   s.beforeNavigate(1,Date.now())
-  s.committed(1,'third')
+  s.aborted(1)
+  s.committed(1,'second')
   await s.watch(1)
   assert.deepEqual(attempts,[1,1,1])
+  s.beforeNavigate(1,Date.now())
+  s.committed(1,'third')
+  s.committed(1,'third')
+  await s.watch(1)
+  assert.deepEqual(attempts,[1,1,1,1])
   assert.equal(changes.at(-1),'reconnectFailed')
   fail = false
-  await s.retry(1)
+  s.committed(1,'fourth')
+  await s.watch(1)
   assert.equal(s.slots.get(1)?.owned,true)
-  assert.deepEqual(attempts,[1,1,1,1])
+  assert.equal(attempts.length,5)
   await s.detached(1,'target_closed')
   await s.set(false)
   s.committed(1,'after-stop')
-  assert.deepEqual(attempts,[1,1,1,1])
+  assert.equal(attempts.length,5)
   assert.equal(changes.at(-1),undefined)
+})
+
+test('a detach before the attach reply and a commit before rejection both allow one recovery',async()=>{
+  for (const detach of [true,false]) {
+    const gate = Promise.withResolvers<void>()
+    let tries=0
+    const s = new Sessions({
+      attach:async()=>{if (++tries===1) await gate.promise},
+      configure:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{}
+    })
+    await s.set(true)
+    s.restoreProblem(1,'reconnectFailed',{documentId:'a',attempts:[]})
+    s.committed(1,'b')
+    await setImmediate()
+    assert.equal(tries,1)
+    if (detach) {
+      await s.detached(1,'target_closed')
+      gate.resolve()
+      await s.watch(1)
+      assert.equal(s.slots.get(1)?.owned,false)
+    }
+    s.committed(1,'c')
+    if (!detach) gate.reject(Error('refused'))
+    await setImmediate()
+    await s.watch(1)
+    assert.equal(tries,2)
+    assert.equal(s.slots.get(1)?.owned,true)
+    await s.set(false)
+  }
+})
+
+test('a stopped recovery cannot attach after its document reservation is saved',async()=>{
+  const gate = Promise.withResolvers<void>()
+  const saved:(string|undefined)[] = []
+  let attempts=0
+  const s = new Sessions({
+    attach:async()=>{attempts++},configure:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{},
+    saveProblem:async(_,issue,state)=>{saved.push(state?.documentId); if (issue) await gate.promise}
+  })
+  await s.set(true)
+  s.restoreProblem(1,'reconnectFailed',{documentId:'a',attempts:[]})
+  s.committed(1,'b')
+  await setImmediate()
+  assert.deepEqual(saved,['b'])
+  const stopped=s.set(false)
+  gate.resolve()
+  await stopped
+  assert.equal(attempts,0)
+  assert.deepEqual(saved,['b',undefined])
 })
 
 test('commit during an early attempt retries only a rejected attachment',async()=>{
@@ -1255,7 +1311,7 @@ test('restoring a disconnected tab never reattaches on popup reads or after user
   })
   await s.set(true)
   s.restoreProblem(1,'disconnected')
-  s.restoreProblem(2,'reconnectFailed')
+  s.restoreProblem(2,'reconnectFailed',{documentId:'new',attempts:[]})
   s.restoreProblem(3,'conflict')
   await Promise.all([s.watch(1),s.watch(2),s.watch(3)])
   assert.deepEqual(attempts,[])

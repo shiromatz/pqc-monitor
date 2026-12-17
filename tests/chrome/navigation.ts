@@ -466,6 +466,17 @@ async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
       if(target.tabId===${id}) trace.attempts++
       return originalAttach.call(this,target,...args)
     }
+    globalThis.networkAttempt=globalThis.pageAttempt=0
+    const sendCommand=chrome.debugger.sendCommand
+    chrome.debugger.sendCommand=function(target,method,...args){
+      const result=sendCommand.call(this,target,method,...args)
+      if(target.tabId===${id} && !target.sessionId) {
+        const attempt=trace.attempts
+        if(method==='Network.enable') networkAttempt=attempt
+        if(method==='Page.enable') result.then(()=>{pageAttempt=attempt},()=>{})
+      }
+      return result
+    }
     chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})`)
 }
 
@@ -785,19 +796,63 @@ test('a later socket with the same certificate cannot fill empty readings',async
   assert.equal(await worker('reads'),2)
 })
 
+test('a second disconnect before Page events resume can recover at the next document commit',async t=>{
+  const fixture=await start(t)
+  const {worker,go,read,evaluate,update,attached,site,id}=fixture
+  await go('/pair')
+  await traceReconnects(fixture)
+  // Delay only the first Page subscription. Both disconnects are real.
+  await worker(`(()=>{
+    const db=chrome.debugger, send=db.sendCommand
+    db.sendCommand=function(target,method,...args) {
+      if(target.tabId===${id} && method==='Page.enable' && trace.attempts===1) {
+        db.sendCommand=send
+        return new Promise(resolve=>{globalThis.resumePage=resolve})
+      }
+      return send.call(this,target,method,...args)
+    }
+  })()`)
+  const interrupt=()=>evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+  await interrupt()
+  await until('waiting for Page subscription',()=>worker('!!globalThis.resumePage'))
+  await interrupt()
+  await until('unclassified target_closed',async()=>!await attached() && (await read()).issue==='reconnectFailed')
+  await worker('resumePage({})')
+  await update('/held')
+  try {
+    await until('navigation in progress',async()=>site.waiting)
+    assert.equal(await worker('trace.attempts'),1)
+    assert.equal(await attached(),false)
+  } finally { site.release() }
+  await until('commit retry subscribed',async()=>await attached() && await worker('pageAttempt===2 && networkAttempt===2'))
+  assert.equal((await go('/after-pair')).main?.context.secure,true)
+  assert.deepEqual(await worker('trace'),{attempts:2,reasons:['target_closed','target_closed']})
+})
+
+async function exhaustRetries({worker,read,attached,evaluate}:Awaited<ReturnType<typeof start>>,repeat=false) {
+  const prior = await worker<number>('trace.reasons.length')
+  const attempts = await worker<number>('trace.attempts')
+  for (let i=1;i<=4;i++) {
+    const hash = repeat && i===2 ? "history.replaceState(null,'','#same')" : ''
+    // The page can still create the last 16 frames after the debugger is gone.
+    const rest = repeat && i===4 ? `let n=0;const timer=setInterval(()=>{
+      ${externalFrame}
+      if (++n===16) {clearInterval(timer);fetch('/repeat-done')}
+    },50)` : ''
+    await evaluate(`setTimeout(()=>{${hash};${externalFrame};${rest}},0);true`)
+    await until('external disconnect '+i,()=>worker('trace.reasons.length==='+ (prior+i)))
+    if (i<4) await until('automatic retry '+i,async()=>await attached() &&
+      await worker('pageAttempt===networkAttempt && pageAttempt==='+ (attempts+i)) && !(await read()).issue)
+  }
+  await until('automatic retries exhausted',async()=>!await attached() && (await read()).issue==='retryLimited')
+}
+
 test('repeated external frames stop at three retries and the next commit cancels the alarm',async t=>{
   const fixture = await start(t)
   const {worker,read,go,update,evaluate,attached,site} = fixture
   await traceReconnects(fixture)
   const before = await go('/repeat')
-  await evaluate(`(()=>{
-    let count=0
-    const timer=setInterval(()=>{
-      if (++count===2) history.replaceState(null,'','#same')
-      ${externalFrame}
-      if (count===20) { clearInterval(timer); fetch('/repeat-done') }
-    },300)
-  })()`)
+  await exhaustRetries(fixture,true)
   await until('all twenty frames created',async()=>site.repeated)
   const limited = await read()
   assert.equal(limited.issue,'retryLimited')
@@ -807,7 +862,7 @@ test('repeated external frames stop at three retries and the next commit cancels
   await update('/held')
   try {
     await until('one early exception before the response',async()=>site.waiting && await attached() &&
-      await worker('trace.attempts===4'))
+      await worker('trace.attempts===4 && networkAttempt===4'))
   } finally { site.release() }
   await until('next eligible document',async()=>await attached() && !(await read()).loading)
   await until('old alarm cleared',()=>worker('chrome.alarms.getAll().then(a=>a.length===0)'))
@@ -827,17 +882,7 @@ test('a successful manual retry renews the navigation exception on the same docu
   const {id,site,worker,control,read,attached,evaluate,go,update,observed} = fixture
   await traceReconnects(fixture)
   const original = await go('/manual-reset')
-  const burst = async()=>{
-    // Each disconnection must reach a live debugger. Fixed intervals can
-    // fire while the previous attach is still in progress on a busy host.
-    const prior = await worker<number>('trace.reasons.length')
-    for (let i=1;i<=4;i++) {
-      await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
-      await until('external disconnect '+i,()=>worker('trace.reasons.length==='+ (prior+i)))
-      if (i<4) await until('automatic retry '+i,async()=>await attached() && !(await read()).issue)
-    }
-    await until('automatic retries exhausted',async()=>!await attached() && (await read()).issue==='retryLimited')
-  }
+  const burst = ()=>exhaustRetries(fixture)
   const key = 'retry.'+id
   const saved = ()=>control<{navigationUsed?:boolean;attempts:number[]}|null>(
     `chrome.storage.session.get('${key}').then(s=>s['${key}']??null)`)
@@ -862,7 +907,8 @@ test('a successful manual retry renews the navigation exception on the same docu
   await update('/held?second')
   try {
     await until('second request held',async()=>site.waiting)
-    await until('renewed exception before commit',async()=>await attached() && (await saved())?.navigationUsed)
+    await until('renewed exception before commit',async()=>await attached() && (await saved())?.navigationUsed &&
+      await worker('networkAttempt===9'))
     assert.equal(used,undefined)
     assert.equal(await worker('trace.attempts'),9)
   } finally {
@@ -878,10 +924,7 @@ test('a refused limit exception survives cancellation and worker restart, then t
   const {id,site,worker,control,read,attached,evaluate,go,update,send,attach} = fixture
   await traceReconnects(fixture)
   const before = await go('/limited-cancel')
-  await evaluate(`(()=>{let n=0;const timer=setInterval(()=>{
-    if (++n===4) clearInterval(timer)
-    ${externalFrame}
-  },600)})()`)
+  await exhaustRetries(fixture)
   const state = ()=>control<{attempts:number[];due:number;navigationUsed?:boolean}>(`chrome.storage.session.get('retry.${id}').then(s=>s['retry.${id}'])`)
   const alarm = ()=>control<number>(`chrome.alarms.get('retry.${id}').then(a=>a?.scheduledTime)`)
   await until('cooldown scheduled',async()=>!await attached() && (await read()).issue==='retryLimited' && await alarm())
