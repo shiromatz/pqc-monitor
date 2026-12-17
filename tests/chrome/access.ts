@@ -22,11 +22,11 @@ test('the distribution observes TLS without an HTTPS host grant',async t=>{
     }
   })()`)
   const id = await control<number>(`chrome.tabs.create({url:'${site.origin}/slow'}).then(t=>t.id)`)
-  const read = ()=>control<Snapshot & {pending:boolean;warning?:string;running:boolean}>(`chrome.runtime.sendMessage({id:${id}})`)
+  const read = ()=>control<Snapshot & {pending:boolean;warning?:string;running:boolean;loading:boolean}>(`chrome.runtime.sendMessage({id:${id}})`)
   async function check(previous?:number) {
     const result = await until('TLS assessment',async()=>{
       const d = await read()
-      return !d.pending && !d.running && d.main && d.main.at!==previous && d
+      return !d.loading && !d.pending && !d.running && d.main && d.main.at!==previous && d
     })
     assert.equal(result.main?.protocol,'TLS 1.3')
     assert.equal(result.main?.axes.chain.status,'unknown')
