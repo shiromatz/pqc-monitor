@@ -152,6 +152,12 @@
   "responseOnly": {
     "message": "通信開始を観測できなかったため、ページ本体と一致した応答から判定しました。"
   },
+  "resourceEstimate": {
+    "message": "通信開始を観測できなかったため、同じ接続の後続通信から証明書を推定しました。Chrome が検証した経路は未確認です。"
+  },
+  "previousEstimate": {
+    "message": "通信開始を観測できなかったため、監視が切れる前の同じ接続で得た証明書の推定を使いました。Chrome が検証した経路は未確認です。"
+  },
   "noTlsDetails": {
     "message": "この HTTPS 応答には Chrome から TLS 情報が提供されませんでした。"
   },

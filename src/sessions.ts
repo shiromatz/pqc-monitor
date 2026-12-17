@@ -1,4 +1,5 @@
 import { Page, type Observation } from './page.ts'
+import type { RecentEstimate } from './chain-probe.ts'
 import { canReconnect, iconFor, type ConnectionProblem, type Icon } from './presentation.ts'
 import { DocumentHistory, fromSummary, summarize, type Summary } from './summary.ts'
 
@@ -41,7 +42,7 @@ interface Slot {
   estimated?: boolean
   label?: string
   retained?: Retained
-  priorFrame?: {root:string; loader:string; documentId:string; pendingLoader?:string}
+  priorFrame?: {root:string; loader:string; documentId:string; pendingLoader?:string; estimate?:RecentEstimate}
   priorCheck?: Retained
   recovering?: Promise<void>
   once?: 'running' | 'finished'
@@ -372,15 +373,18 @@ export class Sessions {
     }
     // Replace the slot synchronously. Both operations use the same per-tab
     // queue, so tab updates and popup reads cannot start a second attempt.
+    const prior = slot.priorFrame
+    const resume = trigger==='external' && pending && prior?.pendingLoader && prior.documentId===tab.documentId
+    const estimate = resume ? prior.estimate : undefined
+    if (estimate) prior!.estimate = undefined
     void this.remove(id,!!slot.retained)
     const watching = this.watch(id,{reconnected:trigger === 'navigation' || trigger === 'alarm' ||
       (trigger === 'external' && !pending),retained:slot.retained,tab})
     const next = this.slots.get(id)!
     if (trigger === 'early' || pending) {
       next.early = 'trying'
-      const prior = slot.priorFrame
       if (prior && prior.documentId===tab.documentId) {
-        next.page.resumeNavigation(prior.root,prior.loader,prior.documentId)
+        next.page.resumeNavigation(prior.root,prior.loader,prior.documentId,estimate)
         if (trigger==='external' && prior.pendingLoader) next.page.start(prior.pendingLoader,Date.now())
       }
     }
@@ -399,8 +403,12 @@ export class Sessions {
     // Preserve a top-level load already under way before resetting CDP state.
     slot.retryOnCommit = retriesOnNavigation(problem) && (slot.page.navigatingAway || !!slot.deferredExternal || !!slot.early)
     const {documentId,snapshot,settled,root,loader} = slot.page.displayedDocument
-    if (documentId && root && loader) slot.priorFrame = {documentId,root,loader,
-      pendingLoader:slot.page.navigatingAway ? slot.page.loader : undefined}
+    if (documentId && root && loader) {
+      const pendingLoader = slot.page.navigatingAway ? slot.page.loader : undefined
+      slot.priorFrame = {documentId,root,loader,pendingLoader,
+        estimate:pendingLoader && problem==='disconnected' && slot.deferredExternal && settled
+          ? slot.page.displayedDocument.takeEstimate() : undefined}
+    }
     if (documentId && settled && snapshot.main) {
       const main = fromSummary(summarize(documentId,snapshot.main),snapshot.main.origin)
       slot.retained = {documentId,main}
@@ -467,6 +475,7 @@ export class Sessions {
     const slot = this.slots.get(id)
     if (!slot) return Promise.resolve()
     this.slots.delete(id)
+    slot.priorFrame?.estimate?.clear()
     clearTimeout(slot.deadline)
     slot.page.cancelTimers()
     const save = this.driver.saveSummary

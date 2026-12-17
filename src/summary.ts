@@ -6,7 +6,7 @@ import type { Observation } from './page.ts'
 export function summarize(documentId:string, main:Observation) {
   const {at,axes,context,auth,overall,protocol,transport,keyExchange,mac,reused,responseOnly,missingTls} = main
   return {documentId,at,axes,context,auth,overall,protocol,transport,keyExchange,mac,reused,responseOnly,
-    missingTls,reason:main.chain.reason}
+    missingTls,recovery:main.recovery,reason:main.chain.reason}
 }
 
 export type Summary = ReturnType<typeof summarize>

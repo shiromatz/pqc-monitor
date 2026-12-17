@@ -14,7 +14,7 @@ const date = new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'mediu
 const number = new Intl.NumberFormat(locale)
 let id: number
 let enabled = true
-type Model = Partial<Snapshot> & { enabled: boolean; manual:boolean; running?:boolean; pending?:boolean; loading?:boolean; origin?: string; warning?: string; summaryOnly?:boolean; retained?:boolean }
+type Model = Partial<Snapshot> & { enabled: boolean; manual:boolean; running?:boolean; pending?:boolean; loading?:boolean; recovering?:boolean; origin?: string; warning?: string; summaryOnly?:boolean; retained?:boolean }
 let poll: ReturnType<typeof setTimeout> | undefined
 let watchTab = false
 
@@ -144,7 +144,7 @@ function lines(item: Observation, warning?:string, pending = false, owner = 'mai
   if (context.evidence === 'prefetch' && item.role === 'main' && !pending)
     body.append(el('p',msg('prefetchInspect',msg('inspectFresh')),'note'))
   else if (!current) body.append(el('p',msg(context.evidence),'note'))
-  else if (item.responseOnly) body.append(el('p',msg('responseOnly'),'note compact'))
+  else if (item.responseOnly && !item.recovery) body.append(el('p',msg('responseOnly'),'note compact'))
   if (item.missingTls) body.append(el('p',msg('noTlsDetails'),'note compact'))
   if (current && context.broken) body.append(el('p',msg('broken'),'note alert'))
   body.append(matrix(item))
@@ -152,7 +152,8 @@ function lines(item: Observation, warning?:string, pending = false, owner = 'mai
     const why = pending ? 'checking' : warning === 'noPermission' ? warning : item.candidate?.reason ?? axes.chain.reason
     body.append(el('p',msg('chain')+' · '+msg(why),'note compact'))
   }
-  if (axes.chain.estimated) body.append(el('p',msg(
+  if (item.recovery) body.append(el('p',msg(item.recovery==='resource'?'resourceEstimate':'previousEstimate'),'note compact'))
+  else if (axes.chain.estimated) body.append(el('p',msg(
     axes.chain.reason === 'estimatedPath' ? 'estimateCaution' : axes.chain.reason),'note compact'))
   const auth = el('div','','group line')
   auth.append(el('h2',msg('auth')),el('span',msg('auth'+label(item.auth)),'tag '+item.auth))
@@ -338,7 +339,7 @@ async function refresh(change: {enabled?:boolean; manual?:boolean; inspect?:bool
     render(model)
     // An unrelated navigation also clears a completed one-time result.
     watchTab = !welcome && model.enabled
-    if (model.running || model.pending || model.loading || (change.inspect && watchTab && !model.manual))
+    if (model.running || model.pending || model.loading || model.recovering || (change.inspect && watchTab && !model.manual))
       poll = setTimeout(() => void refresh(),500)
   } catch {
     if (!updates.current(request)) return

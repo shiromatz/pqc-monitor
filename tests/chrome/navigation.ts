@@ -390,6 +390,14 @@ test('manual inspections pause while deciding and restore the result or idle sta
 })
 
 const externalFrame = "const f=document.createElement('iframe');f.src='pqctest-none://test';document.body.append(f)"
+async function recoveryPopup({control,attach}:Awaited<ReturnType<typeof start>>) {
+  await control("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(()=>true)")
+  const popup = await attach('page','/popup.html')
+  return (key:'noCapture'|'resourceEstimate'|'previousEstimate')=>until('popup showing '+key,()=>
+    popup(`document.readyState==='complete' && document.querySelector('.inspect')?.disabled===false &&
+      document.body.textContent.includes(chrome.i18n.getMessage('${key}'))`))
+}
+
 async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
   await worker(`globalThis.trace={attempts:0,reasons:[]}
     const originalAttach=chrome.debugger.attach
@@ -417,6 +425,7 @@ test('disconnect during a pending navigation reconnects before the first respons
   let attempts = 0
   for (const status of [204,200]) {
     const before = await go('/before-'+status)
+    if (status===200) site.closeConnections()
     await worker('reads.length=0')
     await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
     await update('/held')
@@ -435,6 +444,7 @@ test('disconnect during a pending navigation reconnects before the first respons
         return model.main && model.main.at!==before.main?.at && !model.pending && model.main
       })
       assert.equal(next.responseOnly,true)
+      assert.notEqual(next.connectionId,before.main?.connectionId)
       assert.equal(next.context.secure,true)
       assert.equal(next.axes.group.status,'hybrid')
       assert.equal(next.axes.handshake.status,'classical')
@@ -445,10 +455,90 @@ test('disconnect during a pending navigation reconnects before the first respons
       if (counts.some(n=>n<=0)) assert.equal(next.axes.chain.status,'unknown')
       t.diagnostic('Response-only certificate counts '+counts.join('/')+' · '+next.axes.chain.status)
     }
-    await evaluate("fetch('/data').then(r=>r.status)")
+    const visible = status===200 ? await recoveryPopup(fixture) : undefined
+    if (visible && await worker('reads.every(n=>n===0)')) await visible('noCapture')
+    // Consume the body so Chrome reports loadingFinished for this request.
+    await evaluate("fetch('/data').then(r=>r.text())")
     await until('monitoring resumed',async()=>!!(await read()).rows?.length)
+    if (status===200) {
+      const counts = await worker<number[]>('reads')
+      if (counts[0]===0 && counts[1]===0) {
+        const result = await until('recovery on a later resource',async()=>{
+          const main = (await read()).main
+          return main?.recovery==='resource' && main
+        })
+        assert.equal(result.axes.chain.status,'classical')
+        assert.equal(result.axes.chain.estimated,true)
+        assert.equal(result.context.verifiedPath,false)
+        const pairs = await worker<number[]>('reads')
+        assert.equal(pairs.length,4)
+        assert.ok(pairs[2]>0 && pairs[2]===pairs[3])
+        await visible!('resourceEstimate')
+        t.diagnostic('Same connection · '+pairs.join('/')+' · '+result.axes.chain.status)
+      } else assert.equal(counts.length,2)
+    }
     assert.deepEqual(await worker('trace'),{attempts,reasons:Array(attempts).fill('target_closed')})
   }
+})
+
+test('early reattachment can reuse a recent estimate before any resource loads',async t=>{
+  const fixture = await start(t)
+  const {worker,site,go,update,evaluate,attached,observed} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/recent')
+  assert.equal(before.main?.axes.chain.estimated,true)
+  await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
+  await update('/held')
+  await until('navigation pending',async()=>site.waiting)
+  try {
+    await until('early reattachment',async()=>await worker('trace.attempts===1') && await attached())
+  } finally { site.release() }
+  const after = await observed(before.main?.at)
+  const main = after.main!
+  assert.equal(main.responseOnly,true)
+  assert.ok(main.connectionId && main.connectionId===before.main?.connectionId)
+  assert.equal(main.reused,true)
+  assert.equal(main.context.verifiedPath,false)
+  assert.equal(main.recovery,'previous')
+  assert.deepEqual(main.axes.chain,before.main?.axes.chain)
+  assert.equal(main.candidate,undefined)
+  assert.equal(after.rows?.length,0)
+  await (await recoveryPopup(fixture))('previousEstimate')
+  t.diagnostic('Same connection · '+main.recovery+' · '+main.axes.chain.status)
+})
+
+test('a later socket with the same certificate cannot fill empty readings',async t=>{
+  const fixture = await start(t)
+  const {id,worker,site,go,update,evaluate,attached,observed,read} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/before-other-socket')
+  await worker(`globalThis.reads=0
+    globalThis.socket=0
+    const sendCommand=chrome.debugger.sendCommand
+    chrome.debugger.sendCommand=function(target,method,...args){
+      if (target.tabId===${id} && method==='Network.getCertificate') reads++
+      return sendCommand.call(this,target,method,...args)
+    }
+    chrome.debugger.onEvent.addListener((s,m,p)=>{
+      if (s.tabId===${id} && m==='Network.responseReceived' && p.type==='Fetch') socket=p.response.connectionId
+    })`)
+  site.closeConnections()
+  await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
+  await update('/held')
+  await until('navigation pending',async()=>site.waiting)
+  try {
+    await until('early reattachment',async()=>await worker('trace.attempts===1') && await attached())
+  } finally { site.release() }
+  const {main} = await observed(before.main?.at)
+  assert.ok(main?.connectionId && main.connectionId!==before.main?.connectionId)
+  assert.equal(main.candidate?.reason,'noCapture')
+  site.closeConnections()
+  await evaluate("fetch('/data').then(r=>r.text())")
+  await until('response on a different socket',()=>worker('socket>0 && socket!=='+main.connectionId))
+  const next = await read()
+  assert.equal(next.main?.axes.chain.status,'unknown')
+  assert.equal(next.main?.recovery,undefined)
+  assert.equal(await worker('reads'),2)
 })
 
 test('repeated external frames stop at three retries and the next commit cancels the alarm',async t=>{

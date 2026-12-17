@@ -1,7 +1,7 @@
 import type { Protocol } from 'devtools-protocol'
 import { authentication, exchange, signature, symmetric, verdict, type Axes, type Context, type Verdict } from './assessment.ts'
 import { chainAxis, noChain, type Chain, type LeafDetails } from './certificates.ts'
-import { ChainProbe, sameLeafAttributes, type ReadCertificates } from './chain-probe.ts'
+import { ChainProbe, peer, RecentEstimate, samePeer, sameLeafAttributes, type Peer, type ReadCertificates } from './chain-probe.ts'
 import { fromSummary, type DocumentHistory } from './summary.ts'
 import type { FaviconHold } from './favicon.ts'
 import { Collector, lifetime, limit, type RequestKey } from './collector.ts'
@@ -25,6 +25,7 @@ export interface Observation {
   mac?: string
   reused?: boolean
   responseOnly?: boolean
+  recovery?: 'resource' | 'previous'
   missingTls?: boolean
   axes: Axes
   context: Context
@@ -145,14 +146,22 @@ export class Page {
   }
   get missingReason() { return this.active.missingReason }
   get settled() { return this.active.settled }
+  get recovering() { return this.active.recovering }
+  cancelRecovery() {
+    this.active.cancelRecovery()
+    this.previous?.cancelRecovery()
+    this.active.forgetEstimate()
+    this.previous?.forgetEstimate()
+  }
   // During early reattachment a 204 or download may leave the old loader
   // active without another frameNavigated event. Keep its identity only.
-  resumeNavigation(root:string, loader:string, documentId:string) {
+  resumeNavigation(root:string, loader:string, documentId:string, estimate?:RecentEstimate) {
     const previous = this.create(loader,Date.now())
     previous.root = this.root = root
     previous.confirmed = true
     previous.documentId = documentId
     this.previous = previous
+    this.active.previousEstimate = estimate
   }
   get children() { return this.active.children }
   get frames() { return this.active.frames }
@@ -185,6 +194,7 @@ export class Page {
   private replace(loader:string, time:number, retain:boolean) {
     this.endReloadWait()
     const old = this.active
+    old.cancelRecovery()
     if (retain && old.confirmed) {
       this.retire(this.previous)
       this.previous = old
@@ -326,8 +336,13 @@ export class Page {
     this.update()
   }
 
+  loaded(id:string) {
+    if (this.active.recovering) this.active.resourceDone(identify('',id),true)
+  }
+
   failed(session: string, id: string, canceled = true) {
     const key = identify(session,id)
+    this.active.resourceDone(key,false)
     const doc = this.requestOwner(key)
     const main = doc.mainRequest ? doc.mainRequest === key : doc.pending.get(key)?.main
     doc.pending.delete(key)
@@ -428,6 +443,10 @@ class DocumentCapture {
   favicon?: FaviconHold
   restoreWorker?: () => void
   private probe?: ChainProbe
+  previousEstimate?: RecentEstimate
+  private recent?: RecentEstimate
+  private accessChanged = false
+  private recovery?: {peer:Peer; ready?:boolean; request?:string; probe?:ChainProbe; timer:ReturnType<typeof setTimeout>}
   private connections = new Map<string,{id:number; leaf?:LeafDetails}>()
   private mainFrame?: string
   private groups = new Map<string, Snapshot['rows'][number]>()
@@ -450,6 +469,20 @@ class DocumentCapture {
   }
 
   get settled() { return !!this.snapshot.main && !this.probe }
+  get recovering() { return !!this.recovery?.ready }
+
+  takeEstimate() {
+    const recent = this.recent
+    this.recent = undefined
+    return recent
+  }
+
+  forgetEstimate() {
+    this.accessChanged = true
+    this.takeEstimate()?.clear()
+    this.previousEstimate?.clear()
+    this.previousEstimate = undefined
+  }
 
   finish() {
     this.cancelTimers()
@@ -464,6 +497,8 @@ class DocumentCapture {
     this.favicon?.release()
     this.favicon = undefined
     this.clearMatch()
+    this.cancelRecovery()
+    this.forgetEstimate()
     this.probe?.cancel()
     this.probe = undefined
     this.mainFrame = undefined
@@ -602,6 +637,8 @@ class DocumentCapture {
     const id = response.connectionId
     const stored = cached || !!response.fromDiskCache || !!response.fromPrefetchCache || response.status === 304
     const active = this.provisional ?? this.snapshot.main ?? this.unmatched?.item
+    if (this.recovery && origin === active?.origin && !samePeer(this.recovery.peer,peer(response,cached)))
+      this.cancelRecovery()
     if (this.probe && active) {
       if (origin !== active.origin) return
       if (stored || response.fromServiceWorker || !id || id !== active.connectionId)
@@ -630,10 +667,12 @@ class DocumentCapture {
     const req = this.pending.get(id)
     const r = p.response
     if (!req) {
+      if (this.recovery && site(r.url) === (this.snapshot.main ?? this.unmatched?.item)?.origin) this.cancelRecovery()
       if (!session && p.type === 'Document') this.recover(p)
       return
     }
     if (req.loader !== p.loaderId || req.origin !== site(r.url)) {
+      if (this.recovery && site(r.url) === (this.snapshot.main ?? this.unmatched?.item)?.origin) this.cancelRecovery()
       if (req.main) this.missingReason = 'unmatchedResponse'
       return
     }
@@ -647,6 +686,9 @@ class DocumentCapture {
     const matchable = req.topFrame && item.context.evidence === 'network' && req.url === r.url &&
       !!r.responseTime && req.origin.startsWith('https://') && this.timers.size < limit
     const waitForWeb = this.securityInfo && matchable
+    if (this.recovery?.ready && matchable && req.role === 'resource' && !req.ambiguous && req.step === 0 &&
+        p.type !== 'Document' && p.frameId === this.root && req.loader === this.loader && r.connectionReused)
+      this.supplement(id,item)
     if (req.main) {
       this.restoreWorker?.()
       this.clearMatch()
@@ -723,6 +765,7 @@ class DocumentCapture {
   }
 
   private capture(item: Observation, r: Protocol.Network.Response, mode: 'web'|'cdp'|'ambiguous') {
+    this.cancelRecovery()
     this.probe?.cancel()
     this.probe = undefined
     const read = this.readCertificates
@@ -734,16 +777,73 @@ class DocumentCapture {
       favicon?.release()
       return
     }
+    const identity = peer(r)
+    const comparable = !this.confirmed && !this.accessChanged && identity && prior?.id === identity.id &&
+      prior.leaf && sameLeafAttributes(identity.leaf,prior.leaf)
+    if (item.responseOnly && comparable) {
+      this.recovery = {peer:identity,timer:setTimeout(()=>this.cancelRecovery(),10000)}
+    }
     this.probe = new ChainProbe(() => read(item.origin),leafDetails(r.securityDetails),
-      this.confirmed, chain => {
+      this.confirmed, (chain,bothEmpty) => {
         item.candidate = chain
         assess(item)
+        const axis = item.axes.chain
+        if (this.recovery && bothEmpty && item === this.snapshot.main) {
+          const previous = item.reused && this.previousEstimate?.consume(item.origin,this.recovery.peer,item.at)
+          if (previous) {
+            item.axes.chain = previous
+            item.recovery = 'previous'
+            item.candidate = undefined
+            this.cancelRecovery()
+          } else this.recovery.ready = true
+        } else this.cancelRecovery()
+        this.previousEstimate?.clear()
+        this.previousEstimate = undefined
+        if (comparable && !this.accessChanged && !item.responseOnly && item === this.snapshot.main &&
+            axis.estimated && axis.status === 'classical' && chain.certs[0]?.key.status === 'classical' &&
+            !chain.certs[0].mtc && (axis.reason === 'partialLeaf' || axis.reason === 'estimatedPath')) {
+          this.recent = new RecentEstimate(item.origin,identity,item.at,axis)
+        }
         this.probe = undefined
         this.connections.clear()
         this.update()
       },() => favicon?.release())
     if (!prior?.id) this.probe.compare(prior?.leaf)
     if (mode !== 'web') this.probe.matched(item.chain,mode === 'cdp' && item.context.secure)
+  }
+
+  cancelRecovery() {
+    clearTimeout(this.recovery?.timer)
+    this.recovery?.probe?.cancel()
+    this.recovery = undefined
+  }
+
+  // A response-only main load may be absent from the renderer's resource
+  // index. Try once when this document itself uses that connection again.
+  private supplement(id:string, resource:Observation) {
+    const state = this.recovery
+    const main = this.snapshot.main
+    const read = this.readCertificates
+    if (!state?.ready || state.request || !main || !read || resource.origin !== main.origin ||
+        resource.at < main.at || main.axes.chain.status !== 'unknown') return
+    state.request = id
+    state.probe = new ChainProbe(()=>read(main.origin),state.peer.leaf,false,chain=>{
+      if (state !== this.recovery || main !== this.snapshot.main) return
+      this.cancelRecovery()
+      const axis = chainAxis(main.chain,chain)
+      if (!axis.estimated || axis.status !== 'classical' || chain.certs[0]?.mtc) return
+      main.candidate = chain
+      main.axes.chain = axis
+      main.recovery = 'resource'
+      this.update()
+    },()=>{})
+    state.probe.matched(main.chain,true)
+  }
+
+  resourceDone(id:string, success:boolean) {
+    if (this.recovery?.request !== id) return
+    if (success) this.recovery.probe?.commit()
+    else this.cancelRecovery()
   }
 
   private aggregate(item: Observation) {

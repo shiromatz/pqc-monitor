@@ -131,6 +131,7 @@ export async function startSite(dir:string) {
     holdRecheck() { holdRecheck = true },
     interruptBody() { partial?.destroy() },
     get repeated() { return repeated },
+    closeConnections() { server.closeAllConnections() },
     changeCertificate() {
       server.setSecureContext({...alternate(),minVersion:'TLSv1.3'})
       server.closeIdleConnections()

@@ -7,6 +7,7 @@ import { Certificate } from '@peculiar/asn1-x509'
 import { setImmediate } from 'node:timers/promises'
 import type { Protocol } from 'devtools-protocol'
 import { Page } from '../src/page.ts'
+import { peer, RecentEstimate } from '../src/chain-probe.ts'
 import { FaviconHold } from '../src/favicon.ts'
 import { Collector, limit } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
@@ -606,6 +607,107 @@ test('reattachment binds a response-only certificate probe to the exact pending 
         }
       }
     } finally { p.cancelTimers() }
+  }
+})
+
+function matchingResponse() {
+  const event = liveResponse('b')
+  Object.assign(event.response.securityDetails!,meta,{sanList:['example.org'],serverSignatureAlgorithm:0x0403})
+  event.response.connectionReused = true
+  return event
+}
+
+test('a previous assessment is single-use, short-lived and bound to an exact reused connection',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const mode of ['same','expired','stale','otherOrigin','otherConnection','notReused','changed',
+      'cache','worker','permission','oneEmpty','failedRead','cancelled']) {
+    const p = new Page(()=>{})
+    const event = matchingResponse()
+    const identity = peer(event.response)!
+    const origin = new URL(url).origin
+    const hint = new RecentEstimate(mode==='otherOrigin'?origin+':444':origin,identity,
+      event.response.responseTime!-(mode==='stale'?31000:10),{status:'classical',estimated:true,reason:'partialLeaf'})
+    try {
+      p.resumeNavigation('root','a','original',hint)
+      p.start('b',Date.now())
+      if (mode==='expired') t.mock.timers.tick(30000)
+      if (mode==='otherConnection') event.response.connectionId++
+      if (mode==='notReused') event.response.connectionReused=false
+      if (mode==='changed') event.response.securityDetails!.issuer='Other issuer'
+      if (mode==='cache') event.response.fromDiskCache=true
+      if (mode==='worker') event.response.fromServiceWorker=true
+      let reads = 0
+      p.readCertificates = async()=>{
+        if (mode==='failedRead') throw Error('unavailable')
+        return mode==='oneEmpty' && ++reads===2 ? path : []
+      }
+      p.response('',event)
+      if (mode==='permission') p.cancelRecovery()
+      if (mode==='cancelled') p.failedNavigation()
+      else p.commit(frame('b'))
+      await setImmediate()
+      const main = p.snapshot.main
+      assert.equal(main?.recovery,mode==='same'?'previous':undefined,mode)
+      if (mode==='same') {
+        assert.equal(main?.axes.chain.estimated,true)
+        assert.equal(main?.context.verifiedPath,false)
+        assert.equal(hint.consume(origin,identity,Date.now()),undefined)
+      }
+    } finally { p.finish() }
+  }
+})
+
+test('resource recovery requires both empty reads and one complete, uncontested top-frame request',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const mode of ['resource','ambiguous','redirect','child','cache','prefetch','worker','differentPeer',
+      'noReuse','wrongFrame','otherOrigin','failedRead','expired','cancelled','permission','navigation','conflict']) {
+    const p = new Page(()=>{})
+    try {
+      let calls = 0
+      p.readCertificates = async()=>{
+        calls++
+        if (mode==='failedRead') throw Error('CDP command failed')
+        return calls<=2 ? [] : path
+      }
+      p.resumeNavigation('root','a','original')
+      p.response('',matchingResponse())
+      p.commit(frame('b'))
+      await setImmediate()
+      assert.equal(p.recovering,mode!=='failedRead')
+      if (mode==='expired') t.mock.timers.tick(10000)
+      const req = request('b','sub','Fetch')
+      const event = {...matchingResponse(),requestId:'sub',type:'Fetch' as const}
+      const r = event.response
+      if (mode==='child') {
+        p.attachFrame('child','root')
+        req.frameId=event.frameId='child'
+      }
+      if (mode==='ambiguous') p.request('',request('b','other','Fetch'))
+      if (mode==='redirect') req.redirectResponse = {...r,status:302}
+      if (mode==='cache') r.fromDiskCache=true
+      if (mode==='prefetch') r.fromPrefetchCache=true
+      if (mode==='worker') r.fromServiceWorker=true
+      if (mode==='differentPeer') r.securityDetails!.serverSignatureAlgorithm=0x0804
+      if (mode==='noReuse') r.connectionReused=false
+      if (mode==='wrongFrame') event.frameId='child'
+      if (mode==='otherOrigin') req.request.url=r.url='https://other.example/'
+      p.request('',req)
+      p.response('',event)
+      p.loaded('unrelated')
+      const started = ['resource','cancelled','permission','navigation','conflict'].includes(mode)
+      assert.equal(calls,started?3:2,mode)
+      if (mode==='cancelled') p.failed('','sub')
+      if (mode==='permission') p.cancelRecovery()
+      if (mode==='navigation') p.start('c',Date.now())
+      if (mode==='conflict') otherConnection(p)
+      p.loaded('sub')
+      p.loaded('sub')
+      await setImmediate()
+      assert.equal(calls,mode==='resource'?4:started?3:2,mode)
+      // The synthetic leaf does not contain the declared SAN.
+      assert.equal(p.displayed.main?.axes.chain.status,'unknown',mode)
+      assert.equal(p.displayed.main?.recovery,undefined)
+    } finally { p.finish() }
   }
 })
 

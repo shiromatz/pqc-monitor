@@ -152,6 +152,12 @@
   "responseOnly": {
     "message": "The request start was missed. These checks use the response matched to this page."
   },
+  "resourceEstimate": {
+    "message": "The request start was missed. The certificate estimate uses a later resource on the same connection. Chrome’s verified path is unknown."
+  },
+  "previousEstimate": {
+    "message": "The request start was missed. The certificate estimate comes from the same connection before the monitor disconnected. Chrome’s verified path is unknown."
+  },
   "noTlsDetails": {
     "message": "Chrome provided no TLS details for this HTTPS response."
   },
