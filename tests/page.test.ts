@@ -882,27 +882,87 @@ test('target_closed retries once on a later document, then requires an explicit 
   await s.watch(1)
   assert.equal(s.slots.get(1)?.problem,'disconnected')
   assert.deepEqual(changes,['disconnected'])
+  fail = true
+  s.beforeNavigate(1,Date.now())
   s.beforeNavigate(1,Date.now())
   await s.watch(1)
-  assert.deepEqual(attempts,[1])
-  fail = true
+  assert.deepEqual(attempts,[1,1])
+  assert.equal(s.slots.get(1)?.problem,'disconnected')
   s.committed(1,'second')
   await Promise.all([s.watch(1),s.watch(1)])
   assert.equal(s.slots.get(1)?.problem,'reconnectFailed')
   s.beforeNavigate(1,Date.now())
   s.committed(1,'third')
   await s.watch(1)
-  assert.deepEqual(attempts,[1,1])
+  assert.deepEqual(attempts,[1,1,1])
   assert.equal(changes.at(-1),'reconnectFailed')
   fail = false
   await s.retry(1)
   assert.equal(s.slots.get(1)?.owned,true)
-  assert.deepEqual(attempts,[1,1,1])
+  assert.deepEqual(attempts,[1,1,1,1])
   await s.detached(1,'target_closed')
   await s.set(false)
   s.committed(1,'after-stop')
-  assert.deepEqual(attempts,[1,1,1])
+  assert.deepEqual(attempts,[1,1,1,1])
   assert.equal(changes.at(-1),undefined)
+})
+
+test('commit during an early attempt retries only a rejected attachment',async()=>{
+  for (const reject of [false,true]) {
+    const gate = Promise.withResolvers<void>()
+    let attempts = 0
+    const s = new Sessions({attach:async()=>{ if (++attempts===1) await gate.promise },
+      configure:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{}})
+    await s.set(true)
+    s.restoreProblem(1,'disconnected')
+    s.beforeNavigate(1,Date.now())
+    await setImmediate()
+    s.committed(1,'next')
+    if (reject) gate.reject(Error('denied'))
+    else gate.resolve()
+    await setImmediate()
+    await s.watch(1)
+    assert.equal(attempts,reject ? 2 : 1)
+    assert.equal(s.slots.get(1)?.owned,true)
+    await s.set(false)
+  }
+})
+
+test('rolling external retry limit survives worker sleep and allows one automatic recovery per burst',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000})
+  let attempts = 0
+  const driver:Driver = {attach:async()=>{ attempts++ },configure:async()=>{},detach:async()=>{},
+    icon:async()=>{},save:async()=>{}}
+  let s = new Sessions(driver)
+  await s.set(true)
+  await s.watch(1)
+  s.committed(1,'a')
+  const external = async()=>{
+    await s.detached(1,'target_closed',true)
+    await s.retry(1,'external')
+  }
+  for (let i=0;i<4;i++) {await external(); t.mock.timers.tick(4000)}
+  const {attempts:times,due} = s.slots.get(1)!.tab
+  assert.equal(due,61000)
+  s = new Sessions(driver)
+  await s.set(true)
+  s.restoreProblem(1,'retryLimited',{documentId:'a',attempts:times,due})
+  t.mock.timers.tick(43999)
+  await s.retry(1,'alarm')
+  assert.equal(attempts,4)
+  t.mock.timers.tick(1)
+  await s.retry(1,'alarm')
+  assert.equal(attempts,5)
+  await external()
+  assert.equal(s.slots.get(1)?.problem,'retryLimited')
+  assert.equal(s.slots.get(1)?.tab.due,undefined)
+  await s.retry(1)
+  await external()
+  assert.equal(attempts,7)
+  t.mock.timers.tick(60000)
+  await external()
+  assert.equal(s.slots.get(1)?.tab.attempts.length,1)
+  await s.set(false)
 })
 
 test('restoring a disconnected tab never reattaches on popup reads or after user cancellation', async()=>{

@@ -26,18 +26,18 @@ On Windows, the twelve original [browser cases](../../tests/chrome/smoke.ts) pas
 - An on-demand check detached the debugger, kept the result on HTTP 204 and cleared it on the next document commit.
 - A debugger session opened from the extension’s control page blocked a second attachment. After we released the first session, **Reconnect this tab** restored monitoring without a reload. The next navigation produced a secure observation.
 - With the test debugger detached from the extension worker, the worker stopped after 30.3 seconds. Reopening the popup restored the same four cells, observation time, authentication and overall verdicts, and toolbar title. A download and HTTP 204 and 205 left the document in place. Reloading the same URL cleared the summary.
-- A second extension embedded its own iframe. Chrome reported `target_closed`. HTTP 204 caused no new attachment. The next page triggered exactly one attachment without a reload. New resource requests were observed, and an explicit check captured the missed main response on a new load.
+- A second extension embedded its own iframe. Chrome reported `target_closed` and refused the early attempt while the destination response was held. The commit allowed one fallback attachment. The first response was missed. Later resource requests were observed.
 - The server waited 40 seconds before returning the main response. The extension matched it to the original request, reported secure network evidence and estimated the certificate chain.
 
-Ten [navigation tests](../../tests/chrome/navigation.ts) ran in the same Chrome version with isolated profiles.
+The [navigation tests](../../tests/chrome/navigation.ts) used the same Chrome version with isolated profiles.
 
 - An unregistered scheme triggered `target_closed` from a link, a location assignment and an iframe. Each kept the observation, reattached once and captured the next page. A frame from another extension kept the result without immediate retry. No registered mail or meeting app was launched.
 - A one-time inspection stayed active for 15.5 seconds in a leave prompt. Cancelling restored the previous result and detached. Cancelling a first check returned to idle. Accepting a subsequent check captured a new response.
 - A frame and worker created while a main response was pending belonged to the old page. HTTP 204 kept them there. The HTTP 200 destination had an empty traffic list.
 - Back and Forward both produced a persisted `pageshow` and the original four results and observation time. Reloading the same URL produced a new result.
 - Two HTTP/1.1 connections to the same origin with matching attributes permitted a classical server-key estimate. Changing the second connection's certificate subject left the chain unconfirmed.
-- A disconnect during a pending navigation triggered one retry on HTTP 200 commit or after HTTP 204 left the original document in place.
-- Twenty attempts to open an unregistered scheme in frames at 300 ms intervals produced three immediate retries. A same-document URL change preserved the limit and the next document resumed monitoring.
+- When an external frame interrupted a pending navigation, the monitor reattached once before the server released its response. HTTP 200 yielded the key exchange, cipher and handshake signature. HTTP 204 preserved the old result. The monitor counted a subsequent fetch in both cases.
+- Twenty external frames at 300 ms intervals stopped at three immediate retries. A new document reset the limit. Four frames at four-second intervals scheduled one alarm. Monitoring resumed with the original result and a successful manual retry reset the limit.
 - After a reconnect, Back restored both the retained observation and one from an earlier page. Both pages reported a persisted `pageshow`.
 - With monitoring reconnected or detached, an active DNS error document cleared the previous summary and restored the four unconfirmed toolbar labels. A download and HTTP 204 kept the observation.
 - A second debugger attachment from the same extension and a 15-second timeout each preserved the previous one-time result and saved summary. The late response replaced the document and cleared the summary.

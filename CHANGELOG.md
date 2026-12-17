@@ -31,7 +31,7 @@ The manifest and package currently use version `0.1.0`.
 
 - Clear stale assessments and repaint the toolbar when Chrome replaces a page with an error document.
 
-- Retry after an in-flight navigation commits and limit immediate external-link reconnections to three per document.
+- Reconnect before an eligible navigation commits and fall back once if needed. Limit early attempts to three per document in 60 seconds, with one alarm recovery per burst and a manual reset.
 
 - Compare earlier same-origin connections during navigation. Matching attributes can identify a classical server key by estimate only.
 

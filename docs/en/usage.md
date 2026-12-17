@@ -95,7 +95,7 @@ If Chrome stops the extension worker, reopening the popup restores a [session su
 
 With **Auto-monitor** on, the monitor can wait longer than 30 seconds for the main page to respond. The 15-second limit still applies when the switch is off.
 
-If Chrome disconnects monitoring, the previous assessment and time remain visible for the same document. **Auto-monitor** can reconnect immediately after external links up to three times per document. After that, it waits for the next eligible page. If a navigation is already in progress when Chrome disconnects, the extension retries once when that page commits. Reconnecting does not reload the page. If the original response was missed, select **Reload and inspect without cache**. If reconnection fails, select **Reconnect this tab** to retry manually. [See possible causes](faq.md).
+If monitoring disconnects, the same document keeps its previous assessment and time. **Auto-monitor** tries to reconnect after external links, even while a page is loading. It can retry when a navigation starts and fall back to the new document commit. Reconnection leaves the page open. If the first response was missed, select **Reload and inspect without cache**. To reset the retry limit, select **Reconnect this tab**. [See possible causes and limits](faq.md).
 
 **Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. Automatic monitoring does not reload tabs.
 

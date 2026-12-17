@@ -145,6 +145,15 @@ export class Page {
   }
   get missingReason() { return this.active.missingReason }
   get settled() { return this.active.settled }
+  // During early reattachment a 204 or download may leave the old loader
+  // active without another frameNavigated event. Keep its identity only.
+  resumeNavigation(root:string, loader:string, documentId:string) {
+    const previous = this.create(loader,Date.now())
+    previous.root = this.root = root
+    previous.confirmed = true
+    previous.documentId = documentId
+    this.previous = previous
+  }
   get children() { return this.active.children }
   get frames() { return this.active.frames }
   get web() { return this.active.web }

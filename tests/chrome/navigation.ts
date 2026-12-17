@@ -287,7 +287,7 @@ async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
     chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})`)
 }
 
-test('disconnect during a pending navigation retries once on commit or cancellation',async t=>{
+test('disconnect during a pending navigation reconnects before the first response or cancellation',async t=>{
   const fixture = await start(t)
   const {worker,site,go,update,evaluate,attached,read} = fixture
   await traceReconnects(fixture)
@@ -298,22 +298,31 @@ test('disconnect during a pending navigation retries once on commit or cancellat
     await update('/held')
     await until('navigation pending',async()=>site.waiting)
     try {
-      await until('external disconnect during load',async()=>!await attached() && (await read()).issue==='disconnected')
-      assert.equal(await worker('trace.attempts'),attempts)
+      await until('reattached before response',async()=>await worker('trace.attempts==='+ (attempts+1)) && await attached())
       assert.equal((await read()).main?.at,before.main?.at)
     } finally { site.release(status) }
     attempts++
     await until('reconnection after navigation',async()=>await attached() && !(await read()).loading)
     const after = await read()
     if (status===204) assert.equal(after.main?.at,before.main?.at)
-    else assert.equal(after.main,undefined)
+    else {
+      const next = await until('first TLS response',async()=>{
+        const model = await read()
+        return model.main && model.main.at!==before.main?.at && !model.pending && model.main
+      })
+      assert.equal(next.responseOnly,true)
+      assert.equal(next.context.secure,true)
+      assert.equal(next.axes.group.status,'hybrid')
+      assert.equal(next.axes.handshake.status,'classical')
+      assert.equal(next.axes.cipher.status,'strong')
+    }
     await evaluate("fetch('/data').then(r=>r.status)")
     await until('monitoring resumed',async()=>!!(await read()).rows?.length)
     assert.deepEqual(await worker('trace'),{attempts,reasons:Array(attempts).fill('target_closed')})
   }
 })
 
-test('repeated external frames stop at three retries until another document commits',async t=>{
+test('repeated external frames stop at three retries and the next commit cancels the alarm',async t=>{
   const fixture = await start(t)
   const {worker,read,go,update,evaluate,attached,site} = fixture
   await traceReconnects(fixture)
@@ -334,11 +343,45 @@ test('repeated external frames stop at three retries until another document comm
   assert.deepEqual(await worker('trace'),{attempts:3,reasons:Array(4).fill('target_closed')})
   await update('/resume')
   await until('next eligible document',async()=>await attached() && !(await read()).loading)
+  assert.equal(await worker('chrome.alarms.getAll().then(a=>a.length)'),0)
   assert.equal(await worker('trace.attempts'),4)
   assert.equal((await read()).main,undefined)
   await go('/fresh')
   await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
   await until('fresh retry budget',async()=>await worker('trace.attempts===5') && await attached())
+})
+
+test('four external frames four seconds apart recover after cooldown and manual retry resets the limit',async t=>{
+  const fixture = await start(t)
+  const {worker,read,go,evaluate,attached,control,id} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/cooldown')
+  const burst = async (interval:number)=> {
+    await evaluate(`(()=>{let n=0;const timer=setInterval(()=>{
+      if (++n===4) clearInterval(timer)
+      ${externalFrame}
+    },${interval})})()`)
+    await until('retry limit',async()=>!await attached() && (await read()).issue==='retryLimited',24000)
+  }
+  await burst(4000)
+  await until('single alarm',()=>worker('chrome.alarms.getAll().then(a=>a.length===1)'))
+  await worker.detach()
+  await until('alarm recovery',attached,75000)
+  const after = await read()
+  assert.equal(after.main?.at,before.main?.at)
+  assert.equal(after.issue,undefined)
+  const resumed = await fixture.attach('service_worker','/monitor.js')
+  await resumed(`globalThis.disconnects=0;chrome.debugger.onDetach.addListener(s=>{if(s.tabId===${id}) disconnects++})`)
+  const interrupt = async()=>resumed(`chrome.debugger.sendCommand({tabId:${id}},'Runtime.evaluate',
+    {expression:"setTimeout(()=>{${externalFrame}},0);true",userGesture:true})`)
+  await interrupt()
+  await until('no second alarm during the burst',async()=>!await attached() && (await read()).issue==='retryLimited')
+  assert.equal(await control('chrome.alarms.getAll().then(a=>a.length)'),0)
+  await read({retry:true})
+  await interrupt()
+  await until('second disconnect',()=>resumed('disconnects===2'))
+  await until('one fresh retry',async()=>await attached() && (await read()).retained && !(await read()).issue)
+  await until('reset budget',()=>control(`chrome.storage.session.get('${id}').then(s=>s['${id}']===true)`))
 })
 
 test('error documents clear retained results and repaint after reconnect or while detached',async t=>{
@@ -363,9 +406,11 @@ test('error documents clear retained results and repaint after reconnect or whil
         chrome.tabs.update(${id},{url})
       })`)
       assert.equal(error,'net::ERR_ABORTED')
-      const unchanged = await read()
+      const unchanged = await until('same document after aborted load',async()=>{
+        const model = await read()
+        return !model.loading && model.retained && (await attached() ? !model.issue : model.issue==='disconnected') && model
+      })
       assert.equal(unchanged.main?.at,before.main?.at)
-      assert.equal(unchanged.issue,detached?'disconnected':undefined)
     }
     // The fixture maps all non-fixture hosts to ~NOTFOUND.
     await control(`chrome.tabs.update(${id},{url:'https://missing.invalid/'}).then(()=>true)`)
@@ -373,9 +418,10 @@ test('error documents clear retained results and repaint after reconnect or whil
       .then(f=>f?.errorOccurred && f.url.startsWith('https://missing.invalid/'))`))
     await until('four yellow cells in the toolbar title',()=>control(`chrome.action.getTitle({tabId:${id}})
       .then(title=>title===chrome.i18n.getMessage('gridTitle',Array(4).fill(chrome.i18n.getMessage('celly'))))`))
-    const failed = await read()
-    assert.equal(failed.main,undefined)
-    assert.equal(failed.issue,detached?'disconnected':'failed')
+    await until('error result matches debugger state',async()=>{
+      const failed = await read()
+      return !failed.main && failed.issue===(await attached()?'failed':'disconnected')
+    })
     await until('previous summary removed',()=>control(`chrome.storage.session.get('summary.${id}')
       .then(s=>!s['summary.${id}'])`))
   }

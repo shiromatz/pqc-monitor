@@ -14,7 +14,7 @@ Chrome can fetch a destination before you follow its link. Opening it can reuse 
 
 ## Why did monitoring disconnect?
 
-External links or frames from another extension can disconnect the debugger. Chrome’s notification alone does not identify the cause. With **Auto-monitor** on, the extension allows up to three immediate retries per document after detected external links. Changing the URL within that document does not reset the limit. After the limit or a disconnect without that signal, the extension waits for an eligible page to commit, including a page already loading. Downloads and 204 responses do not count as new documents.
+External links or frames from another extension can disconnect the debugger. Chrome’s notification alone does not identify the cause. **Auto-monitor** can try early up to three times per document in 60 seconds. After a burst of external links, one automatic retry is possible when a slot opens. Chrome can delay this retry. Repeated disconnections can require a manual retry or a new page. A frame from another extension can block attachment until the new page opens. Changing the URL within a document, downloading a file and receiving HTTP 204 do not reset the limit.
 
 If the connection fails, choose **Reconnect this tab**. Close another debugger only if it is blocking the connection. Reconnecting leaves the page open and can miss its first response. Use the inspection button for a fresh result. With **Auto-monitor** off, start another check manually. Cancelling Chrome’s debugging banner still stops monitoring globally.
 
