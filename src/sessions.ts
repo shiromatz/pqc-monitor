@@ -1,6 +1,6 @@
 import { Page, type Observation } from './page.ts'
 import { canReconnect, iconFor, type ConnectionProblem, type Icon } from './presentation.ts'
-import { fromSummary, summarize, type Summary } from './summary.ts'
+import { DocumentHistory, fromSummary, summarize, type Summary } from './summary.ts'
 
 export interface Driver {
   securityInfo?: boolean
@@ -14,8 +14,8 @@ export interface Driver {
 }
 type Retained = {documentId:string; main:Observation}
 const maxImmediate = 3
-type TabState = {documentId?:string; immediate:number}
-const newTab = ():TabState => ({immediate:0})
+type TabState = {documentId?:string; immediate:number; history:DocumentHistory}
+const newTab = ():TabState => ({immediate:0,history:new DocumentHistory()})
 const retriesOnNavigation = (issue?:string) => issue === 'disconnected' || issue === 'retryLimited'
 type WatchOptions = {recover?:boolean; once?:boolean; background?:boolean; reconnected?:boolean; retained?:Retained; tab?:TabState}
 interface Slot {
@@ -133,6 +133,7 @@ export class Sessions {
       slot.tab.immediate = 0
     }
     if (slot.retained && slot.retained.documentId !== documentId) {
+      slot.tab.history.remember(slot.retained.documentId,slot.retained.main)
       slot.retained = undefined
       const clear = this.driver.saveSummary
       if (clear) void this.serial(id,() => clear(id))
@@ -269,7 +270,7 @@ export class Sessions {
     const page:Page = new Page(() => {
       void this.paint(id,slot)
       if (page.settled || page.snapshot.issue) this.finish(id,slot,page.snapshot.issue)
-    },this.driver.securityInfo,!once)
+    },this.driver.securityInfo,once ? undefined : tab.history)
     const slot: Slot = {tab,page,owned:recover,once:once ? 'running' : undefined,reconnected,retained}
     this.slots.set(id,slot)
     return this.serial(id,async () => {

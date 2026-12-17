@@ -8,7 +8,7 @@ The manifest and package currently use version `0.1.0`.
 
 - Recognize standalone ML-KEM in TLS 1.3 and show its pending TLS specification status.
 
-- Show the original assessment and observation time for up to three recent documents restored from the back/forward cache.
+- Show the original assessment and observation time for up to three recent documents restored from the back/forward cache. Reconnecting the debugger preserves this history.
 
 - Exercise startup and a basic TLS assessment on Chrome 144 alongside the Chrome 159 suite in CI. Require the GitHub Actions `test` check on `main`.
 - Check the package and extension manifest versions for equality in the unit tests.

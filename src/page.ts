@@ -2,7 +2,7 @@ import type { Protocol } from 'devtools-protocol'
 import { authentication, exchange, signature, symmetric, verdict, type Axes, type Context, type Verdict } from './assessment.ts'
 import { chainAxis, noChain, type Chain, type LeafDetails } from './certificates.ts'
 import { ChainProbe, sameLeafAttributes, type ReadCertificates } from './chain-probe.ts'
-import { fromSummary, summarize, type Summary } from './summary.ts'
+import { fromSummary, type DocumentHistory } from './summary.ts'
 import type { FaviconHold } from './favicon.ts'
 import { Collector, lifetime, limit, type RequestKey } from './collector.ts'
 
@@ -100,7 +100,7 @@ export class Page {
   private active: DocumentCapture
   private previous?: DocumentCapture
   private retired = new Set<string>()
-  private history?: Map<string,Summary>
+  private history?: DocumentHistory
   private earlyStart?: {frame:string; loader:string; time:number}
   private reload?: {unchanged:()=>Promise<boolean>; timer?:ReturnType<typeof setTimeout>; dialog?:string}
   onReloadDialog?: (open:boolean) => void
@@ -110,10 +110,10 @@ export class Page {
   epoch = 0
   readCertificates?: ReadCertificates
 
-  constructor(update: () => void, securityInfo = false, rememberHistory = false) {
+  constructor(update: () => void, securityInfo = false, history?:DocumentHistory) {
     this.update = update
     this.securityInfo = securityInfo
-    if (rememberHistory) this.history = new Map()
+    this.history = history
     this.active = this.create('',0)
   }
 
@@ -137,11 +137,10 @@ export class Page {
   private restoreHistory() {
     const doc = this.active
     if (!doc.restoredOrigin || !doc.documentId || doc.snapshot.main) return
-    const summary = this.history?.get(doc.documentId)
+    const summary = this.history?.take(doc.documentId)
     if (!summary) return
     doc.snapshot.main = fromSummary(summary,doc.restoredOrigin)
     doc.snapshot.restored = true
-    this.history?.delete(doc.documentId)
     this.update()
   }
   get missingReason() { return this.active.missingReason }
@@ -165,11 +164,8 @@ export class Page {
 
   private retire(doc?:DocumentCapture) {
     if (!doc) return
-    if (this.history && doc.confirmed && doc.documentId && doc.settled && doc.snapshot.main &&
-        doc.snapshot.main.context.evidence === 'network') {
-      this.history.set(doc.documentId,summarize(doc.documentId,doc.snapshot.main))
-      if (this.history.size > 3) this.history.delete(this.history.keys().next().value!)
-    }
+    if (doc.confirmed && doc.documentId && doc.settled && doc.snapshot.main)
+      this.history?.remember(doc.documentId,doc.snapshot.main)
     doc.finish()
     if (doc.loader) {
       this.retired.add(doc.loader)

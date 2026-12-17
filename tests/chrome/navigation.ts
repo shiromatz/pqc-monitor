@@ -108,6 +108,33 @@ test('back and forward show the original observation only on actual BFCache rest
   })
 })
 
+test('reconnection preserves both the retained result and earlier BFCache entries',async t=>{
+  const {id,go,control,evaluate,read,attached,waitForTitle} = await start(t)
+  const first = await go('/history/first')
+  await evaluate('true')
+  const second = await go('/history/second')
+  await evaluate("setTimeout(()=>{location.href='pqctest-none://test'},0);true")
+  await until('reattached to the second page',async()=>{
+    const d = await read()
+    return d.retained && !d.issue && d.main?.at===second.main?.at && await attached()
+  })
+  await evaluate('true')
+  await go('/history/third')
+  for (const expected of [second,first]) {
+    await control(`chrome.tabs.goBack(${id})`)
+    const d = await until('matching historical result after reconnect',async()=>{
+      const model = await read()
+      return !model.loading && model.restored && model.main?.at===expected.main?.at && model
+    })
+    const persisted = await evaluate('window.persisted') as {result:{value:boolean}}
+    assert.equal(persisted.result.value,true)
+    assert.deepEqual(d.main?.axes,expected.main?.axes)
+    assert.equal(d.main?.connectionId,undefined)
+    assert.deepEqual(d.rows,[])
+    await waitForTitle('historyResult')
+  }
+})
+
 test('iframe and worker created during navigation stay with the displayed document',async t=>{
   const {site,worker,go,update,read,observed,evaluate} = await start(t)
   await worker(`globalThis.childResponses=0

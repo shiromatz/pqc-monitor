@@ -11,7 +11,7 @@ import { FaviconHold } from '../src/favicon.ts'
 import { Collector, limit } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
 import { Sessions, type Driver } from '../src/sessions.ts'
-import { summarize, type Summary } from '../src/summary.ts'
+import { DocumentHistory, summarize, type Summary } from '../src/summary.ts'
 
 const url = 'https://example.org/a?token=private'
 const frame = (loaderId: string) => ({id:'root',loaderId,url} as Protocol.Page.Frame)
@@ -78,7 +78,7 @@ function liveResponse(loader: string) {
 
 test('history requires an exact document ID and a BFCache signal in either order',()=>{
   for (const first of [true,false]) {
-    const p = new Page(()=>{},false,true)
+    const p = new Page(()=>{},false,new DocumentHistory())
     try {
       p.commit(frame('a'))
       p.documentId = 'first'
