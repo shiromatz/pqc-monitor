@@ -2,7 +2,7 @@ import type { Axis } from './assessment.ts'
 import type { Cert, Chain } from './certificates.ts'
 import type { Observation, Snapshot } from './page.ts'
 import { canReconnect } from './retry-policy.ts'
-import { colors, iconFor, icons, language, mark, msg, otherTrafficWarning, positions, PopupUpdates, type Mark } from './presentation.ts'
+import { authTitle, colors, iconFor, icons, language, mark, msg, otherTrafficWarning, positions, PopupUpdates, resultTitle, type Mark } from './presentation.ts'
 import { maxLogBytes, mtcTarget, readMtcLog, type Report } from './netlog.ts'
 
 const locale = language(chrome.i18n.getUILanguage())
@@ -157,14 +157,14 @@ function lines(item: Observation, warning?:string, pending = false, owner = 'mai
   else if (axes.chain.estimated) body.append(el('p',msg(
     axes.chain.reason === 'estimatedPath' ? 'estimateCaution' : axes.chain.reason),'note compact'))
   const auth = el('div','','group line')
-  auth.append(el('h2',msg('auth')),el('span',msg('auth'+label(item.auth)),'tag '+item.auth))
+  auth.append(el('h2',msg('auth')),el('span',msg(authTitle(item)),'tag '+item.auth))
   body.append(auth)
   const fields = [item.protocol,item.transport,item.keyExchange,item.mac].filter(Boolean)
   if (current && fields.length) body.append(el('code',fields.join(' · ')))
   if (context.evidence !== 'prefetch' && item.protocol && ['TLS 1.0','TLS 1.1','SSL 3.0'].includes(item.protocol))
     body.append(el('p',msg('oldTls'),'note alert'))
   if (axes.group.status === 'hybrid' && item.auth === 'red' && !context.broken)
-    body.append(el('p',msg('partialAuth'),'note alert'))
+    body.append(el('p',msg('partialAuth'),'note'))
   const reasons = disclosure(msg(current ? 'explain' : 'saved'),owner+'-reasons')
   if (!current && fields.length) reasons.append(el('code',fields.join(' · ')))
   if (item.reused) reasons.append(el('p',msg('reused')))
@@ -281,10 +281,9 @@ function draw(data: Model, main: DocumentFragment) {
   img.width = img.height = 48
   img.alt = ''
   const info = el('div')
-  const title = icon === 'plain' || icon === 'broken' ? icon+'Title' : color
   info.append(el('h1',msg(inactive ? (enabled?'outside':'stopped') : idle ? 'manualIdle' :
     busy && !item ? 'checking' : !item ? 'notCaptured' :
-    allEstimated ? 'allEstimated' : title)))
+    allEstimated ? 'allEstimated' : resultTitle(item))))
   if (!inactive && !data.running && item)
     info.append(el('p',msg(data.manual && data.issue ? 'recheckFailed' :
       data.retained ? (canReconnect(data.issue) ? 'disconnectedResult' : 'reconnectedResult') :
@@ -319,7 +318,7 @@ function draw(data: Model, main: DocumentFragment) {
   for (const [index,{item:r,count}] of rows.entries()) {
     const key = 'row-'+index
     const row = disclosure(r.origin,key)
-    row.querySelector('summary')!.append(el('p',msg('row',msg(r.role),number.format(count),msg(r.overall))))
+    row.querySelector('summary')!.append(el('p',msg('row',msg(r.role),number.format(count),msg(resultTitle(r)))))
     row.append(el('p',msg('observed',date.format(r.at))),lines(r,undefined,false,key))
     other.append(row)
   }

@@ -29,7 +29,7 @@ Counts include spaces and internal LF line breaks, excluding the final newline. 
 | --- | ---: | ---: | ---: |
 | Name | 11 | 11 | 75 |
 | Summary | 111 | 61 | 132 |
-| Store listing · Description | 2910 | 1474 | 16,000 |
+| Store listing · Description | 3079 | 1557 | 16,000 |
 | Single purpose | 195 | 86 | 1,000 |
 | debugger | 741 | 375 | 1,000 |
 | tabs | 421 | 169 | 1,000 |
@@ -66,7 +66,7 @@ Monitoring stays off until you agree to one-time checks or automatic monitoring.
 
 Pin the icon and open an HTTPS page. Click the icon for the origin, observation time and algorithm names. Select a check marked ? for an explanation. Other observed traffic lists some redirects, frames and resources separately. These do not change the main icon.
 
-Read the four cells from left to right. The top row shows key exchange and symmetric encryption. The bottom row shows the certificate chain and handshake signature. A green check means the method meets that cell’s criterion. A yellow dot means information is missing, ambiguous or provisional. A red bar means the method falls short. Plain HTTP and serious connection problems have separate warning icons.
+Read the four cells from left to right. The top row shows key exchange and symmetric encryption. The bottom row shows the certificate chain and handshake signature. A green check means the method meets that cell’s criterion. A yellow dot means information is missing, ambiguous or provisional. A red bar indicates a classical public-key method or a symmetric cipher that does not meet the encryption criteria. “Some methods are not post-quantum” describes this connection. The site may also support other methods. Plain HTTP and Chrome security warnings have separate icons.
 
 Chrome may return certificates for the same origin without identifying the exact path it verified. The popup labels inferences Estimated. Even four green cells do not confirm the verified path. Cache hits, prefetches, service workers or a response that arrived before monitoring began can leave checks unconfirmed.
 
@@ -90,7 +90,7 @@ PQC monitor は、現在のページ本体を取得した TLS 通信のどの部
 
 アイコンを固定して HTTPS ページを開いてください。アイコンをクリックすると、接続先のオリジン、観測時刻、方式名が表示されます。「?」の付いた項目名を選ぶと解説を読めます。「その他の観測した通信」には、リダイレクト、フレーム、リソースなど、観測できた通信を別に表示します。これらの通信はアイコンの判定に影響しません。
 
-4 マスは、上段左から鍵交換、共通鍵暗号、下段左から証明書チェーン、ハンドシェイク署名です。緑のチェックはその項目の基準に適合、黄の点は情報不足・判別不能・暫定、赤の横線は基準に未達であることを示します。暗号化されていない HTTP や深刻な接続の問題には専用の警告アイコンが出ます。
+4 マスは、上段左から鍵交換、共通鍵暗号、下段左から証明書チェーン、ハンドシェイク署名です。緑のチェックはその項目の基準に適合、黄の点は情報不足・判別不能・暫定、赤の横線は PQC に未対応の従来方式か、共通鍵暗号の基準を満たさない方式を示します。「PQC に未対応の項目あり」は今回の接続についての判定です。サイトがほかの方式にも対応している場合があります。平文 HTTP と Chrome のセキュリティ警告には、それぞれ専用のアイコンが出ます。
 
 Chrome から同じ接続先の証明書を取得できても、実際に検証した経路は特定できない場合があります。照合結果から判断した場合は「推定」と表示します。4 マスがすべて緑でも検証済み経路の確定を意味しません。キャッシュ、先読み、Service Worker、監視開始前の応答などで未確認になる場合もあります。
 

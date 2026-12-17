@@ -62,10 +62,28 @@ export function iconFor(item?: Reading): Icon {
   return positions.map(k => mark(item,k)).join('') as Grid
 }
 
+// A red verdict can also reflect transport security or the symmetric cipher.
+// Keep the same warning priority as the toolbar, including for other traffic.
+export function resultTitle(item: Reading & { overall: Verdict }) {
+  if (item.overall !== 'red') return item.overall
+  if (item.context.broken) return 'brokenTitle'
+  if (item.context.plain) return 'plainTitle'
+  if (item.axes.cipher.status === 'clear') return 'clearTitle'
+  if (item.axes.cipher.status === 'weak') return 'weakTitle'
+  return 'red'
+}
+
+export function authTitle(item: { auth: Verdict; context: Context }) {
+  if (item.auth === 'red') return item.context.broken ? 'brokenTitle' : 'authRed'
+  return item.auth === 'green' ? 'authGreen' : 'authYellow'
+}
+
 export function iconTitle(value: Icon, estimated = false) {
   if (value === 'neutral' || value === 'plain' || value === 'broken') return msg(value)
-  return msg('gridTitle', ...Array.from(value, (code,i) =>
-    msg('cell'+code) + (estimated && positions[i] === 'chain' ? ' · '+msg('estimateLabel') : '')))
+  return msg('gridTitle', ...Array.from(value, (code,i) => {
+    const key = code === 'r' && positions[i] !== 'cipher' ? 'cellClassical' : 'cell'+code
+    return msg(key) + (estimated && positions[i] === 'chain' ? ' · '+msg('estimateLabel') : '')
+  }))
 }
 
 export const sizes = [16,32,48,128] as const

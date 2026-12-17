@@ -40,7 +40,7 @@ The standard build cannot identify the verified path, so the separate server aut
 
 ## Why is key exchange green while authentication is red?
 
-A server can use a hybrid key exchange and still sign the handshake with ECDSA or RSA. The two operations serve different purposes. The popup can also show a different algorithm for a certificate signature because the issuer signs the certificate and the server signs the handshake.
+A server can use a hybrid key exchange and still sign the handshake with ECDSA or RSA. The popup then shows **Includes classical methods** for server authentication. This describes the handshake Chrome observed. A separate **Chrome security warning** refers to the security of the connection. The popup can also show a different algorithm for a certificate signature because the issuer signs the certificate and the server signs the handshake.
 
 Chrome may omit the signature on a resumed session. A reused connection may carry information from an earlier handshake. The extension leaves missing values unconfirmed.
 

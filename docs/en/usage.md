@@ -27,12 +27,12 @@ The toolbar and popup show confidentiality in the top row and server authenticat
 | --- | --- |
 | Green check | The observed method meets the criterion for this cell. |
 | Yellow dot | Information is missing, ambiguous, or provisional. |
-| Red bar | A classical public-key algorithm, weak cipher, or other failing condition was observed. |
+| Red bar | A public-key method is not post-quantum, or the symmetric cipher does not meet the encryption criteria. |
 | Red open padlock | The page arrived over unencrypted HTTP. |
-| Red shield with an exclamation mark | Chrome reported a serious connection security issue. |
+| Red shield with an exclamation mark | Chrome reported a security warning for this connection. |
 | Gray logo | Waiting for a check, monitoring stopped, or tab outside the extension's scope. |
 
-A red bar alone does not mean the certificate is invalid or someone can decrypt the traffic today. Key exchange affects whether recorded traffic could be decrypted in the future. Server authentication affects resistance to impersonation.
+**Some methods are not post-quantum** applies to this connection. A red bar alone does not mean the certificate is invalid or someone can decrypt the traffic today. Key exchange affects whether recorded traffic could be decrypted in the future. Server authentication affects resistance to impersonation.
 
 The icon keeps the current page’s result until Chrome commits a new document. A download, a cancelled navigation or an HTTP 204 or 205 response can leave the page in place. With **Auto-monitor** on, the extension continues tracking that page’s requests. Frames and workers created by the current page while it waits for a new one stay in the current page’s traffic list. If a network error replaces the document, the toolbar clears the earlier result and shows four yellow cells.
 
@@ -57,7 +57,7 @@ In a private test setup, Chrome negotiated `X25519MLKEM768`, `ML-DSA-44`, and `A
 
 The popup showed **All four meet criteria · Estimated path**. The two chain captures matched the response attributes. This identifies the algorithms without proving which path Chrome verified. The bottom right cell shows the handshake signature algorithm, with the publication status of its TLS specification underneath.
 
-**Server authentication** combines the handshake and verified certificate path. Green also requires a published TLS specification. The overall result stays incomplete if required evidence is missing, unless a known failure makes it red.
+**Server authentication** combines the handshake and verified certificate path. Green also requires a published TLS specification. For example, a hybrid key exchange with an ECDSA handshake shows **Includes classical methods** for server authentication. That signature alone establishes the use of a classical method, even when the certificate path is unknown.
 
 A standalone ML-KEM group reported for TLS 1.3 or QUIC appears as **Post-quantum** with a note about pending RFC publication. This applies to the key exchange cell only.
 
@@ -72,7 +72,7 @@ The standard build uses certificate readings for the origin and labels qualifyin
 - After a missed request start, a note below the cells identifies a certificate estimate recovered from **a later resource on the same connection** or **the same connection before disconnection**. Both can flag a classical key or path in red. Neither confirms the path Chrome used.
 - **Reference certificates** may belong to another connection. Expand the section to see why the comparison was inconclusive.
 
-An eligible estimate can turn the certificate cell green or red. Hover over the toolbar icon or expand the certificate section to see the evidence. An estimate alone cannot confirm or reject server authentication. See the [path checks](architecture.md#origin-based-estimate).
+An eligible estimate can turn the certificate cell green or red. Hover over the toolbar icon or expand the certificate section to see the evidence. A certificate estimate alone cannot determine the PQC status of server authentication. See the [path checks](architecture.md#origin-based-estimate).
 
 ### Read an MTC proof
 
@@ -94,9 +94,9 @@ The report separates the CA result, valid additional signatures and the independ
 
 After monitoring resumes, existing workers and frames, including nested frames that share the page’s debugger session, can appear here as they send new requests. The monitor first checks that the same page is still open. Traffic from before the child session was monitored is unavailable.
 
-If monitoring disconnects while the main assessment is still available, the popup explains that the previous list and its warnings were cleared. After reconnection only new observations appear. An empty list does not tell you whether earlier traffic passed the checks.
+If monitoring disconnects while the main assessment is still available, the popup explains that the previous list and its results were cleared. After reconnection only new observations appear. An empty list does not tell you whether earlier traffic passed the checks.
 
-Expand **Other observed traffic** for redirects, frames, and resources. Responses are grouped by origin, role, algorithms, and assessment. The count measures responses. Several responses can share one TLS connection. A warning appears only if at least one group has a red overall result. Groups with incomplete evidence remain available here. These groups do not change the main icon. During loading, updates to the same observation preserve open details, help text, keyboard focus and scroll position. Reopen the popup to refresh the snapshot after loading ends.
+Expand **Other observed traffic** for redirects, frames, and resources. Responses are grouped by origin, role, algorithms, and assessment. The count measures responses. Several responses can share one TLS connection. A note appears only if at least one group has a red overall result. Each group has its own assessment. Groups with incomplete evidence remain available here. These groups do not change the main icon. During loading, updates to the same observation preserve open details, help text, keyboard focus and scroll position. Reopen the popup to refresh the snapshot after loading ends.
 
 ## Control monitoring and language
 

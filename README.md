@@ -17,7 +17,9 @@ Each cell answers a different question about the main document. Hover over the i
 | Top · Confidentiality | Key exchange | Symmetric encryption |
 | Bottom · Server authentication | Certificate chain | Handshake signature |
 
-A **green check** means the algorithm meets the criterion for that cell. A **yellow dot** means the result is unconfirmed or provisional. A **red bar** means the observed method falls short of the criterion.
+A **green check** means the algorithm meets the criterion for that cell. A **yellow dot** means the result is unconfirmed or provisional. A **red bar** indicates a classical public-key method or a symmetric cipher that does not meet the encryption criteria.
+
+**Some methods are not post-quantum** describes the algorithms used on this connection. The site may also support other methods. A separate shield icon indicates a Chrome security warning.
 
 In a private TLS 1.3 test on Chrome 159, all four cells turned green with `X25519MLKEM768`, `ML-DSA-44` for the handshake and certificate chain, and `AES_256_GCM`.
 
