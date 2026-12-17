@@ -95,6 +95,15 @@ const retryKey = (id:number) => 'retry.'+id
 async function clearProblem(id:number) {
   await Promise.all([chrome.storage.session.remove([String(id),retryKey(id)]),chrome.alarms.clear(retryKey(id))])
 }
+async function saveRetry(id:number, retry?:RetryState, problem?:string) {
+  const key = retryKey(id)
+  if (retry) await chrome.storage.session.set(problem ? {[key]:retry,[String(id)]:problem} : {[key]:retry})
+  else await chrome.storage.session.remove(key)
+  // A rejected attach may have outlived the original alarm. Re-arm the
+  // same deadline in that case, including when the deadline has passed.
+  if (retry?.due) await chrome.alarms.create(key,{when:Math.max(Date.now(),retry.due)})
+  else await chrome.alarms.clear(key)
+}
 function saveSummary(id:number, summary?:Summary) {
   const key = summaryKey(id)
   return summary ? chrome.storage.session.set({[key]:summary}) : chrome.storage.session.remove(key)
@@ -156,10 +165,10 @@ const sessions = new Sessions({
     const frame = await chrome.webNavigation.getFrame({tabId,frameId:0})
     if (frame?.documentLifecycle === 'active' && site(frame.url)) return frame.documentId
   },
+  saveRetry,
   saveProblem: async (id,problem,retry) => {
     if (!problem) return clearProblem(id)
-    await chrome.storage.session.set({[String(id)]:problem,[retryKey(id)]:retry})
-    if (retry?.due) await chrome.alarms.create(retryKey(id),{when:retry.due})
+    await saveRetry(id,retry,problem)
   },
   save: (enabled,manual) => chrome.storage.local.set({enabled,manual})
 })
@@ -200,8 +209,19 @@ async function scan(priority?: number) {
         .then(result=>result?.targetInfo.type==='page' && result.targetInfo.targetId===targetId,()=>false)
       if (sessions.slots.has(t.id)) return
     }
+    const retry = stored[retryKey(t.id)] as RetryState|undefined
+    let activeRetry:RetryState|undefined
+    if (owned && retry?.navigationUsed) {
+      const frame = await chrome.webNavigation.getFrame({tabId:t.id,frameId:0}).catch(()=>null)
+      if (sessions.slots.has(t.id)) return
+      if (frame && frame.documentId===retry.documentId) activeRetry = retry
+      else {
+        await saveRetry(t.id)
+        if (sessions.slots.has(t.id)) return
+      }
+    }
     if (sessions.enabled && !sessions.manual && !t.discarded && site(t.pendingUrl || t.url)) {
-      const watching = sessions.watch(t.id,{recover:owned,background:t.id !== priority})
+      const watching = sessions.watch(t.id,{recover:owned,background:t.id !== priority,retry:activeRetry})
       if (t.id === priority) await watching
     } else {
       if (owned) await chrome.debugger.detach({tabId:t.id}).catch(() => {})

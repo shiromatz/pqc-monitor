@@ -665,14 +665,76 @@ test('repeated external frames stop at three retries and the next commit cancels
   assert.equal(limited.main?.at,before.main?.at)
   assert.equal(await attached(),false)
   assert.deepEqual(await worker('trace'),{attempts:3,reasons:Array(4).fill('target_closed')})
-  await update('/resume')
+  await update('/held')
+  try {
+    await until('one early exception before the response',async()=>site.waiting && await attached() &&
+      await worker('trace.attempts===4'))
+  } finally { site.release() }
   await until('next eligible document',async()=>await attached() && !(await read()).loading)
-  assert.equal(await worker('chrome.alarms.getAll().then(a=>a.length)'),0)
+  await until('old alarm cleared',()=>worker('chrome.alarms.getAll().then(a=>a.length===0)'))
   assert.equal(await worker('trace.attempts'),4)
-  assert.equal((await read()).main,undefined)
+  const next = await until('first TLS observation after limit',async()=>{
+    const d = await read()
+    return d.main?.at!==before.main?.at && d.main?.context.secure && d.main
+  })
+  assert.equal(next.axes.group.status,'hybrid')
   await go('/fresh')
   await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
   await until('fresh retry budget',async()=>await worker('trace.attempts===5') && await attached())
+})
+
+test('a refused limit exception survives cancellation and worker restart, then the alarm reconnects',async t=>{
+  const fixture = await start(t)
+  const {id,site,worker,control,read,attached,evaluate,go,update,send,attach} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/limited-cancel')
+  await evaluate(`(()=>{let n=0;const timer=setInterval(()=>{
+    if (++n===4) clearInterval(timer)
+    ${externalFrame}
+  },600)})()`)
+  const state = ()=>control<{attempts:number[];due:number;navigationUsed?:boolean}>(`chrome.storage.session.get('retry.${id}').then(s=>s['retry.${id}'])`)
+  const alarm = ()=>control<number>(`chrome.alarms.get('retry.${id}').then(a=>a?.scheduledTime)`)
+  await until('cooldown scheduled',async()=>!await attached() && (await read()).issue==='retryLimited' && await alarm())
+  const original = await state()
+  assert.equal(original.attempts.length,3)
+  // A second attachment from the same extension is rejected by Chrome.
+  await control(`chrome.debugger.attach({tabId:${id}},'1.3')`)
+  try {
+    await update('/held')
+    await until('refused exception',async()=>site.waiting && await worker('trace.attempts===4') &&
+      (await read()).issue==='retryLimited' && (await state())?.navigationUsed)
+    assert.deepEqual((await state()).attempts,original.attempts)
+    assert.equal((await state()).due,original.due)
+    assert.equal(Math.round(await alarm()),original.due)
+    site.release(204)
+    await until('original document after 204',async()=>{
+      const d = await read()
+      return !d.loading && d.main?.at===before.main?.at && d.issue==='retryLimited'
+    })
+  } finally {
+    site.release(204)
+    await control(`chrome.debugger.detach({tabId:${id}})`)
+  }
+  await worker.detach()
+  await until('idle worker exits during cooldown',async()=>{
+    await wait(500)
+    return !(await send('Target.getTargets')).targetInfos.some(info=>info.type==='service_worker' && info.url.endsWith('/monitor.js'))
+  },55000)
+  assert.equal((await read()).issue,'retryLimited')
+  const fresh = await attach('service_worker','/monitor.js')
+  await traceReconnects({...fixture,worker:fresh})
+  assert.equal((await state()).navigationUsed,true)
+  await update('/held?second')
+  try {
+    await until('second navigation waiting',async()=>site.waiting)
+    assert.equal((await read()).issue,'retryLimited')
+    assert.equal(await fresh('trace.attempts'),0)
+  } finally { site.release(204) }
+  await until('second cancellation',async()=>!(await read()).loading)
+  assert.equal(await fresh('trace.attempts'),0)
+  await until('original alarm reconnects',async()=>await attached() && !(await read()).issue,75000)
+  assert.equal(await fresh('trace.attempts'),1)
+  assert.equal((await read()).main?.at,before.main?.at)
 })
 
 test('four external frames four seconds apart recover after cooldown and manual retry resets the limit',async t=>{

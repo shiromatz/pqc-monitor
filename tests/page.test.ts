@@ -11,7 +11,7 @@ import { peer, RecentEstimate } from '../src/chain-probe.ts'
 import { FaviconHold } from '../src/favicon.ts'
 import { Collector, limit } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
-import { Sessions, type Driver } from '../src/sessions.ts'
+import { Sessions, type Driver, type RetryState } from '../src/sessions.ts'
 import { DocumentHistory, summarize, type Summary } from '../src/summary.ts'
 
 const url = 'https://example.org/a?token=private'
@@ -1102,6 +1102,69 @@ test('commit during an early attempt retries only a rejected attachment',async()
     await s.watch(1)
     assert.equal(attempts,reject ? 2 : 1)
     assert.equal(s.slots.get(1)?.owned,true)
+    await s.set(false)
+  }
+})
+
+test('the navigation exception does not consume a timed retry or lose the original deadline',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:5000})
+  for (const outcome of ['failed','aborted','committed','accepted','expired']) {
+    const gate=Promise.withResolvers<void>()
+    let count = 0
+    let record:RetryState|undefined
+    const attempts = [1000,2000,3000]
+    const s = new Sessions({
+      attach:async()=>{ if (++count===1) await gate.promise },
+      detach:async()=>{},configure:async()=>{},icon:async()=>{},save:async()=>{},
+      saveRetry:async(_,r)=>{record=r},saveProblem:async(_,problem,r)=>{record=r}
+    })
+    t.mock.timers.setTime(5000)
+    await s.set(true)
+    s.restoreProblem(1,'retryLimited',{attempts,documentId:'a',due:61000})
+    s.beforeNavigate(1,Date.now())
+    s.beforeNavigate(1,Date.now())
+    await setImmediate()
+    assert.equal(count,1)
+    assert.deepEqual(record?.attempts,attempts)
+    assert.equal(record?.navigationUsed,true)
+    assert.equal(record?.due,61000)
+    if (outcome==='aborted') s.aborted(1)
+    if (outcome==='committed') s.committed(1,'b')
+    if (outcome==='expired') {
+      t.mock.timers.tick(56000)
+      await s.retry(1,'alarm')
+      assert.equal(count,1)
+    }
+    if (outcome==='accepted') gate.resolve()
+    else gate.reject(Error('busy'))
+    await setImmediate()
+    assert.equal(count,outcome==='committed'?2:1)
+    if (outcome==='committed') {
+      assert.equal(s.slots.get(1)?.owned,true)
+      assert.equal(s.slots.get(1)?.tab.navigationUsed,undefined)
+    } else if (outcome==='accepted') {
+      assert.equal(record?.due,undefined)
+      assert.deepEqual(record?.attempts,attempts)
+      assert.equal(record?.navigationUsed,true)
+      s.committed(1,'b')
+      await setImmediate()
+      assert.equal(record,undefined)
+      assert.equal(count,1)
+    } else {
+      assert.equal(s.slots.get(1)?.problem,'retryLimited')
+      assert.equal(record?.navigationUsed,true)
+      assert.equal(record?.due,61000)
+      assert.deepEqual(record?.attempts,attempts)
+      s.aborted(1)
+      s.beforeNavigate(1,Date.now())
+      await setImmediate()
+      assert.equal(count,1)
+      if (outcome!=='expired') t.mock.timers.tick(56000)
+      await s.retry(1,'alarm')
+      assert.equal(count,2)
+      assert.equal(s.slots.get(1)?.owned,true)
+      assert.deepEqual(s.slots.get(1)?.tab.attempts,[2000,3000,61000])
+    }
     await s.set(false)
   }
 })

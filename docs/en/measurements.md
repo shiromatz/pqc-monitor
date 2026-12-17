@@ -6,7 +6,7 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 57 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 58 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
@@ -87,6 +87,12 @@ We alternated `5385cd4` and the Phase 24 build on Chrome 159. Each batch used a 
 | 20 ms | 100 / 99 | 100 / 98 |
 
 An initial implementation waited for the child subscription before using the frame tree. At 12 ms, estimates fell from 50 to 33 in the first comparison (25 tabs per delay per profile) and from 68 to 54 in a repeat (10 per delay). Traces included responses arriving between the frame-tree reply and the child subscription, with no certificate read. The final comparison used 10 tabs per delay per profile after applying the frame tree immediately. The remaining differences were small compared with the variation between runs. Immediate loopback responses still commonly arrived before attachment. These samples do not predict public-site rates.
+
+### One navigation after the retry limit on 2026-12-17
+
+On Chrome 159, 20 external frames triggered three immediate reattachments. A fourth attempt started on the next eligible navigation while its HTTPS response was held. The monitor captured that first TLS response and cleared the alarm without another attachment at commit.
+
+In a separate test the extension’s control page held a real debugger connection so Chrome rejected the navigation attempt. HTTP 204 left the document unchanged. The three retry timestamps and original alarm deadline stayed intact. After the idle worker shut down and restarted, a second cancelled navigation caused no retry. The original alarm then reconnected once and preserved the previous observation. Unit tests additionally simulated an alarm deadline passing during a rejected attachment and a document committing before rejection.
 
 ### Certificate recovery and public sites on 2026-12-17
 
