@@ -121,10 +121,6 @@ function readReference(encoded: string[]) {
   })
 }
 
-export function referenceChain(encoded: string[]): Chain {
-  return {source:'reference',scope:'partial',certs:readReference(encoded).map(c => c.summary)}
-}
-
 export type LeafDetails = Pick<Protocol.Network.SecurityDetails,
   'subjectName' | 'issuer' | 'validFrom' | 'validTo' | 'sanList' | 'serverSignatureAlgorithm'>
 

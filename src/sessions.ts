@@ -26,7 +26,7 @@ type TabState = RetryState & {history:DocumentHistory}
 function retryState({documentId,attempts,resumed,due,navigationUsed}:TabState):RetryState {
   return {documentId,attempts:[...attempts],resumed,due,navigationUsed}
 }
-const newTab = ():TabState => ({attempts:[],history:new DocumentHistory()})
+const newTab = (history = new DocumentHistory()):TabState => ({attempts:[],history})
 function resetRetries(tab:TabState) {
   tab.attempts = []
   tab.resumed = tab.due = undefined
@@ -182,8 +182,7 @@ export class Sessions {
   // the popup afterwards must not count as a navigation or retry an error.
   restoreProblem(id:number, problem:ConnectionProblem, retry?:RetryState) {
     if (!this.enabled || this.manual || this.slots.has(id)) return
-    const tab = newTab()
-    tab.history = this.history(id)
+    const tab = newTab(this.history(id))
     if (retry) Object.assign(tab,retry)
     const slot:Slot = {tab,page:new Page(()=>{}),owned:false,problem,retryOnCommit:retriesOnNavigation(problem)}
     this.slots.set(id,slot)
@@ -523,7 +522,7 @@ export class Sessions {
     })
   }
 
-  watch(id: number, {created = false, recover = false, once = false, background = false, reconnected = false, retained, tab = newTab(), retry}:WatchOptions = {}) {
+  watch(id: number, {created = false, recover = false, once = false, background = false, reconnected = false, retained, tab:existing, retry}:WatchOptions = {}) {
     if (!this.enabled || this.manual !== once) return Promise.resolve()
     // A slot exists while attach and Network.enable are still pending.
     if (this.slots.has(id)) return this.work.get(id) ?? Promise.resolve()
@@ -531,8 +530,8 @@ export class Sessions {
     // could otherwise send the command to an existing debugger session.
     const fresh = created && !once && !recover && !reconnected && !background &&
       !this.work.has(id) && !this.histories.has(id)
+    const tab = existing ?? newTab(once ? undefined : this.history(id))
     if (recover && retry) Object.assign(tab,retry)
-    if (!once) tab.history = this.history(id)
     const page:Page = new Page(() => {
       void this.paint(id,slot)
       if (page.settled || page.snapshot.issue) this.finish(id,slot,page.snapshot.issue)

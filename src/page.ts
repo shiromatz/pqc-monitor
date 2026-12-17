@@ -177,7 +177,6 @@ export class Page {
   }
   get children() { return this.active.children }
   get frames() { return this.active.frames }
-  get web() { return this.active.web }
   get favicon() { return this.active.favicon }
   set favicon(value:FaviconHold | undefined) { this.active.favicon = value }
   get restoreWorker() { return this.active.restoreWorker }

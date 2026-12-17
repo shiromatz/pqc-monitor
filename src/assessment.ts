@@ -8,15 +8,7 @@ export interface Axis {
   tlsSpec?: 'rfcQueue' | 'draft' | 'published'
 }
 export type Verdict = 'red' | 'yellow' | 'green'
-export type Evidence = 'network' | 'cache' | 'prefetch' | 'worker' | 'unobserved'
-export interface CryptoDetails {
-  keyExchangeGroup?: string
-  keyExchange?: string
-  serverSignatureAlgorithm?: number
-  cipher?: string
-  protocol?: string
-  mac?: string
-}
+type Evidence = 'network' | 'cache' | 'prefetch' | 'worker' | 'unobserved'
 export const absent = (name?: string, reason = name ? 'unlisted' : 'missing'): Axis =>
   ({ status: 'unknown', name, reason })
 

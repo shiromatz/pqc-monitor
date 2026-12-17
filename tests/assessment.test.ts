@@ -8,7 +8,7 @@ import { ChainProbe } from '../src/chain-probe.ts'
 import { iconFor } from '../src/presentation.ts'
 import { mtcTarget, readMtcLog } from '../src/netlog.ts'
 import type { Observation } from '../src/page.ts'
-import { algorithm, candidateChain, chainAxis, noChain, parseDer, referenceChain, type Cert, type Chain } from '../src/certificates.ts'
+import { algorithm, candidateChain, chainAxis, noChain, parseDer, type Cert, type Chain } from '../src/certificates.ts'
 import { absent, authentication, exchange, signature, symmetric, verdict, type Axis } from '../src/assessment.ts'
 
 test('classify exact group names, TLS codes and explicit AEAD modes only', () => {
@@ -121,7 +121,7 @@ test('require response binding, verified issuer keys and matching signatures, ex
   assert.equal(path(leaf,{...ca,role:'unspecified',key:old},root),'unknown')
   assert.equal(chainAxis({source:'web',scope:'partial',certs:[leaf,{...ca,key:old}]}).status,'unknown')
   assert.equal(chainAxis({source:'web',scope:'leafOnly',certs:[{...leaf,key:old}]}).status,'classical')
-  const ref = referenceChain([Buffer.from(fixture('rsa')).toString('base64')])
+  const ref:Chain = {source:'reference',scope:'partial',certs:[parseDer(fixture('rsa'),'unspecified')]}
   assert.equal(ref.certs[0].key.status,'classical')
   assert.equal(chainAxis(ref).status,'unknown')
 })

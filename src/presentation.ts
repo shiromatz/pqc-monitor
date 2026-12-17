@@ -42,7 +42,7 @@ export class PopupUpdates {
 export const positions = ['group','cipher','chain','handshake'] as const
 export const colors = { g:'green', y:'yellow', r:'red' } as const
 export type Mark = keyof typeof colors
-export type Grid = `${Mark}${Mark}${Mark}${Mark}`
+type Grid = `${Mark}${Mark}${Mark}${Mark}`
 export type Icon = Grid | 'plain' | 'broken' | 'neutral'
 type Reading = { axes: Axes; context: Context }
 
