@@ -1169,6 +1169,47 @@ test('the navigation exception does not consume a timed retry or lose the origin
   }
 })
 
+test('only a successful manual attach clears the saved exception and its deadline',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:5000})
+  const original = {documentId:'a',attempts:[1000,2000,3000],due:61000,navigationUsed:true}
+  let record:RetryState|undefined = original
+  const gate = Promise.withResolvers<void>()
+  const writes:string[] = []
+  let attempts=0
+  const s = new Sessions({
+    attach:async()=>{ if (++attempts===1) throw Error('busy'); await gate.promise },
+    configure:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{},
+    saveAttached:async(_,owned)=>{ if (owned) writes.push('owned') },
+    saveRetry:async(_,state)=>{record=state; writes.push(state?'store':'clear')},
+    saveProblem:async(_,problem,state)=>{record=state; writes.push(problem??'remove')}
+  })
+  await s.set(true)
+  s.restoreProblem(1,'retryLimited',original)
+  await s.retry(1)
+  await setImmediate()
+  assert.deepEqual(writes,['retryLimited'])
+  assert.equal(record?.navigationUsed,true)
+  assert.equal(record?.due,original.due)
+  assert.deepEqual(record?.attempts,original.attempts)
+  const retry = s.retry(1)
+  await setImmediate()
+  assert.equal(record?.navigationUsed,true)
+  t.mock.timers.tick(56000)
+  await s.retry(1,'alarm')
+  gate.resolve()
+  await retry
+  await setImmediate()
+  assert.equal(attempts,2)
+  assert.deepEqual(writes,['retryLimited','owned','clear'])
+  assert.equal(record,undefined)
+  const tab=s.slots.get(1)!.tab
+  assert.equal(tab.documentId,'a')
+  assert.equal(tab.navigationUsed,undefined)
+  assert.equal(tab.due,undefined)
+  assert.deepEqual(tab.attempts,[])
+  await s.set(false)
+})
+
 test('rolling external retry limit survives worker sleep and allows one automatic recovery per burst',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000})
   let attempts = 0

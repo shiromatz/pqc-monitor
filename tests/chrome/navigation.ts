@@ -822,6 +822,57 @@ test('repeated external frames stop at three retries and the next commit cancels
   await until('fresh retry budget',async()=>await worker('trace.attempts===5') && await attached())
 })
 
+test('a successful manual retry renews the navigation exception on the same document',async t=>{
+  const fixture = await start(t)
+  const {id,site,worker,control,read,attached,evaluate,go,update,observed} = fixture
+  await traceReconnects(fixture)
+  const original = await go('/manual-reset')
+  const burst = async()=>{
+    // Each disconnection must reach a live debugger. Fixed intervals can
+    // fire while the previous attach is still in progress on a busy host.
+    const prior = await worker<number>('trace.reasons.length')
+    for (let i=1;i<=4;i++) {
+      await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+      await until('external disconnect '+i,()=>worker('trace.reasons.length==='+ (prior+i)))
+      if (i<4) await until('automatic retry '+i,async()=>await attached() && !(await read()).issue)
+    }
+    await until('automatic retries exhausted',async()=>!await attached() && (await read()).issue==='retryLimited')
+  }
+  const key = 'retry.'+id
+  const saved = ()=>control<{navigationUsed?:boolean;attempts:number[]}|null>(
+    `chrome.storage.session.get('${key}').then(s=>s['${key}']??null)`)
+  await burst()
+  await update('/held?first')
+  try {
+    await until('first exception used',async()=>site.waiting && await attached() && (await saved())?.navigationUsed)
+  } finally { site.release(204) }
+  await until('original page retained',async()=>{
+    const d=await read()
+    return !d.loading && d.main?.at===original.main?.at && !d.issue
+  })
+  await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+  await until('limited again',async()=>!await attached() && (await read()).issue==='retryLimited')
+  await read({retry:true})
+  await until('manual retry attached',async()=>await attached() && !(await read()).issue)
+  await until('old alarm cleared',()=>control(`chrome.alarms.get('${key}').then(a=>!a)`))
+  assert.equal((await read()).main?.at,original.main?.at)
+  await burst()
+  await until('new retry window',async()=>(await saved())?.attempts.length===3)
+  const used = (await saved())?.navigationUsed
+  await update('/held?second')
+  try {
+    await until('second request held',async()=>site.waiting)
+    await until('renewed exception before commit',async()=>await attached() && (await saved())?.navigationUsed)
+    assert.equal(used,undefined)
+    assert.equal(await worker('trace.attempts'),9)
+  } finally {
+    t.diagnostic('Already used at second limit: '+!!used+' · attached before response: '+await attached())
+    site.release()
+  }
+  assert.equal((await observed(original.main?.at)).main?.context.secure,true)
+  await until('next document clears the exception',async()=>!await saved())
+})
+
 test('a refused limit exception survives cancellation and worker restart, then the alarm reconnects',async t=>{
   const fixture = await start(t)
   const {id,site,worker,control,read,attached,evaluate,go,update,send,attach} = fixture

@@ -132,6 +132,8 @@ An initial implementation waited for the child subscription before using the fra
 
 ### One navigation after the retry limit on 2026-12-17
 
+In Chrome 144 and 159, we used the extra attempt, kept the same document with HTTP 204, reconnected manually and reached the limit again. Before the manual reset fix (`6f0c435`), the attempt still appeared used and neither browser attached while the next response was held. After the fix both browsers attached before the response and recorded its TLS details. A unit test simulated rejection of a manual retry and checked that the original deadline and used flag survived.
+
 On Chrome 159, 20 external frames triggered three immediate reattachments. A fourth attempt started on the next eligible navigation while its HTTPS response was held. The monitor captured that first TLS response and cleared the alarm without another attachment at commit.
 
 In a separate test the extension’s control page held a real debugger connection so Chrome rejected the navigation attempt. HTTP 204 left the document unchanged. The three retry timestamps and original alarm deadline stayed intact. After the idle worker shut down and restarted, a second cancelled navigation caused no retry. The original alarm then reconnected once and preserved the previous observation. Unit tests additionally simulated an alarm deadline passing during a rejected attachment and a document committing before rejection.
