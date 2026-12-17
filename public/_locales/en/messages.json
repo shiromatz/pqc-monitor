@@ -117,7 +117,7 @@
     "message": "Monitoring disconnected. The extension will try to reconnect when the next eligible page starts loading and can retry when it opens."
   },
   "retryLimited": {
-    "message": "Three attempts in 60 seconds. Early retries are paused. The extension can retry once after the pause. You can also reconnect manually."
+    "message": "Retries paused after three attempts in 60 seconds. The monitor may retry once when a new page starts loading or when the pause ends. You can also reconnect manually."
   },
   "reconnectFailed": {
     "message": "Automatic reconnection failed. Try reconnecting this tab manually on a page that Chrome allows the extension to monitor."

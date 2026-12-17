@@ -52,10 +52,11 @@ export async function startSite(dir:string) {
   const profile = join(dir,'profile')
   let image:ServerResponse|undefined
   let partial:ServerResponse|undefined
-  let held:ServerResponse|undefined
+  const held = new Set<ServerResponse>()
   let holdRecheck = false
   let repeated = false
   const targetRequests = {prefetched:0,direct:0}
+  let workerRequests = 0
   const {primary,alternate} = certificates(dir,profile)
   const server = createServer({...primary,minVersion:'TLSv1.3'},async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
@@ -65,7 +66,11 @@ export async function startSite(dir:string) {
       return res.writeHead(200,{'Cache-Control':'private, max-age=120','Content-Type':'text/html'})
         .end('<!doctype html><link rel="icon" href="data:,"><script>onpageshow=e=>window.persisted=e.persisted</script>')
     }
-    if (path === '/held' || (path === '/recheck' && holdRecheck)) { held = res; return }
+    if (path === '/held' || path?.startsWith('/held?') || (path === '/recheck' && holdRecheck)) {
+      held.add(res)
+      res.once('close',()=>held.delete(res))
+      return
+    }
     if (path === '/partial') {
       partial = res
       res.writeHead(200,{'Content-Type':'text/html','Content-Length':16384})
@@ -109,6 +114,7 @@ export async function startSite(dir:string) {
       `)
     }
     if (path === '/data') {
+      if (req.method==='POST') workerRequests++
       req.resume()
       return res.writeHead(200,{'Content-Type':'text/plain'}).end('ok')
     }
@@ -127,7 +133,25 @@ export async function startSite(dir:string) {
   if (!address || typeof address==='string') throw Error('Missing HTTPS listener')
   return {
     profile,origin:'https://fixture.invalid:'+address.port,targetRequests,
-    get waiting() { return !!held },
+    get workerRequests() { return workerRequests },
+    async sibling() {
+      let requests = 0
+      const sibling = createServer(primary,(req,res)=>{
+        if (req.url==='/tick') requests++
+        res.writeHead(200,{'Cache-Control':'no-store','Content-Type':'text/html'})
+        res.end('<script>setInterval(()=>fetch("/tick"),150)</script>')
+      })
+      await new Promise<void>((resolve,reject)=>{
+        sibling.once('error',reject)
+        sibling.listen(0,'127.0.0.1',resolve)
+      })
+      const addr = sibling.address()
+      if (!addr || typeof addr==='string') throw Error('Missing sibling server')
+      return {origin:'https://fixture.invalid:'+addr.port,get requests(){return requests},
+        close(){sibling.close();sibling.closeAllConnections()}}
+    },
+    get waiting() { return held.size > 0 },
+    get pendingCount() { return held.size },
     holdRecheck() { holdRecheck = true },
     interruptBody() { partial?.destroy() },
     get repeated() { return repeated },
@@ -138,8 +162,9 @@ export async function startSite(dir:string) {
     },
     release(status=200) {
       holdRecheck = false
-      held?.writeHead(status,{'Content-Type':'text/html'}).end('<!doctype html><link rel="icon" href="data:,">')
-      held = undefined
+      for (const res of held)
+        res.writeHead(status,{'Content-Type':'text/html'}).end('<!doctype html><link rel="icon" href="data:,">')
+      held.clear()
     },
     finishLoad() {
       image?.writeHead(204).end()

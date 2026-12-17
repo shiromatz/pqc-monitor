@@ -8,7 +8,7 @@ type Model = Partial<Snapshot> & {enabled:boolean; manual:boolean; loading:boole
 test('the minimum supported Chrome starts the extension and assesses a TLS page', {timeout:60_000}, async t=>{
   const executable = process.env.CHROME_144_PATH
   assert.ok(executable,'Set CHROME_144_PATH to the Chrome for Testing 144 executable')
-  const {site,attach,product} = await startFixture(t,executable)
+  const {site,attach,product,send} = await startFixture(t,executable)
   const control = await attach('page','/popup.html?welcome')
   await until('extension startup',()=>control("document.readyState==='complete' && !!chrome.tabs"))
   const minimum = await control<string>('chrome.runtime.getManifest().minimum_chrome_version')
@@ -22,6 +22,16 @@ test('the minimum supported Chrome starts the extension and assesses a TLS page'
     return d.enabled && !d.manual && !d.pending && !d.loading &&
       await control<boolean>(`chrome.debugger.getTargets().then(ts=>ts.some(t=>t.tabId===${id} && t.attached))`) && d
   })
+  const target = await control<string>(`chrome.debugger.getTargets().then(ts=>ts.find(t=>t.tabId===${id}).id)`)
+  const own = ()=>control<boolean>(`chrome.debugger.sendCommand({tabId:${id}},'Target.getTargetInfo')
+    .then(r=>r.targetInfo.type==='page' && r.targetInfo.targetId==='${target}',()=>false)`)
+  assert.equal(await own(),true)
+  await control(`chrome.runtime.sendMessage({id:${id},manual:true})`)
+  const {sessionId} = await send('Target.attachToTarget',{targetId:target,flatten:true})
+  try { assert.equal(await own(),false) }
+  finally { await send('Target.detachFromTarget',{sessionId}) }
+  await control(`chrome.runtime.sendMessage({id:${id},manual:false})`)
+  await until('monitor ready again',async()=>await own() && !(await read()).pending)
   await control(`chrome.tabs.update(${id},{url:'${site.origin}/minimum'}).then(()=>true)`)
   const main = await until('a fresh assessment',async()=>{
     const d = await read()

@@ -8,18 +8,23 @@ export interface Driver {
   attach(id: number): Promise<void>
   detach(id: number): Promise<void>
   configure(id: number, page: Page): Promise<void>
+  saveAttached?(id:number, attached:boolean):Promise<void>
   icon(id: number, value: Icon, estimated?: boolean, label?:string): Promise<void>
   save(enabled: boolean, manual: boolean): Promise<void>
   saveSummary?(id:number, summary?:Summary): Promise<void>
   saveHistory?(id:number, history:Summary[]): Promise<void>
   saveProblem?(id:number, problem?:ConnectionProblem, retry?:RetryState): Promise<void>
+  saveRetry?(id:number, retry?:RetryState): Promise<void>
   activeDocument?(id:number):Promise<string | undefined>
 }
 type Retained = {documentId:string; main:Observation; historical?:boolean}
 const maxImmediate = 3
 const minute = 60_000
-export type RetryState = {documentId?:string; attempts:number[]; due?:number; resumed?:number}
+export type RetryState = {documentId?:string; attempts:number[]; due?:number; resumed?:number; navigationUsed?:boolean}
 type TabState = RetryState & {history:DocumentHistory}
+function retryState({documentId,attempts,resumed,due,navigationUsed}:TabState):RetryState {
+  return {documentId,attempts:[...attempts],resumed,due,navigationUsed}
+}
 const newTab = ():TabState => ({attempts:[],history:new DocumentHistory()})
 function resetRetries(tab:TabState) {
   tab.attempts = []
@@ -32,11 +37,14 @@ function available(tab:TabState) {
   return tab.attempts.length < maxImmediate
 }
 const retriesOnNavigation = (issue?:string) => issue === 'disconnected' || issue === 'retryLimited'
-type WatchOptions = {recover?:boolean; once?:boolean; background?:boolean; reconnected?:boolean; retained?:Retained; tab?:TabState}
+type WatchOptions = {recover?:boolean; once?:boolean; background?:boolean; reconnected?:boolean; retained?:Retained; tab?:TabState; retry?:RetryState}
 interface Slot {
   tab: TabState
   page: Page
   owned: boolean
+  preparing?: Promise<void>
+  cancelSetup?: () => void
+  cancelQueue?: () => void
   problem?: string
   icon?: Icon
   estimated?: boolean
@@ -50,6 +58,7 @@ interface Slot {
   summaryOnly?: boolean
   retryOnCommit?: boolean
   early?: 'trying'|'committed'|'waiting'|'aborted'|'attached'
+  limitedAttempt?: boolean
   deferredExternal?: boolean
   reconnected?: boolean
   deadline?: ReturnType<typeof setTimeout>
@@ -184,6 +193,7 @@ export class Sessions {
     if (retriesOnNavigation(slot.problem)) {
       slot.retryOnCommit = true
       if (slot.problem === 'disconnected' && !slot.early) void this.retry(id,'early')
+      if (slot.problem === 'retryLimited' && !slot.early) void this.retry(id,'limited')
     }
     else if (!slot.problem) slot.page.beforeNavigate(time)
   }
@@ -192,6 +202,14 @@ export class Sessions {
     const slot = this.slots.get(id)
     if (slot?.early === 'trying') slot.early = 'aborted'
     if (slot?.early === 'waiting' || slot?.early === 'attached') slot.early = undefined
+  }
+
+  private newDocument(id:number, slot:Slot, documentId:string) {
+    const save = this.driver.saveRetry
+    if (save && (slot.tab.navigationUsed || slot.tab.due)) void this.serial(id,()=>save(id))
+    slot.tab.documentId = documentId
+    slot.tab.navigationUsed = undefined
+    resetRetries(slot.tab)
   }
 
   // Chrome can replace a tab with an error document and clear its action
@@ -204,8 +222,7 @@ export class Sessions {
       return
     }
     if (slot.tab.documentId !== documentId) {
-      slot.tab.documentId = documentId
-      resetRetries(slot.tab)
+      this.newDocument(id,slot,documentId)
       slot.deferredExternal = false
       slot.reconnected = false
       if (slot.retained) slot.tab.history.remember(slot.retained.documentId,slot.retained.main)
@@ -234,8 +251,7 @@ export class Sessions {
       (slot.problem || slot.early || slot.reconnected || !slot.tab.documentId) ?
       slot.tab.history.take(documentId) : undefined
     if (changed) {
-      slot.tab.documentId = documentId
-      resetRetries(slot.tab)
+      this.newDocument(id,slot,documentId)
       if (slot.early === 'trying') slot.early = 'committed'
       else if (slot.early === 'attached') slot.early = undefined
     }
@@ -269,6 +285,7 @@ export class Sessions {
   private finish(id:number, slot:Slot, issue?:string) {
     if (this.slots.get(id) !== slot || slot.once !== 'running') return
     slot.once = 'finished'
+    slot.cancelSetup?.()
     const prior = slot.priorCheck
     slot.priorCheck = undefined
     clearTimeout(slot.deadline)
@@ -332,6 +349,8 @@ export class Sessions {
     }
     if (once) this.startDeadline(id,slot)
     await pending
+    // Only an explicit reload needs the complete protocol setup.
+    await slot.preparing
     if (this.slots.get(id) !== slot || !slot.owned || slot.problem || slot.once === 'finished' ||
         once !== this.manual || !this.enabled) return
     // Both kinds of inspection start with a fresh navigation. Do not attribute
@@ -357,11 +376,21 @@ export class Sessions {
     }
   }
 
-  async retry(id:number, trigger:'manual'|'navigation'|'external'|'early'|'alarm' = 'manual', pending = false) {
+  async retry(id:number, trigger:'manual'|'navigation'|'external'|'early'|'limited'|'alarm' = 'manual', pending = false) {
     const slot = this.slots.get(id)
     if (!this.enabled || this.manual || !slot || !canReconnect(slot.problem) || slot.owned || slot.once) return
     if (trigger === 'navigation' && (!slot.retryOnCommit || !retriesOnNavigation(slot.problem))) return
     const tab = slot.tab
+    const limited = trigger === 'limited'
+    if (limited) {
+      if (slot.problem !== 'retryLimited' || slot.early || !tab.documentId || tab.navigationUsed) return
+      // Persist before attaching. Never add this exception to the rolling
+      // window or consume the alarm that belongs to the original document.
+      tab.navigationUsed = true
+      const save = this.driver.saveRetry
+      const state = retryState(tab)
+      if (save) void this.serial(id,()=>save(id,state))
+    }
     if (trigger === 'external' || trigger === 'alarm' || trigger === 'early') {
       if (trigger === 'external' && (!slot.deferredExternal || slot.problem !== 'disconnected')) return
       if (trigger === 'alarm' && (slot.problem !== 'retryLimited' || !tab.due || Date.now()<tab.due)) return
@@ -377,11 +406,12 @@ export class Sessions {
     const resume = trigger==='external' && pending && prior?.pendingLoader && prior.documentId===tab.documentId
     const estimate = resume ? prior.estimate : undefined
     if (estimate) prior!.estimate = undefined
-    void this.remove(id,!!slot.retained)
+    void this.remove(id,!!slot.retained,limited)
     const watching = this.watch(id,{reconnected:trigger === 'navigation' || trigger === 'alarm' ||
       (trigger === 'external' && !pending),retained:slot.retained,tab})
     const next = this.slots.get(id)!
-    if (trigger === 'early' || pending) {
+    if (trigger === 'early' || limited || pending) {
+      next.limitedAttempt = limited
       next.early = 'trying'
       if (prior && prior.documentId===tab.documentId) {
         next.page.resumeNavigation(prior.root,prior.loader,prior.documentId,estimate)
@@ -393,6 +423,12 @@ export class Sessions {
     if (next.owned && !next.problem) {
       next.early = next.early === 'trying' ? 'attached' : undefined
       if (trigger === 'manual') resetRetries(tab)
+      if (tab.navigationUsed) {
+        tab.due = undefined
+        const state = retryState(tab)
+        const save = this.driver.saveRetry
+        if (save) void this.serial(id,()=>save(id,state))
+      }
     } else if (next.early === 'committed') void this.retry(id,'navigation')
     else if (next.early === 'aborted') next.early = undefined
     else if (next.early === 'trying') next.early = 'waiting'
@@ -420,14 +456,43 @@ export class Sessions {
       void this.serial(id,() => store(id,summary))
     }
     const save = this.driver.saveProblem
-    const {documentId:active,attempts,resumed,due} = slot.tab
-    if (save) void this.serial(id,() => save(id,problem,{documentId:active,attempts,resumed,due}))
+    const state = retryState(slot.tab)
+    if (save) void this.serial(id,() => save(id,problem,state))
   }
 
-  watch(id: number, {recover = false, once = false, background = false, reconnected = false, retained, tab = newTab()}:WatchOptions = {}) {
+  // Protocol replies can be deferred until a navigation commits. Never put
+  // them on the per-tab queue that owns attach, detach and storage writes.
+  private configure(id:number, slot:Slot) {
+    const current = () => this.slots.get(id) === slot && slot.owned && !slot.problem && slot.once !== 'finished'
+    const gate = Promise.withResolvers<void>()
+    slot.preparing = gate.promise
+    const done = () => {
+      slot.cancelSetup = slot.preparing = undefined
+      gate.resolve()
+    }
+    slot.cancelSetup = done
+    const setup = this.driver.configure(id,slot.page)
+    const save = this.driver.saveAttached
+    if (save) void this.serial(id,async()=>{ if (current()) await save(id,true) })
+    void setup.then(done,()=>{
+      if (current()) {
+        if (slot.once) this.finish(id,slot,'conflict')
+        else {
+          // Clear the attachment marker before writing the failure reason.
+          void this.serial(id,()=>this.release(id,slot))
+          this.connectionProblem(id,slot,'conflict')
+          void this.paint(id,slot)
+        }
+      }
+      done()
+    })
+  }
+
+  watch(id: number, {recover = false, once = false, background = false, reconnected = false, retained, tab = newTab(), retry}:WatchOptions = {}) {
     if (!this.enabled || this.manual !== once) return Promise.resolve()
     // A slot exists while attach and Network.enable are still pending.
     if (this.slots.has(id)) return this.work.get(id) ?? Promise.resolve()
+    if (recover && retry) Object.assign(tab,retry)
     if (!once) tab.history = this.history(id)
     const page:Page = new Page(() => {
       void this.paint(id,slot)
@@ -440,8 +505,20 @@ export class Sessions {
       if (!current()) return
       // Live navigations take precedence over the backlog of already open tabs.
       const queue = background ? this.background : this.waiting
-      if (this.active >= 4) await new Promise<void>(resolve => queue.push(resolve))
-      else this.active++
+      if (this.active >= 4) {
+        const granted = await new Promise<boolean>(resolve=>{
+          const resume = () => resolve(true)
+          queue.push(resume)
+          slot.cancelQueue = () => {
+            const index = queue.indexOf(resume)
+            if (index < 0) return
+            queue.splice(index,1)
+            resolve(false)
+          }
+        })
+        slot.cancelQueue = undefined
+        if (!granted) return
+      } else this.active++
       try {
         if (!current()) return
         const attaching = slot.owned ? undefined : this.driver.attach(id)
@@ -450,10 +527,11 @@ export class Sessions {
           await attaching
           slot.owned = true
         }
-        if (current()) await this.driver.configure(id,page)
+        if (current()) this.configure(id,slot)
       } catch {
         if (current()) {
           if (once) this.finish(id,slot,'conflict')
+          else if (slot.limitedAttempt && tab.navigationUsed) this.connectionProblem(id,slot,'retryLimited')
           else this.connectionProblem(id,slot,slot.early ? 'disconnected' : reconnected ? 'reconnectFailed' : 'conflict')
           if (slot.owned) await this.release(id,slot)
         }
@@ -471,17 +549,20 @@ export class Sessions {
     await this.driver.detach(id).catch(() => {})
   }
 
-  remove(id: number, closed = false) {
+  remove(id: number, closed = false, keepRetry = false) {
     const slot = this.slots.get(id)
     if (!slot) return Promise.resolve()
     this.slots.delete(id)
+    slot.cancelQueue?.()
+    slot.cancelSetup?.()
     slot.priorFrame?.estimate?.clear()
     clearTimeout(slot.deadline)
     slot.page.cancelTimers()
     const save = this.driver.saveSummary
-    if ((slot.once || slot.retained) && save) void this.serial(id,() => save(id))
+    if (!keepRetry && (slot.once || slot.retained) && save) void this.serial(id,() => save(id))
     const clear = this.driver.saveProblem
-    if (!slot.once && canReconnect(slot.problem) && clear) void this.serial(id,() => clear(id))
+    if (!keepRetry && !slot.once && (canReconnect(slot.problem) || slot.tab.navigationUsed || slot.limitedAttempt) && clear)
+      void this.serial(id,() => clear(id))
     if (!closed) void this.driver.icon(id,'neutral').catch(() => {})
     return this.serial(id,async () => {
       await this.release(id,slot)
@@ -494,6 +575,9 @@ export class Sessions {
     if (!slot) return Promise.resolve()
     if (slot.once === 'finished') return Promise.resolve()
     slot.owned = false
+    slot.cancelSetup?.()
+    const save = this.driver.saveAttached
+    if (save) void this.serial(id,()=>save(id,false))
     if (reason === 'canceled_by_user') return this.set(false)
     if (slot.once) this.finish(id,slot,'inspectionDisconnected')
     else if (!slot.problem) {

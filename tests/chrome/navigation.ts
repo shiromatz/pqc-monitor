@@ -408,6 +408,111 @@ async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
     chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})`)
 }
 
+test('stop and manual mode detach during a held reconnect and never restore stale ownership',async t=>{
+  const fixture = await start(t)
+  const {id,control,site,worker,read,attached,evaluate,go,update,observed} = fixture
+  await traceReconnects(fixture)
+  for (const manual of [false,true]) {
+    const before = await go('/interrupt-'+manual)
+    await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
+    await update('/held')
+    try {
+      await until('reattachment with response held',async()=>site.waiting && await attached() &&
+        await worker('trace.attempts==='+ (manual?3:1)))
+      await until('owned marker',()=>control(`chrome.storage.session.get('${id}').then(r=>r['${id}']===true)`))
+      const stopped = await read(manual?{manual:true}:{enabled:false})
+      assert.equal(stopped.issue,manual?undefined:'stopped')
+      assert.equal(await attached(),false)
+      assert.ok(site.waiting)
+      assert.deepEqual(await control(`chrome.storage.session.get(['${id}','retry.${id}'])`),{})
+      assert.equal(await control(`chrome.alarms.getAll().then(list=>list.length)`),0)
+      await read(manual?{manual:false}:{enabled:true})
+      await until('new attachment before server release',attached)
+      assert.ok(site.waiting)
+    } finally { site.release() }
+    const result = await observed(before.main?.at)
+    assert.equal(result.main?.context.secure,true)
+    assert.equal(result.main?.axes.group.status,'hybrid')
+    assert.equal(await attached(),true)
+  }
+})
+
+test('a popup with no previous result is usable before a held response',async t=>{
+  const {site,read,update,control,attach,attached,observed} = await start(t)
+  await read({manual:true})
+  await update('/held')
+  try {
+    await until('held without a debugger',async()=>site.waiting && !await attached())
+    const switched = await read({manual:false})
+    assert.equal(switched.main,undefined)
+    assert.equal(switched.pending,true)
+    await control("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(()=>true)")
+    const popup = await attach('page','/popup.html')
+    await until('checking with active stop button',()=>popup(`document.readyState==='complete' && !!document.body &&
+      document.body.textContent.includes(chrome.i18n.getMessage('checking')) &&
+      [...document.querySelectorAll('button')].some(b=>b.textContent===chrome.i18n.getMessage('stop')&&!b.disabled)`))
+    assert.ok(site.waiting)
+  } finally { site.release() }
+  assert.equal((await observed()).main?.context.secure,true)
+})
+
+test('four early reattachments awaiting responses leave room for a fifth tab',async t=>{
+  const {id,site,control,worker,go} = await start(t)
+  await go('/first')
+  const create = (path:string)=>control<number>(`chrome.tabs.create({url:'${site.origin}${path}',active:false}).then(t=>t.id)`)
+  const ids = [id,...await Promise.all([1,2,3].map(i=>create('/before'+i)))]
+  const ready = (tab:number)=>control(`chrome.tabs.get(${tab}).then(t=>t.status==='complete'&&!t.pendingUrl)`)
+  const attached = (tab:number)=>control(`chrome.debugger.getTargets().then(ts=>ts.some(t=>t.tabId===${tab} && t.attached))`)
+  for (const tab of ids) await until('ready tab',async()=>await ready(tab) && await attached(tab))
+  await worker(`globalThis.lost=new Set()
+    chrome.debugger.onDetach.addListener((s,r)=>{if(r==='target_closed')lost.add(s.tabId)})`)
+  try {
+    // Chrome can serialize requests for one URL. Hold four distinct loads
+    // and observe each real disconnect before moving the next tab.
+    for (const [index,tab] of ids.entries()) {
+      await control(`chrome.tabs.update(${tab},{active:true}).then(()=>true)`)
+      await worker(`chrome.debugger.sendCommand({tabId:${tab}},'Runtime.evaluate',
+        {expression:"setTimeout(()=>{${externalFrame}},700);true",userGesture:true})`)
+      await control(`chrome.tabs.update(${tab},{url:'${site.origin}/held?tab=${tab}'}).then(()=>true)`)
+      await until('held request '+index,async()=>site.pendingCount===index+1)
+      await until('early reconnect '+index,async()=>await worker('lost.has('+tab+')') && await attached(tab))
+    }
+    const fifth = await create('/fifth')
+    await until('fifth tab monitored',async()=>await ready(fifth) && await attached(fifth))
+    assert.equal(site.pendingCount,4)
+  } finally { site.release() }
+})
+
+test('resuming without a frame tree never transfers old iframe and worker traffic',async t=>{
+  const {worker,site,go,read,evaluate,update,observed,attached} = await start(t)
+  const sibling = await site.sibling()
+  t.after(()=>sibling.close())
+  const before = await go('/old-owner')
+  await evaluate(`(()=>{
+    const f=document.createElement('iframe')
+    f.src='${sibling.origin}/frame'
+    document.body.append(f)
+    const job=new Worker('/post.js')
+    setInterval(()=>job.postMessage(1),150)
+  })()`)
+  await until('both old children sending',async()=>sibling.requests>0 && site.workerRequests>0)
+  await read({enabled:false})
+  await worker(`globalThis.oldWorker=false
+    chrome.debugger.onEvent.addListener((s,m,p)=>{
+      if (m==='Target.attachedToTarget' && p.targetInfo.type==='worker') oldWorker=true
+    })`)
+  await update('/held')
+  try {
+    await until('main held',async()=>site.waiting)
+    await read({enabled:true})
+    await until('old worker discovered',async()=>await attached() && await worker('oldWorker'))
+    const ticks = sibling.requests, posts = site.workerRequests
+    await until('old traffic after restart',async()=>sibling.requests>ticks && site.workerRequests>posts)
+  } finally { site.release() }
+  const after = await observed(before.main?.at)
+  assert.deepEqual(after.rows,[])
+})
+
 test('disconnect during a pending navigation reconnects before the first response or cancellation',async t=>{
   const fixture = await start(t)
   const {worker,site,go,update,evaluate,attached,read} = fixture
@@ -560,14 +665,76 @@ test('repeated external frames stop at three retries and the next commit cancels
   assert.equal(limited.main?.at,before.main?.at)
   assert.equal(await attached(),false)
   assert.deepEqual(await worker('trace'),{attempts:3,reasons:Array(4).fill('target_closed')})
-  await update('/resume')
+  await update('/held')
+  try {
+    await until('one early exception before the response',async()=>site.waiting && await attached() &&
+      await worker('trace.attempts===4'))
+  } finally { site.release() }
   await until('next eligible document',async()=>await attached() && !(await read()).loading)
-  assert.equal(await worker('chrome.alarms.getAll().then(a=>a.length)'),0)
+  await until('old alarm cleared',()=>worker('chrome.alarms.getAll().then(a=>a.length===0)'))
   assert.equal(await worker('trace.attempts'),4)
-  assert.equal((await read()).main,undefined)
+  const next = await until('first TLS observation after limit',async()=>{
+    const d = await read()
+    return d.main?.at!==before.main?.at && d.main?.context.secure && d.main
+  })
+  assert.equal(next.axes.group.status,'hybrid')
   await go('/fresh')
   await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
   await until('fresh retry budget',async()=>await worker('trace.attempts===5') && await attached())
+})
+
+test('a refused limit exception survives cancellation and worker restart, then the alarm reconnects',async t=>{
+  const fixture = await start(t)
+  const {id,site,worker,control,read,attached,evaluate,go,update,send,attach} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/limited-cancel')
+  await evaluate(`(()=>{let n=0;const timer=setInterval(()=>{
+    if (++n===4) clearInterval(timer)
+    ${externalFrame}
+  },600)})()`)
+  const state = ()=>control<{attempts:number[];due:number;navigationUsed?:boolean}>(`chrome.storage.session.get('retry.${id}').then(s=>s['retry.${id}'])`)
+  const alarm = ()=>control<number>(`chrome.alarms.get('retry.${id}').then(a=>a?.scheduledTime)`)
+  await until('cooldown scheduled',async()=>!await attached() && (await read()).issue==='retryLimited' && await alarm())
+  const original = await state()
+  assert.equal(original.attempts.length,3)
+  // A second attachment from the same extension is rejected by Chrome.
+  await control(`chrome.debugger.attach({tabId:${id}},'1.3')`)
+  try {
+    await update('/held')
+    await until('refused exception',async()=>site.waiting && await worker('trace.attempts===4') &&
+      (await read()).issue==='retryLimited' && (await state())?.navigationUsed)
+    assert.deepEqual((await state()).attempts,original.attempts)
+    assert.equal((await state()).due,original.due)
+    assert.equal(Math.round(await alarm()),original.due)
+    site.release(204)
+    await until('original document after 204',async()=>{
+      const d = await read()
+      return !d.loading && d.main?.at===before.main?.at && d.issue==='retryLimited'
+    })
+  } finally {
+    site.release(204)
+    await control(`chrome.debugger.detach({tabId:${id}})`)
+  }
+  await worker.detach()
+  await until('idle worker exits during cooldown',async()=>{
+    await wait(500)
+    return !(await send('Target.getTargets')).targetInfos.some(info=>info.type==='service_worker' && info.url.endsWith('/monitor.js'))
+  },55000)
+  assert.equal((await read()).issue,'retryLimited')
+  const fresh = await attach('service_worker','/monitor.js')
+  await traceReconnects({...fixture,worker:fresh})
+  assert.equal((await state()).navigationUsed,true)
+  await update('/held?second')
+  try {
+    await until('second navigation waiting',async()=>site.waiting)
+    assert.equal((await read()).issue,'retryLimited')
+    assert.equal(await fresh('trace.attempts'),0)
+  } finally { site.release(204) }
+  await until('second cancellation',async()=>!(await read()).loading)
+  assert.equal(await fresh('trace.attempts'),0)
+  await until('original alarm reconnects',async()=>await attached() && !(await read()).issue,75000)
+  assert.equal(await fresh('trace.attempts'),1)
+  assert.equal((await read()).main?.at,before.main?.at)
 })
 
 test('four external frames four seconds apart recover after cooldown and manual retry resets the limit',async t=>{

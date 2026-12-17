@@ -6,7 +6,7 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 54 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 58 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
@@ -63,6 +63,36 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 ## Chrome observations
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
+
+### Attachment and setup on 2026-12-17
+
+In Chrome 159, `Network.enable`, `Page.enable` and `Page.getFrameTree` were still pending after three seconds on a held navigation. Both target commands finished in about 1 ms. Detach and reattach each took about 1 ms. The outstanding commands rejected on detach.
+
+With setup running separately, stopping and switching to manual mode both detached before the server replied and cleared ownership and alarms. Resuming captured the destination TLS response. Four simultaneous held reattachments left room for a fifth tab. A different-origin iframe and a worker continued sending on the old page during a restart. Neither appeared in the destination's traffic. The tests use server release as the boundary, independent of machine speed.
+
+Before implementation, four fresh profiles of 25 new tabs each on `5385cd4` yielded 2, 38 and 97 main TLS responses per 100 tabs at nominal server delays of 0, 12 and 20 ms. Certificate estimates numbered 0, 28 and 89 respectively. These loopback rates depend on scheduling.
+
+### Monitoring controls and new tabs on 2026-12-17
+
+With an HTTPS response held, the popup showed a pending check and an enabled Stop button without a previous result. On Chrome 159, `Target.getTargetInfo` succeeded for the extension's own tab, including when another extension was attached. It failed with only the other extension or only a separate CDP client attached. Chrome 144 also distinguished an owned session from a separate client.
+
+We resumed monitoring with 50 tabs already open on loopback HTTPS pages. In one run the selected tab returned in 168 ms. All 50 attachments, 200 setup commands and 50 ownership writes completed in about 1.7 seconds with no errors. At most four attachments ran concurrently. Stopping left no attachments or ownership records.
+
+We alternated `5385cd4` and the Phase 24 build on Chrome 159. Each batch used a fresh profile. We interleaved three nominal server delays within each batch. Each cell shows TLS responses and classical certificate estimates out of 100 new tabs. The server received exactly one main request per tab.
+
+| Server delay | Previous build | Final Phase 24 build |
+| --- | ---: | ---: |
+| 0 ms | 5 / 0 | 6 / 1 |
+| 12 ms | 77 / 73 | 82 / 70 |
+| 20 ms | 100 / 99 | 100 / 98 |
+
+An initial implementation waited for the child subscription before using the frame tree. At 12 ms, estimates fell from 50 to 33 in the first comparison (25 tabs per delay per profile) and from 68 to 54 in a repeat (10 per delay). Traces included responses arriving between the frame-tree reply and the child subscription, with no certificate read. The final comparison used 10 tabs per delay per profile after applying the frame tree immediately. The remaining differences were small compared with the variation between runs. Immediate loopback responses still commonly arrived before attachment. These samples do not predict public-site rates.
+
+### One navigation after the retry limit on 2026-12-17
+
+On Chrome 159, 20 external frames triggered three immediate reattachments. A fourth attempt started on the next eligible navigation while its HTTPS response was held. The monitor captured that first TLS response and cleared the alarm without another attachment at commit.
+
+In a separate test the extension’s control page held a real debugger connection so Chrome rejected the navigation attempt. HTTP 204 left the document unchanged. The three retry timestamps and original alarm deadline stayed intact. After the idle worker shut down and restarted, a second cancelled navigation caused no retry. The original alarm then reconnected once and preserved the previous observation. Unit tests additionally simulated an alarm deadline passing during a rejected attachment and a document committing before rejection.
 
 ### Certificate recovery and public sites on 2026-12-17
 

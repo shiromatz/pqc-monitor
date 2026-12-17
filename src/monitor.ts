@@ -95,6 +95,15 @@ const retryKey = (id:number) => 'retry.'+id
 async function clearProblem(id:number) {
   await Promise.all([chrome.storage.session.remove([String(id),retryKey(id)]),chrome.alarms.clear(retryKey(id))])
 }
+async function saveRetry(id:number, retry?:RetryState, problem?:string) {
+  const key = retryKey(id)
+  if (retry) await chrome.storage.session.set(problem ? {[key]:retry,[String(id)]:problem} : {[key]:retry})
+  else await chrome.storage.session.remove(key)
+  // A rejected attach may have outlived the original alarm. Re-arm the
+  // same deadline in that case, including when the deadline has passed.
+  if (retry?.due) await chrome.alarms.create(key,{when:Math.max(Date.now(),retry.due)})
+  else await chrome.alarms.clear(key)
+}
 function saveSummary(id:number, summary?:Summary) {
   const key = summaryKey(id)
   return summary ? chrome.storage.session.set({[key]:summary}) : chrome.storage.session.remove(key)
@@ -102,6 +111,8 @@ function saveSummary(id:number, summary?:Summary) {
 const sessions = new Sessions({
   securityInfo: ENABLE_SECURITY_INFO,
   attach: id => chrome.debugger.attach({tabId:id},'1.3'),
+  saveAttached: (id,attached) => attached ? chrome.storage.session.set({[String(id)]:true}) :
+    chrome.storage.session.remove(String(id)),
   detach: async id => {
     await chrome.debugger.detach({tabId:id})
     await chrome.storage.session.remove(String(id))
@@ -119,17 +130,22 @@ const sessions = new Sessions({
     const epoch = page.epoch
     // Subscribe first. Do not spend two protocol round trips waiting for the
     // frame tree while the first document is already in flight.
-    const [,,tree,active] = await Promise.all([
-      enableNetwork(target),
-      send(target,'Page.enable'),
-      send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree'),
-      chrome.webNavigation.getFrame({tabId,frameId:0}).catch(()=>null)
-    ])
-    if (current(tabId) !== page) return
-    if (tree && (!page.root || page.priorLoader)) {
+    const network = enableNetwork(target)
+    const domain = send(target,'Page.enable')
+    // Bind the top frame as soon as Chrome identifies it. Even one more
+    // command round trip can lose the first certificate read on a new tab.
+    const frameReady = send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree').then(tree=>{
+      if (!tree || current(tabId)!==page || (page.root && !page.priorLoader)) return
       const frame = tree.frameTree.frame
       if (epoch === page.epoch) page.commit(frame,false,true)
-      else page.root = frame.id
+      else if (!page.root) page.root = frame.id
+      return frame
+    })
+    const [frame,active] = await Promise.all([
+      frameReady,chrome.webNavigation.getFrame({tabId,frameId:0}).catch(()=>null),
+      network,domain,children(target,page.displayed)
+    ])
+    if (frame && current(tabId)===page) {
       // Attachment can follow the document commit but precede the last byte.
       // Never bind an old frame lookup to a newer loader or a pending check.
       const slot = sessions.slots.get(tabId)
@@ -140,8 +156,6 @@ const sessions = new Sessions({
           (!slot.tab.documentId || slot.tab.documentId===active.documentId))
         sessions.committed(tabId,active.documentId,site(active.url))
     }
-    await children(target,page.displayed)
-    await chrome.storage.session.set({[String(tabId)]:true})
   },
   icon: setAction,
   saveSummary,
@@ -151,10 +165,10 @@ const sessions = new Sessions({
     const frame = await chrome.webNavigation.getFrame({tabId,frameId:0})
     if (frame?.documentLifecycle === 'active' && site(frame.url)) return frame.documentId
   },
+  saveRetry,
   saveProblem: async (id,problem,retry) => {
     if (!problem) return clearProblem(id)
-    await chrome.storage.session.set({[String(id)]:problem,[retryKey(id)]:retry})
-    if (retry?.due) await chrome.alarms.create(retryKey(id),{when:retry.due})
+    await saveRetry(id,retry,problem)
   },
   save: (enabled,manual) => chrome.storage.local.set({enabled,manual})
 })
@@ -176,29 +190,51 @@ async function scan(priority?: number) {
   const [tabs, targets, stored] = await Promise.all([
     chrome.tabs.query({}), chrome.debugger.getTargets(), chrome.storage.session.get(null)
   ])
-  const attached = new Set(targets.filter(t => t.attached).map(t => t.tabId))
-  // Configure the tab that initiated a mode change before resolving the popup
-  // request. Other tabs can finish attaching in the background.
+  const attached = new Map(targets.filter(t => t.attached).map(t => [t.tabId,t.id]))
+  // Only the selected tab's attachment belongs to the mode change. An
+  // ownership check on another tab must not delay that tab or its popup.
   if (priority !== undefined) tabs.sort((a,b) => Number(b.id === priority) - Number(a.id === priority))
-  for (const t of tabs) {
-    if (t.id === undefined || t.incognito) continue
+  const visit = async (t:chrome.tabs.Tab) => {
+    if (t.id === undefined || t.incognito) return
     if (sessions.slots.has(t.id)) {
       if (t.id === priority) await sessions.watch(t.id)
-      continue
+      return
     }
-    // A target can also belong to DevTools. Never detach or take over that session.
+    // The global attached bit alone includes other clients. This command
+    // needs our own debugger session and does not depend on renderer setup.
     let owned = false
-    if (stored[String(t.id)] === true && attached.has(t.id) && !sessions.slots.has(t.id)) {
-      owned = await send({tabId:t.id},'Page.getFrameTree').then(() => true,() => false)
+    const targetId = attached.get(t.id)
+    if (stored[String(t.id)] === true && targetId) {
+      owned = await send<Protocol.Target.GetTargetInfoResponse>({tabId:t.id},'Target.getTargetInfo')
+        .then(result=>result?.targetInfo.type==='page' && result.targetInfo.targetId===targetId,()=>false)
+      if (sessions.slots.has(t.id)) return
+    }
+    const retry = stored[retryKey(t.id)] as RetryState|undefined
+    let activeRetry:RetryState|undefined
+    if (owned && retry?.navigationUsed) {
+      const frame = await chrome.webNavigation.getFrame({tabId:t.id,frameId:0}).catch(()=>null)
+      if (sessions.slots.has(t.id)) return
+      if (frame && frame.documentId===retry.documentId) activeRetry = retry
+      else {
+        await saveRetry(t.id)
+        if (sessions.slots.has(t.id)) return
+      }
     }
     if (sessions.enabled && !sessions.manual && !t.discarded && site(t.pendingUrl || t.url)) {
-      const watching = sessions.watch(t.id,{recover:owned,background:t.id !== priority})
+      const watching = sessions.watch(t.id,{recover:owned,background:t.id !== priority,retry:activeRetry})
       if (t.id === priority) await watching
     } else {
       if (owned) await chrome.debugger.detach({tabId:t.id}).catch(() => {})
       void setAction(t.id,'neutral').catch(() => {})
     }
   }
+  let selected:Promise<void>|undefined
+  for (const tab of tabs) {
+    const check = visit(tab)
+    if (tab.id===priority) selected = check
+    else void check.catch(()=>{})
+  }
+  await selected
 }
 
 let canceled = false
@@ -387,7 +423,7 @@ async function reconnectExternal(id:number) {
 }
 chrome.debugger.onDetach.addListener(({tabId},reason) => {
   if (tabId === undefined) return
-  void chrome.storage.session.remove(String(tabId))
+  if (!sessions.slots.has(tabId)) void chrome.storage.session.remove(String(tabId))
   if (reason === 'canceled_by_user' && !sessions.slots.has(tabId)) {
     canceled = true
     void sessions.set(false)
@@ -486,11 +522,10 @@ async function details(id: number) {
   await sessions.slots.get(id)?.recovering
   const tab = await chrome.tabs.get(id)
   const origin = site(tab.url || tab.pendingUrl)
-  // Page.getFrameTree can wait for a pending response during early attachment.
-  // Keep the last document readable while the new listener is starting.
-  if (sessions.enabled && !sessions.manual && !tab.incognito && !tab.discarded && origin &&
-      !(tab.pendingUrl && sessions.slots.get(id)?.retained))
-    await sessions.watch(id)
+  // A popup read starts a missing listener but never waits in the attach
+  // queue. Show the current observation or a pending state immediately.
+  if (sessions.enabled && !sessions.manual && !tab.incognito && !tab.discarded && origin && !sessions.slots.has(id))
+    void sessions.watch(id)
   const slot = sessions.slots.get(id)
   const loading = sessions.enabled && !!origin && (tab.status === 'loading' || !!tab.pendingUrl)
   const base = {enabled:sessions.enabled, manual:sessions.manual, running:slot?.once === 'running', loading, origin, issue:!sessions.enabled ? 'stopped' :
@@ -516,7 +551,8 @@ async function details(id: number) {
   if (sessions.slots.get(id) !== slot || epoch !== page.epoch || snapshot !== page.displayed || main !== snapshot.main)
     return {...base,issue:'waiting'}
   const pending = !sessions.manual && !base.issue && (page.navigatingAway ||
-    (main?.context.evidence === 'network' ? !page.settled : tab.status === 'loading'))
+    (!main && (!slot.owned || !!slot.preparing)) ||
+    (main?.context.evidence === 'network' ? !page.settled : loading))
   const issue = base.issue ?? (!pending && !main && !sessions.manual ? page.missingReason : undefined)
   return {...base,...snapshot,summaryOnly:slot.summaryOnly,issue,warning,pending,recovering:page.recovering}
 }

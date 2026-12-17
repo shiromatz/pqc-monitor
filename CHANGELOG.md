@@ -6,6 +6,12 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Allow one early navigation attempt per document after the retry limit. Keep the original cooldown deadline if Chrome rejects the attachment.
+
+- Show a pending popup during attachment and check session ownership without waiting for the renderer.
+
+- Separate debugger attachment from protocol readiness so slow navigations cannot block stopping, switching modes or attaching other tabs. Ignore unassigned child traffic until the displayed document is known.
+
 - Recover a classical certificate estimate after two empty Chrome readings using a recent result or a later resource on the same TLS connection. Identify the source in the popup. Recovery sends no extra requests and cannot turn the cell green.
 
 - Recognize standalone ML-KEM in TLS 1.3 and QUIC and show its pending TLS specification status.

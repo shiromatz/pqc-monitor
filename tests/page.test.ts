@@ -11,7 +11,7 @@ import { peer, RecentEstimate } from '../src/chain-probe.ts'
 import { FaviconHold } from '../src/favicon.ts'
 import { Collector, limit } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
-import { Sessions, type Driver } from '../src/sessions.ts'
+import { Sessions, type Driver, type RetryState } from '../src/sessions.ts'
 import { DocumentHistory, summarize, type Summary } from '../src/summary.ts'
 
 const url = 'https://example.org/a?token=private'
@@ -1106,6 +1106,69 @@ test('commit during an early attempt retries only a rejected attachment',async()
   }
 })
 
+test('the navigation exception does not consume a timed retry or lose the original deadline',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:5000})
+  for (const outcome of ['failed','aborted','committed','accepted','expired']) {
+    const gate=Promise.withResolvers<void>()
+    let count = 0
+    let record:RetryState|undefined
+    const attempts = [1000,2000,3000]
+    const s = new Sessions({
+      attach:async()=>{ if (++count===1) await gate.promise },
+      detach:async()=>{},configure:async()=>{},icon:async()=>{},save:async()=>{},
+      saveRetry:async(_,r)=>{record=r},saveProblem:async(_,problem,r)=>{record=r}
+    })
+    t.mock.timers.setTime(5000)
+    await s.set(true)
+    s.restoreProblem(1,'retryLimited',{attempts,documentId:'a',due:61000})
+    s.beforeNavigate(1,Date.now())
+    s.beforeNavigate(1,Date.now())
+    await setImmediate()
+    assert.equal(count,1)
+    assert.deepEqual(record?.attempts,attempts)
+    assert.equal(record?.navigationUsed,true)
+    assert.equal(record?.due,61000)
+    if (outcome==='aborted') s.aborted(1)
+    if (outcome==='committed') s.committed(1,'b')
+    if (outcome==='expired') {
+      t.mock.timers.tick(56000)
+      await s.retry(1,'alarm')
+      assert.equal(count,1)
+    }
+    if (outcome==='accepted') gate.resolve()
+    else gate.reject(Error('busy'))
+    await setImmediate()
+    assert.equal(count,outcome==='committed'?2:1)
+    if (outcome==='committed') {
+      assert.equal(s.slots.get(1)?.owned,true)
+      assert.equal(s.slots.get(1)?.tab.navigationUsed,undefined)
+    } else if (outcome==='accepted') {
+      assert.equal(record?.due,undefined)
+      assert.deepEqual(record?.attempts,attempts)
+      assert.equal(record?.navigationUsed,true)
+      s.committed(1,'b')
+      await setImmediate()
+      assert.equal(record,undefined)
+      assert.equal(count,1)
+    } else {
+      assert.equal(s.slots.get(1)?.problem,'retryLimited')
+      assert.equal(record?.navigationUsed,true)
+      assert.equal(record?.due,61000)
+      assert.deepEqual(record?.attempts,attempts)
+      s.aborted(1)
+      s.beforeNavigate(1,Date.now())
+      await setImmediate()
+      assert.equal(count,1)
+      if (outcome!=='expired') t.mock.timers.tick(56000)
+      await s.retry(1,'alarm')
+      assert.equal(count,2)
+      assert.equal(s.slots.get(1)?.owned,true)
+      assert.deepEqual(s.slots.get(1)?.tab.attempts,[2000,3000,61000])
+    }
+    await s.set(false)
+  }
+})
+
 test('rolling external retry limit survives worker sleep and allows one automatic recovery per burst',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000})
   let attempts = 0
@@ -1175,7 +1238,64 @@ test('restoring a disconnected tab never reattaches on popup reads or after user
   await s.set(false)
 })
 
-test('switching back to automatic waits for the network listener and reinspection keeps both tabs attached', async () => {
+test('unknown children are not inherited by the first committed document',()=>{
+  const p = new Page(()=>{})
+  assert.equal(p.attachChild('old',''),undefined)
+  assert.equal(p.attachChild('old-frame','','sub'),undefined)
+  p.commit(frame('a'))
+  assert.equal(p.hasChild('old'),false)
+  assert.equal(p.hasChild('old-frame'),false)
+  assert.equal(p.attachChild('new',''),p.snapshot)
+  p.finish()
+})
+
+test('setup never holds the four attach permits, stop or a newer session hostage', async()=>{
+  const setup = Promise.withResolvers<void>()
+  const stored = new Set<number>()
+  const detached:number[]=[]
+  const s = new Sessions({
+    attach:async()=>{},detach:async id=>{detached.push(id);stored.delete(id)},
+    configure:()=>setup.promise,icon:async()=>{},save:async()=>{},
+    saveAttached:async id=>{stored.add(id)}
+  })
+  await s.set(true)
+  await Promise.all(Array.from({length:5},(_,i)=>s.watch(i)))
+  await setImmediate()
+  assert.equal(stored.size,5)
+  const check = s.inspect(0,async()=>assert.fail('cancelled inspection'))
+  await setImmediate()
+  await s.set(false)
+  await check
+  assert.equal(stored.size,0)
+  assert.equal(detached.length,5)
+  await s.set(true)
+  await s.watch(0)
+  await s.suspend(0)
+  assert.equal(stored.size,0)
+  setup.reject(Error('detached'))
+  await setImmediate()
+  assert.equal(s.slots.size,0)
+})
+
+test('a live setup error disconnects and records conflict after clearing ownership',async()=>{
+  const log:string[]=[]
+  const setup=Promise.withResolvers<void>()
+  const s=new Sessions({
+    attach:async()=>{},detach:async()=>{log.push('detach')},configure:()=>setup.promise,
+    saveAttached:async()=>{log.push('owned')},saveProblem:async(_,reason)=>{log.push(String(reason))},
+    icon:async()=>{},save:async()=>{}
+  })
+  await s.set(true)
+  await s.watch(1)
+  setup.reject(Error('Network.enable'))
+  await setImmediate()
+  assert.deepEqual(log,['owned','detach','conflict'])
+  assert.equal(s.slots.get(1)?.problem,'conflict')
+  assert.equal(s.slots.get(1)?.owned,false)
+  await s.set(false)
+})
+
+test('automatic mode returns after attach while explicit inspections wait for readiness', async () => {
   const configure = Promise.withResolvers<void>()
   const paint = Promise.withResolvers<void>()
   const calls:string[] = []
@@ -1191,11 +1311,14 @@ test('switching back to automatic waits for the network listener and reinspectio
   const second = s.watch(2)
   const waitForTab = s.watch(1).then(() => calls.push('modeReady'))
   await setImmediate()
-  assert.deepEqual(calls,['attach1','attach2'])
+  assert.deepEqual(calls,['attach1','attach2','modeReady'])
+  const inspect = s.inspect(2,async()=>{calls.push('reload')})
+  await setImmediate()
+  assert.ok(!calls.includes('reload'))
   configure.resolve()
   paint.resolve()
-  await Promise.all([first,second,waitForTab])
-  assert.ok(calls.indexOf('modeReady') > calls.indexOf('ready1'))
+  await Promise.all([first,second,waitForTab,inspect])
+  assert.ok(calls.indexOf('reload') > calls.indexOf('ready2'))
   const p = s.slots.get(1)!.page
   navigation(p)
   p.commit(frame('b'))
