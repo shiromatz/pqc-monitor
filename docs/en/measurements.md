@@ -64,6 +64,21 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
 
+### First response timing on 2026-12-17
+
+On `1578a4c`, a warm extension worker monitored 10 new tabs per delay and Chrome version. The local HTTPS server received one main request per tab. Test-only listeners measured elapsed time in milliseconds using the upper median of each sample. The first interval starts when the server received the request and ends at the worker's tab creation notification. The next two intervals cover the wait to call attach and the call to its completion. The upper median from the attach call to sending `Network.enable` differed from the attachment time by at most 0.1 ms at the reported precision.
+
+| Chrome | Delay | Notification | Queue | Attach | TLS / estimated chain |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 144 | 0 | 20.0 | 0.1 | 7.7 | 0 / 0 |
+| 144 | 12 | 20.0 | 0.1 | 7.7 | 0 / 0 |
+| 144 | 50 | 20.9 | 0.2 | 4.9 | 10 / 10 |
+| 159 | 0 | 11.1 | 0.1 | 6.2 | 0 / 0 |
+| 159 | 12 | 10.4 | 0.1 | 3.3 | 6 / 4 |
+| 159 | 50 | 10.8 | 0.1 | 3.1 | 10 / 10 |
+
+The notification and attachment delays leave little time for fast responses. These small samples describe timing on this machine. They do not predict capture rates on public sites.
+
 ### Attachment and setup on 2026-12-17
 
 In Chrome 159, `Network.enable`, `Page.enable` and `Page.getFrameTree` were still pending after three seconds on a held navigation. Both target commands finished in about 1 ms. Detach and reattach each took about 1 ms. The outstanding commands rejected on detach.

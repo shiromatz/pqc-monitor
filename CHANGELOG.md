@@ -35,6 +35,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Explain missed first responses in the popup. The inspection button checks the response on reload, which can resubmit a form.
+
 - Show failed one-time rechecks alongside the previous assessment only while the original document is still active.
 
 - Clear stale assessments and repaint the toolbar when Chrome replaces a page with an error document.

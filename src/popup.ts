@@ -220,7 +220,12 @@ function draw(data: Model, main: DocumentFragment) {
     run.disabled = !!(busy || data.loading)
     run.addEventListener('click',() => void refresh({inspect:true}))
     main.append(run)
-    if (!busy) main.append(el('p',msg(data.manual ? 'manualHint' : 'freshHint'),'manual-hint'))
+    if (!busy) {
+      const missed = !item && !data.loading &&
+        ['waiting','lateStart','requestOnly','unmatchedResponse'].includes(data.issue ?? '')
+      const hint = data.manual ? 'manualHint' : missed ? 'missedHint' : 'freshHint'
+      main.append(el('p',msg(hint),'manual-hint'))
+    }
   }
   const idle = data.manual && !item && !data.running && !data.issue
   const icon = inactive || idle ? 'neutral' : iconFor(item)

@@ -321,11 +321,14 @@ test('built extension in Chrome for Testing',{timeout:150_000},async t=>{
       const resumed = await read()
       assert.equal(resumed.issue,'lateStart')
       t.diagnostic('One rejected early attempt and one fallback, no reload, first response missed')
-      await visible("document.querySelector('.inspect:not(.retry)')?.disabled===false")
+      await visible(`document.querySelector('.inspect:not(.retry)')?.disabled===false &&
+        document.querySelector('.manual-hint')?.textContent===chrome.i18n.getMessage('missedHint') &&
+        document.body.textContent.includes(chrome.i18n.getMessage('lateStart'))`)
       await popup("document.querySelector('.inspect').click()")
       await until('inspection reload at the held URL',async()=>site.waiting)
       site.release()
       assert.equal((await observed()).main?.context.secure,true)
+      await visible("document.querySelector('.manual-hint')?.textContent===chrome.i18n.getMessage('freshHint')")
     } finally { await worker('endReconnectTrace()') }
   })
 
