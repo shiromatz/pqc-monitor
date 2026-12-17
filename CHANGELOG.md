@@ -8,7 +8,7 @@ The manifest and package currently use version `0.1.0`.
 
 - Recognize standalone ML-KEM in TLS 1.3 and QUIC and show its pending TLS specification status.
 
-- Show the original assessment and observation time for up to three recent documents restored from the back/forward cache. Reconnecting the debugger preserves this history.
+- Keep up to three recent document summaries per tab in session storage. Match the original assessment by document ID across debugger disconnects, excluded pages and worker restarts.
 
 - Exercise startup and a basic TLS assessment on Chrome 144 alongside the Chrome 159 suite in CI. Require the GitHub Actions `test` check on `main`.
 - Check the package and extension manifest versions for equality in the unit tests.
@@ -30,8 +30,10 @@ The manifest and package currently use version `0.1.0`.
 - Show failed one-time rechecks alongside the previous assessment only while the original document is still active.
 
 - Clear stale assessments and repaint the toolbar when Chrome replaces a page with an error document.
+- Preserve the late-start explanation when an existing document stops receiving data. Show unrelated errors after a one-time check as idle and keep inspection failures visible.
 
-- Retry after an in-flight navigation commits and limit immediate external-link reconnections to three per document.
+- Reconnect before an eligible navigation commits and fall back once if needed. Limit early attempts to three per document in 60 seconds, with one alarm recovery per burst and a manual reset.
+- Start the two-read certificate comparison for matching main responses after early reattachment, even when the request start was missed.
 
 - Compare earlier same-origin connections during navigation. Matching attributes can identify a classical server key by estimate only.
 

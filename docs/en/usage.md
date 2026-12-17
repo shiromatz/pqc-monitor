@@ -30,7 +30,7 @@ A red bar alone does not mean the certificate is invalid or someone can decrypt 
 
 The icon keeps the current page’s result until Chrome commits a new document. A download, a cancelled navigation or an HTTP 204 or 205 response can leave the page in place. With **Auto-monitor** on, the extension continues tracking that page’s requests. Frames and workers created by the current page while it waits for a new one stay in the current page’s traffic list. If a network error replaces the document, the toolbar clears the earlier result and shows four yellow cells.
 
-When Chrome restores a document with Back or Forward, **Observation before history restore** shows its previous four results and original time if available. Select **Reload and inspect without cache** for a fresh observation.
+When Chrome restores the same document with Back or Forward, **Observation before history restore** shows its original results and time. **Auto-monitor** keeps up to three recent document summaries per tab, even across a disconnect or a visit to an internal Chrome page. Select **Reload and inspect without cache** for a fresh observation.
 
 Without a network observation, all four cells are yellow. For a cached response, expand **Details from the earlier response** to read any saved TLS details. For a service worker response, the popup explains how the worker supplied the page when Chrome reports the source. It hides TLS details that may belong to the worker script.
 
@@ -89,13 +89,13 @@ Expand **Other observed traffic** for redirects, frames, and resources. Response
 
 **Auto-monitor** watches eligible tabs and stays connected after a check. If Chrome asks whether to leave the page and you cancel, the previous result stays visible. You can inspect again without navigating away.
 
-Turn **Auto-monitor** off to disconnect the debuggers. You can still check the current tab on demand. The debugger disconnects after the main check, on failure or after 15 seconds of active time. The leave prompt pauses the timer. Cancelling disconnects the debugger and restores the previous result or the idle state. Reopen the popup if it closed during navigation. If a recheck fails while the same document remains open, the popup shows the error alongside the previous assessment and its original time. A later navigation clears that result.
+Turn **Auto-monitor** off to disconnect the debuggers. You can still check the current tab on demand. The debugger disconnects after the main check, on failure or after 15 seconds of active time. The leave prompt pauses the timer. Cancelling disconnects the debugger and restores the previous result or the idle state. Reopen the popup if it closed during navigation. If a recheck fails while the same document remains open, the popup shows the error alongside the previous assessment and its original time. A later navigation clears that result. If you navigate to an error page after the check, the tab returns to **Ready to inspect**. A connection error during inspection still shows a failure.
 
 If Chrome stops the extension worker, reopening the popup restores a [session summary](architecture.md#data-handling) for the same document. It includes the four checks and observation time. Inspect again for certificate details, other traffic or NetLog matching. A new document, even at the same URL, clears the summary. So do changing the switch, stopping monitoring, closing the tab and restarting Chrome.
 
 With **Auto-monitor** on, the monitor can wait longer than 30 seconds for the main page to respond. The 15-second limit still applies when the switch is off.
 
-If Chrome disconnects monitoring, the previous assessment and time remain visible for the same document. **Auto-monitor** can reconnect immediately after external links up to three times per document. After that, it waits for the next eligible page. If a navigation is already in progress when Chrome disconnects, the extension retries once when that page commits. Reconnecting does not reload the page. If the original response was missed, select **Reload and inspect without cache**. If reconnection fails, select **Reconnect this tab** to retry manually. [See possible causes](faq.md).
+If monitoring disconnects, the same document keeps its previous assessment and time. **Auto-monitor** tries to reconnect after external links, even while a page is loading. It can retry when a navigation starts and fall back to the new document commit. Reconnection leaves the page open. If the first response was missed, select **Reload and inspect without cache**. To reset the retry limit, select **Reconnect this tab**. [See possible causes and limits](faq.md).
 
 **Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. Automatic monitoring does not reload tabs.
 

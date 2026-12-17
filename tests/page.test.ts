@@ -107,6 +107,36 @@ test('history requires an exact document ID and a BFCache signal in either order
   }
 })
 
+test('session history stays bounded and isolated by tab and committed document',async()=>{
+  const store = new Map<number,Summary[]>()
+  const s = new Sessions({attach:async()=>{},detach:async()=>{},configure:async()=>{},icon:async()=>{},
+    save:async()=>{},saveHistory:async(id,items)=>{store.set(id,items)}})
+  await s.set(true)
+  const p = page()
+  p.request('',request('a'))
+  p.response('',liveResponse('a'))
+  for (const doc of ['old','one','two','three']) s.history(1).remember(doc,p.snapshot.main!)
+  await s.watch(1)
+  assert.deepEqual(store.get(1)?.map(item=>item.documentId),['one','two','three'])
+  assert.doesNotMatch(JSON.stringify(store.get(1)),/origin|example.org|connectionId|certs|rows|private/)
+  await s.suspend(1)
+  await s.watch(2)
+  s.committed(2,'two','https://example.org')
+  assert.equal(s.slots.get(2)?.retained,undefined)
+  await s.watch(1)
+  s.committed(1,'new','https://example.org')
+  assert.equal(s.slots.get(1)?.retained,undefined)
+  await s.suspend(1)
+  s.restoreProblem(1,'disconnected')
+  s.committed(1,'two','https://example.org')
+  await s.watch(1)
+  assert.equal(s.slots.get(1)?.retained?.historical,true)
+  await s.suspend(1)
+  await s.set(true,true)
+  assert.deepEqual(store.get(1),[])
+  p.cancelTimers()
+})
+
 test('an uncommitted download, no-content response or cancellation preserves the live document', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   const p = page()
@@ -533,6 +563,52 @@ function otherConnection(p: Page, connectionId = 6) {
   p.response('',r)
 }
 
+test('reattachment binds a response-only certificate probe to the exact pending page',async()=>{
+  for (const mode of ['known','missing','frame','loader','url','changed','empty','cached','worker','cancel','conflict']) {
+    const p = new Page(()=>{})
+    try {
+      p.resumeNavigation('root','a','original')
+      if (mode!=='missing') p.start('b',Date.now())
+      let reads = 0
+      p.readCertificates = async()=>{
+        reads++
+        if (mode==='empty') return []
+        if (mode==='changed' && reads===2) return path.slice(0,1)
+        return path
+      }
+      const event = liveResponse('b')
+      Object.assign(event.response.securityDetails!,meta)
+      if (mode==='frame') event.frameId='child'
+      if (mode==='loader') event.loaderId='stale'
+      if (mode==='cached') event.response.fromDiskCache=true
+      if (mode==='worker') event.response.fromServiceWorker=true
+      p.response('',event)
+      assert.equal(p.snapshot.main,undefined)
+      assert.equal(reads,['frame','loader','cached','worker'].includes(mode)?0:1,mode)
+      if (mode==='conflict') otherConnection(p)
+      if (mode==='cancel') p.failedNavigation()
+      else p.commit({...frame('b'),url:mode==='url'?url+'/different':url+'#anchor'},false,true)
+      await setImmediate()
+      const main = p.displayed.main
+      if (['frame','loader','url','cancel'].includes(mode)) {
+        assert.equal(main,undefined,mode)
+      } else if (['cached','worker'].includes(mode)) {
+        assert.equal(reads,0)
+        assert.equal(main?.candidate,undefined)
+      } else {
+        assert.equal(reads,2,mode)
+        assert.equal(main?.responseOnly,true)
+        assert.equal(main?.context.verifiedPath,false)
+        if (mode==='known'||mode==='missing') assert.equal(main?.candidate?.match,'attributes')
+        else {
+          assert.equal(main?.candidate?.estimate,undefined)
+          assert.equal(main?.candidate?.reason,mode==='empty'?'noCapture':mode==='changed'?'chainChanged':'connectionConflict')
+        }
+      }
+    } finally { p.cancelTimers() }
+  }
+})
+
 test('only the securityInfo build waits 250 ms for response matching', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   for (const securityInfo of [false,true]) {
@@ -882,27 +958,87 @@ test('target_closed retries once on a later document, then requires an explicit 
   await s.watch(1)
   assert.equal(s.slots.get(1)?.problem,'disconnected')
   assert.deepEqual(changes,['disconnected'])
+  fail = true
+  s.beforeNavigate(1,Date.now())
   s.beforeNavigate(1,Date.now())
   await s.watch(1)
-  assert.deepEqual(attempts,[1])
-  fail = true
+  assert.deepEqual(attempts,[1,1])
+  assert.equal(s.slots.get(1)?.problem,'disconnected')
   s.committed(1,'second')
   await Promise.all([s.watch(1),s.watch(1)])
   assert.equal(s.slots.get(1)?.problem,'reconnectFailed')
   s.beforeNavigate(1,Date.now())
   s.committed(1,'third')
   await s.watch(1)
-  assert.deepEqual(attempts,[1,1])
+  assert.deepEqual(attempts,[1,1,1])
   assert.equal(changes.at(-1),'reconnectFailed')
   fail = false
   await s.retry(1)
   assert.equal(s.slots.get(1)?.owned,true)
-  assert.deepEqual(attempts,[1,1,1])
+  assert.deepEqual(attempts,[1,1,1,1])
   await s.detached(1,'target_closed')
   await s.set(false)
   s.committed(1,'after-stop')
-  assert.deepEqual(attempts,[1,1,1])
+  assert.deepEqual(attempts,[1,1,1,1])
   assert.equal(changes.at(-1),undefined)
+})
+
+test('commit during an early attempt retries only a rejected attachment',async()=>{
+  for (const reject of [false,true]) {
+    const gate = Promise.withResolvers<void>()
+    let attempts = 0
+    const s = new Sessions({attach:async()=>{ if (++attempts===1) await gate.promise },
+      configure:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{}})
+    await s.set(true)
+    s.restoreProblem(1,'disconnected')
+    s.beforeNavigate(1,Date.now())
+    await setImmediate()
+    s.committed(1,'next')
+    if (reject) gate.reject(Error('denied'))
+    else gate.resolve()
+    await setImmediate()
+    await s.watch(1)
+    assert.equal(attempts,reject ? 2 : 1)
+    assert.equal(s.slots.get(1)?.owned,true)
+    await s.set(false)
+  }
+})
+
+test('rolling external retry limit survives worker sleep and allows one automatic recovery per burst',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000})
+  let attempts = 0
+  const driver:Driver = {attach:async()=>{ attempts++ },configure:async()=>{},detach:async()=>{},
+    icon:async()=>{},save:async()=>{}}
+  let s = new Sessions(driver)
+  await s.set(true)
+  await s.watch(1)
+  s.committed(1,'a')
+  const external = async()=>{
+    await s.detached(1,'target_closed',true)
+    await s.retry(1,'external')
+  }
+  for (let i=0;i<4;i++) {await external(); t.mock.timers.tick(4000)}
+  const {attempts:times,due} = s.slots.get(1)!.tab
+  assert.equal(due,61000)
+  s = new Sessions(driver)
+  await s.set(true)
+  s.restoreProblem(1,'retryLimited',{documentId:'a',attempts:times,due})
+  t.mock.timers.tick(43999)
+  await s.retry(1,'alarm')
+  assert.equal(attempts,4)
+  t.mock.timers.tick(1)
+  await s.retry(1,'alarm')
+  assert.equal(attempts,5)
+  await external()
+  assert.equal(s.slots.get(1)?.problem,'retryLimited')
+  assert.equal(s.slots.get(1)?.tab.due,undefined)
+  await s.retry(1)
+  await external()
+  assert.equal(attempts,7)
+  t.mock.timers.tick(60000)
+  await external()
+  assert.equal(s.slots.get(1)?.tab.attempts.length,1)
+  await s.set(false)
 })
 
 test('restoring a disconnected tab never reattaches on popup reads or after user cancellation', async()=>{
@@ -1071,6 +1207,23 @@ test('only the main assessment survives restart, bound to the tab and committed 
   assert.equal(store.has(2),true)
   await next.set(true,false)
   assert.equal(store.size,0)
+})
+
+test('an unrelated error clears a finished check but a failed inspection stays visible',async()=>{
+  const driver:Driver = {attach:async()=>{},configure:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{}}
+  const s = new Sessions(driver)
+  await s.set(true,true)
+  await s.inspect(1,async()=>{})
+  s.errorDocument(1,'error')
+  await s.watch(1,{once:true})
+  assert.equal(s.slots.get(1)?.once,'finished')
+  assert.equal(s.slots.get(1)?.problem,'failed')
+  s.errorDocument(1,'error')
+  assert.equal(s.slots.get(1)?.problem,'failed')
+  s.beforeNavigate(1,Date.now())
+  s.errorDocument(1,'different')
+  assert.equal(s.slots.has(1),false)
+  await s.set(false)
 })
 
 test('failed rechecks cannot restore a different or unverifiable document',async()=>{

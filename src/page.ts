@@ -145,6 +145,15 @@ export class Page {
   }
   get missingReason() { return this.active.missingReason }
   get settled() { return this.active.settled }
+  // During early reattachment a 204 or download may leave the old loader
+  // active without another frameNavigated event. Keep its identity only.
+  resumeNavigation(root:string, loader:string, documentId:string) {
+    const previous = this.create(loader,Date.now())
+    previous.root = this.root = root
+    previous.confirmed = true
+    previous.documentId = documentId
+    this.previous = previous
+  }
   get children() { return this.active.children }
   get frames() { return this.active.frames }
   get web() { return this.active.web }
@@ -704,9 +713,10 @@ class DocumentCapture {
     if (this.unmatched?.item) return
     this.mainRequest = identify('',p.requestId)
     this.remember(frameId,loaderId,r.url,item)
-    // Only an already identified, navigating top frame can support two
-    // certificate reads. Never synthesize a request time for webRequest.
-    if (this.root === frameId && this.loader === loaderId && !this.confirmed) {
+    // Reattachment can miss both start events. A known top frame may start
+    // the first lookup, but only an exact frame/loader/URL commit can publish it.
+    if (this.root === frameId && !this.confirmed && r.status !== 204 && r.status !== 205) {
+      if (!this.loader) this.loader = loaderId
       this.connection(origin,r)
       this.capture(item,r,'cdp')
     }

@@ -9,7 +9,7 @@ type Model = Partial<Snapshot> & {running?:boolean; pending?:boolean; loading?:b
 async function start(t:TestContext) {
   const path = process.env.CHROME_PATH
   assert.ok(path)
-  const {site,attach} = await startFixture(t,path)
+  const {site,attach,send} = await startFixture(t,path)
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
   await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))
@@ -35,7 +35,7 @@ async function start(t:TestContext) {
   const evaluate = (expression:string)=>command('Runtime.evaluate',{expression,userGesture:true,awaitPromise:true,returnByValue:true})
   await until('attached',attached)
   await until('ready',async()=>!(await read()).loading)
-  return {id,site,worker,control,read,attach,attached,waitForTitle,update,observed,go,command,evaluate}
+  return {id,site,worker,control,read,attach,send,attached,waitForTitle,update,observed,go,command,evaluate}
 }
 
 test('earlier same-origin HTTP/1.1 connections permit only a matching classical server-key estimate',async t=>{
@@ -135,6 +135,60 @@ test('reconnection preserves both the retained result and earlier BFCache entrie
   }
 })
 
+test('back from a disconnected foreign frame restores both earlier documents by ID',async t=>{
+  const {id,go,control,read,evaluate,attached,waitForTitle} = await start(t)
+  const first = await go('/history/first')
+  await evaluate('true')
+  const second = await go('/history/second')
+  await evaluate('true')
+  await go('/late-embed')
+  await evaluate("setTimeout(()=>window.dispatchEvent(new Event('embed')),0);true")
+  await until('foreign frame disconnection',async()=>!await attached() && (await read()).issue==='disconnected')
+  for (const expected of [second,first]) {
+    await control(`chrome.tabs.goBack(${id})`)
+    await until('reattached after back',attached)
+    const model = await until('matching restored assessment',async()=>{
+      const d = await read()
+      return !d.loading && d.restored && d.main?.at===expected.main?.at && d
+    })
+    assert.equal((await evaluate('window.persisted') as {result:{value:boolean}}).result.value,true)
+    assert.equal(model.issue,undefined)
+    assert.deepEqual(model.main?.axes,expected.main?.axes)
+    assert.equal(model.main?.connectionId,undefined)
+    await waitForTitle('historyResult')
+  }
+})
+
+test('history survives chrome://version and worker shutdown and clears on tab close',async t=>{
+  const {id,go,control,read,worker,send,attach,evaluate,attached,waitForTitle} = await start(t)
+  const original = await go('/history/away')
+  await evaluate('true')
+  const history = ()=>control(`chrome.storage.session.get('history.${id}').then(s=>s['history.${id}'])`)
+  await control(`chrome.tabs.update(${id},{url:'chrome://version/'}).then(()=>true)`)
+  await until('unmonitored internal page',async()=>!await attached() && (await read()).issue==='outside')
+  const saved = await until('tab history',history)
+  assert.doesNotMatch(JSON.stringify(saved),/fixture\.invalid|connectionId|fingerprint|certs|rows|origin|https?:/)
+  await worker.detach()
+  await until('idle worker shutdown',async()=>{
+    await wait(500)
+    return !(await send('Target.getTargets')).targetInfos.some(info=>info.type==='service_worker' && info.url.endsWith('/monitor.js'))
+  },60_000)
+  await control(`chrome.tabs.goBack(${id})`)
+  const fresh = await attach('service_worker','/monitor.js')
+  await until('history after worker restart',async()=>{
+    const d = await read()
+    return !d.loading && d.restored && d.main?.at===original.main?.at && await attached()
+  })
+  assert.equal(await fresh(`chrome.debugger.sendCommand({tabId:${id}},'Runtime.evaluate',
+    {expression:'window.persisted'}).then(r=>r.result.value)`),true)
+  assert.deepEqual((await read()).main?.axes,original.main?.axes)
+  await waitForTitle('historyResult')
+  await go('/after-back')
+  await until('history saved again',history)
+  await control(`chrome.tabs.remove(${id})`)
+  await until('history removed',async()=>!await history())
+})
+
 test('iframe and worker created during navigation stay with the displayed document',async t=>{
   const {site,worker,go,update,read,observed,evaluate} = await start(t)
   await worker(`globalThis.childResponses=0
@@ -174,6 +228,65 @@ test('iframe and worker created during navigation stay with the displayed docume
       assert.deepEqual(next.rows,[])
       assert.equal(next.omitted,false)
     }
+  }
+})
+
+test('automatic attachment during a partial response preserves the displayed document on body failure',async t=>{
+  const {id,control,site,read,update,attached,evaluate} = await start(t)
+  const frame = ()=>control<{documentId:string;errorOccurred:boolean}>(`chrome.webNavigation.getFrame({tabId:${id},frameId:0})`)
+  await update('/partial')
+  await until('partially rendered HTTPS page',async()=>{
+    const d = await read()
+    return d.main && d.loading && !d.pending && d.main.context.secure
+  })
+  const before = await frame()
+  await read({manual:true})
+  assert.equal(await attached(),false)
+  await read({manual:false})
+  assert.equal(await attached(),true)
+  site.interruptBody()
+  await until('interrupted body',async()=>!(await read()).loading && (await frame()).errorOccurred)
+  assert.equal((await frame()).documentId,before.documentId)
+  assert.equal((await evaluate("document.body.textContent.includes('Still here')") as {result:{value:boolean}}).result.value,true)
+  const d = await read()
+  assert.equal(d.main,undefined)
+  assert.equal(d.issue,'lateStart')
+})
+
+test('one-time mode leaves unrelated error pages idle and reports failed inspection reloads',async t=>{
+  const {id,control,read,go,site,observed,attached,attach,update} = await start(t)
+  await go('/before-error')
+  await read({manual:true})
+  const title = (expected:string)=>control(`chrome.action.getTitle({tabId:${id}}).then(t=>t===${expected})`)
+  const saved = ()=>control(`chrome.storage.session.get('summary.${id}').then(s=>s['summary.${id}'])`)
+  await control("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(()=>true)")
+  const popup = await attach('page','/popup.html')
+  const visible = (key:string)=>popup(`document.body.textContent.includes(chrome.i18n.getMessage('${key}'))`)
+  for (const mode of ['idle','finished','running']) {
+    await update('/recheck-fail')
+    await until('live inspection target',async()=>!(await read()).loading &&
+      await control(`chrome.tabs.get(${id}).then(t=>t.url.endsWith('/recheck-fail'))`))
+    if (mode!=='idle') {
+      await read({inspect:true})
+      await observed()
+      await until('saved one-time result',saved)
+      await until('inspection result in popup',()=>visible('inspected'))
+    }
+    if (mode==='running') {
+      site.holdRecheck()
+      await read({inspect:true})
+    } else await control(`chrome.tabs.update(${id},{url:'https://missing.invalid/'}).then(()=>true)`)
+    await until('active DNS error',()=>control(`chrome.webNavigation.getFrame({tabId:${id},frameId:0})
+      .then(f=>f?.errorOccurred && f.url.startsWith('https://missing.invalid/'))`))
+    await until('ended inspection and cleared summary',async()=>{
+      const d = await read()
+      return !d.loading && !d.running && !d.main && !await attached() && !await saved()
+    })
+    const failed = mode==='running'
+    assert.equal((await read()).issue,failed?'failed':undefined,mode)
+    await until('matching toolbar title for '+mode,()=>title(failed?
+      "chrome.i18n.getMessage('gridTitle',Array(4).fill(chrome.i18n.getMessage('celly')))":"chrome.i18n.getMessage('neutral')"))
+    await until('matching popup for '+mode,()=>visible(failed?'failed':'manualIdle'))
   }
 })
 
@@ -287,33 +400,58 @@ async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
     chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})`)
 }
 
-test('disconnect during a pending navigation retries once on commit or cancellation',async t=>{
+test('disconnect during a pending navigation reconnects before the first response or cancellation',async t=>{
   const fixture = await start(t)
   const {worker,site,go,update,evaluate,attached,read} = fixture
   await traceReconnects(fixture)
+  await worker(`(()=>{
+    globalThis.reads=[]
+    const send=chrome.debugger.sendCommand
+    chrome.debugger.sendCommand=function(target,method,...args){
+      const result=send.call(this,target,method,...args)
+      if(target.tabId===${fixture.id} && method==='Network.getCertificate')
+        result.then(data=>reads.push(data.tableNames.length),()=>reads.push(-1))
+      return result
+    }
+  })()`)
   let attempts = 0
   for (const status of [204,200]) {
     const before = await go('/before-'+status)
+    await worker('reads.length=0')
     await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
     await update('/held')
     await until('navigation pending',async()=>site.waiting)
     try {
-      await until('external disconnect during load',async()=>!await attached() && (await read()).issue==='disconnected')
-      assert.equal(await worker('trace.attempts'),attempts)
+      await until('reattached before response',async()=>await worker('trace.attempts==='+ (attempts+1)) && await attached())
       assert.equal((await read()).main?.at,before.main?.at)
     } finally { site.release(status) }
     attempts++
     await until('reconnection after navigation',async()=>await attached() && !(await read()).loading)
     const after = await read()
     if (status===204) assert.equal(after.main?.at,before.main?.at)
-    else assert.equal(after.main,undefined)
+    else {
+      const next = await until('first TLS response',async()=>{
+        const model = await read()
+        return model.main && model.main.at!==before.main?.at && !model.pending && model.main
+      })
+      assert.equal(next.responseOnly,true)
+      assert.equal(next.context.secure,true)
+      assert.equal(next.axes.group.status,'hybrid')
+      assert.equal(next.axes.handshake.status,'classical')
+      assert.equal(next.axes.cipher.status,'strong')
+      const counts = await worker<number[]>('reads')
+      assert.equal(counts.length,2)
+      assert.equal(next.context.verifiedPath,false)
+      if (counts.some(n=>n<=0)) assert.equal(next.axes.chain.status,'unknown')
+      t.diagnostic('Response-only certificate counts '+counts.join('/')+' · '+next.axes.chain.status)
+    }
     await evaluate("fetch('/data').then(r=>r.status)")
     await until('monitoring resumed',async()=>!!(await read()).rows?.length)
     assert.deepEqual(await worker('trace'),{attempts,reasons:Array(attempts).fill('target_closed')})
   }
 })
 
-test('repeated external frames stop at three retries until another document commits',async t=>{
+test('repeated external frames stop at three retries and the next commit cancels the alarm',async t=>{
   const fixture = await start(t)
   const {worker,read,go,update,evaluate,attached,site} = fixture
   await traceReconnects(fixture)
@@ -334,11 +472,45 @@ test('repeated external frames stop at three retries until another document comm
   assert.deepEqual(await worker('trace'),{attempts:3,reasons:Array(4).fill('target_closed')})
   await update('/resume')
   await until('next eligible document',async()=>await attached() && !(await read()).loading)
+  assert.equal(await worker('chrome.alarms.getAll().then(a=>a.length)'),0)
   assert.equal(await worker('trace.attempts'),4)
   assert.equal((await read()).main,undefined)
   await go('/fresh')
   await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
   await until('fresh retry budget',async()=>await worker('trace.attempts===5') && await attached())
+})
+
+test('four external frames four seconds apart recover after cooldown and manual retry resets the limit',async t=>{
+  const fixture = await start(t)
+  const {worker,read,go,evaluate,attached,control,id} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/cooldown')
+  const burst = async (interval:number)=> {
+    await evaluate(`(()=>{let n=0;const timer=setInterval(()=>{
+      if (++n===4) clearInterval(timer)
+      ${externalFrame}
+    },${interval})})()`)
+    await until('retry limit',async()=>!await attached() && (await read()).issue==='retryLimited',24000)
+  }
+  await burst(4000)
+  await until('single alarm',()=>worker('chrome.alarms.getAll().then(a=>a.length===1)'))
+  await worker.detach()
+  await until('alarm recovery',attached,75000)
+  const after = await read()
+  assert.equal(after.main?.at,before.main?.at)
+  assert.equal(after.issue,undefined)
+  const resumed = await fixture.attach('service_worker','/monitor.js')
+  await resumed(`globalThis.disconnects=0;chrome.debugger.onDetach.addListener(s=>{if(s.tabId===${id}) disconnects++})`)
+  const interrupt = async()=>resumed(`chrome.debugger.sendCommand({tabId:${id}},'Runtime.evaluate',
+    {expression:"setTimeout(()=>{${externalFrame}},0);true",userGesture:true})`)
+  await interrupt()
+  await until('no second alarm during the burst',async()=>!await attached() && (await read()).issue==='retryLimited')
+  assert.equal(await control('chrome.alarms.getAll().then(a=>a.length)'),0)
+  await read({retry:true})
+  await interrupt()
+  await until('second disconnect',()=>resumed('disconnects===2'))
+  await until('one fresh retry',async()=>await attached() && (await read()).retained && !(await read()).issue)
+  await until('reset budget',()=>control(`chrome.storage.session.get('${id}').then(s=>s['${id}']===true)`))
 })
 
 test('error documents clear retained results and repaint after reconnect or while detached',async t=>{
@@ -363,9 +535,11 @@ test('error documents clear retained results and repaint after reconnect or whil
         chrome.tabs.update(${id},{url})
       })`)
       assert.equal(error,'net::ERR_ABORTED')
-      const unchanged = await read()
+      const unchanged = await until('same document after aborted load',async()=>{
+        const model = await read()
+        return !model.loading && model.retained && (await attached() ? !model.issue : model.issue==='disconnected') && model
+      })
       assert.equal(unchanged.main?.at,before.main?.at)
-      assert.equal(unchanged.issue,detached?'disconnected':undefined)
     }
     // The fixture maps all non-fixture hosts to ~NOTFOUND.
     await control(`chrome.tabs.update(${id},{url:'https://missing.invalid/'}).then(()=>true)`)
@@ -373,9 +547,10 @@ test('error documents clear retained results and repaint after reconnect or whil
       .then(f=>f?.errorOccurred && f.url.startsWith('https://missing.invalid/'))`))
     await until('four yellow cells in the toolbar title',()=>control(`chrome.action.getTitle({tabId:${id}})
       .then(title=>title===chrome.i18n.getMessage('gridTitle',Array(4).fill(chrome.i18n.getMessage('celly'))))`))
-    const failed = await read()
-    assert.equal(failed.main,undefined)
-    assert.equal(failed.issue,detached?'disconnected':'failed')
+    await until('error result matches debugger state',async()=>{
+      const failed = await read()
+      return !failed.main && failed.issue===(await attached()?'failed':'disconnected')
+    })
     await until('previous summary removed',()=>control(`chrome.storage.session.get('summary.${id}')
       .then(s=>!s['summary.${id}'])`))
   }

@@ -1,7 +1,7 @@
 import type { Protocol } from 'devtools-protocol'
 import { Page, site } from './page.ts'
 import { canReconnect, icons, iconTitle, msg, type Icon } from './presentation.ts'
-import { Sessions } from './sessions.ts'
+import { Sessions, type RetryState } from './sessions.ts'
 import { FaviconHold } from './favicon.ts'
 import type { Summary } from './summary.ts'
 
@@ -88,6 +88,11 @@ declare const ENABLE_SECURITY_INFO: boolean
 // Bare tab IDs store true for owned debuggers or a disconnected state.
 // Detaching must leave one-time results intact.
 const summaryKey = (id:number) => 'summary.'+id
+const historyKey = (id:number) => 'history.'+id
+const retryKey = (id:number) => 'retry.'+id
+async function clearProblem(id:number) {
+  await Promise.all([chrome.storage.session.remove([String(id),retryKey(id)]),chrome.alarms.clear(retryKey(id))])
+}
 function saveSummary(id:number, summary?:Summary) {
   const key = summaryKey(id)
   return summary ? chrome.storage.session.set({[key]:summary}) : chrome.storage.session.remove(key)
@@ -111,28 +116,43 @@ const sessions = new Sessions({
     const epoch = page.epoch
     // Subscribe first. Do not spend two protocol round trips waiting for the
     // frame tree while the first document is already in flight.
-    const [,,tree] = await Promise.all([
+    const [,,tree,active] = await Promise.all([
       enableNetwork(target),
       send(target,'Page.enable'),
-      send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree')
+      send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree'),
+      chrome.webNavigation.getFrame({tabId,frameId:0}).catch(()=>null)
     ])
     if (current(tabId) !== page) return
-    if (tree && !page.root) {
+    if (tree && (!page.root || page.priorLoader)) {
       const frame = tree.frameTree.frame
       if (epoch === page.epoch) page.commit(frame,false,true)
       else page.root = frame.id
+      // Attachment can follow the document commit but precede the last byte.
+      // Never bind an old frame lookup to a newer loader or a pending check.
+      const slot = sessions.slots.get(tabId)
+      if (slot && !slot.once && !slot.early && !slot.problem && !page.navigatingAway &&
+          epoch===page.epoch && !page.documentId && page.loader===frame.loaderId &&
+          !frame.unreachableUrl && active?.documentLifecycle==='active' && !active.errorOccurred &&
+          site(active.url) && active.url.split('#',1)[0]===frame.url.split('#',1)[0] &&
+          (!slot.tab.documentId || slot.tab.documentId===active.documentId))
+        sessions.committed(tabId,active.documentId,site(active.url))
     }
     await children(target,page.displayed)
     await chrome.storage.session.set({[String(tabId)]:true})
   },
   icon: setAction,
   saveSummary,
+  saveHistory: (id,entries) => entries.length ? chrome.storage.session.set({[historyKey(id)]:entries}) :
+    chrome.storage.session.remove(historyKey(id)),
   activeDocument: async tabId => {
     const frame = await chrome.webNavigation.getFrame({tabId,frameId:0})
     if (frame?.documentLifecycle === 'active' && site(frame.url)) return frame.documentId
   },
-  saveProblem: (id,problem) => problem ? chrome.storage.session.set({[String(id)]:problem}) :
-    chrome.storage.session.remove(String(id)),
+  saveProblem: async (id,problem,retry) => {
+    if (!problem) return clearProblem(id)
+    await chrome.storage.session.set({[String(id)]:problem,[retryKey(id)]:retry})
+    if (retry?.due) await chrome.alarms.create(retryKey(id),{when:retry.due})
+  },
   save: (enabled,manual) => chrome.storage.local.set({enabled,manual})
 })
 function current(id:number) {
@@ -143,7 +163,7 @@ function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl || tab.url) {
   if (tab.id === undefined) return
   if (url && externalScheme(url) && site(tab.url) && !tab.incognito && !tab.discarded) return
   if (tab.incognito || tab.discarded || !site(url)) {
-    void sessions.remove(tab.id)
+    void sessions.suspend(tab.id)
     return
   }
   void sessions.watch(tab.id)
@@ -188,7 +208,11 @@ const ready = Promise.all([
   if (!sessions.enabled) return
   if (!sessions.manual) {
     for (const [key,value] of Object.entries(stored)) {
-      if (canReconnect(value)) sessions.restoreProblem(Number(key),value)
+      if (/^history\.\d+$/.test(key) && Array.isArray(value)) sessions.history(Number(key.slice(8)),value)
+    }
+    for (const [key,value] of Object.entries(stored)) {
+      if (canReconnect(value)) sessions.restoreProblem(Number(key),value,
+        (stored as Record<string,unknown>)[retryKey(Number(key))] as RetryState|undefined)
     }
   }
   // Restore before either the startup scan or a popup can reset the icon.
@@ -204,6 +228,18 @@ const ready = Promise.all([
 })
 // Newly created tabs only need the user's preference, not the startup scan.
 void ready.then(() => scan())
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (!/^retry\.\d+$/.test(alarm.name)) return
+  const id = Number(alarm.name.slice(6))
+  void ready.then(async()=>{
+    const slot = sessions.slots.get(id)
+    if (!slot?.tab.due || slot.problem !== 'retryLimited') return
+    const [tab,frame] = await Promise.all([chrome.tabs.get(id),chrome.webNavigation.getFrame({tabId:id,frameId:0})])
+    if (sessions.slots.get(id)!==slot || !frame || frame.documentLifecycle!=='active' ||
+        frame.documentId!==slot.tab.documentId || !site(frame.url) || tab.incognito || tab.discarded) return
+    await sessions.retry(id,'alarm',!!site(tab.pendingUrl))
+  }).catch(()=>{})
+})
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') void chrome.tabs.create({url:chrome.runtime.getURL('popup.html?welcome')})
   void ready.then(() => scan())
@@ -215,15 +251,17 @@ chrome.tabs.onUpdated.addListener((id,change,t) => {
     void reconnectExternal(id).catch(() => {})
   if (change.status === 'complete') {
     const slot = sessions.slots.get(id)
-    if (slot?.retained || slot?.problem || slot?.page.snapshot.issue === 'failed')
+    if (slot?.retained || slot?.problem || slot?.leavingCheck || slot?.page.snapshot.issue === 'failed')
       void checkErrorDocument(id)
+    if (!slot && sessions.enabled && sessions.manual && !t.incognito && site(t.url))
+      void setAction(id,'neutral').catch(()=>{})
   }
   if (change.url !== undefined || change.discarded !== undefined || change.status === 'loading')
     void ready.then(() => targetTab(t))
 })
 function closed(id: number) {
-  void ready.then(() => sessions.remove(id,true))
-  void chrome.storage.session.remove(String(id))
+  void ready.then(() => sessions.close(id))
+  void clearProblem(id)
 }
 chrome.tabs.onRemoved.addListener(closed)
 chrome.tabs.onReplaced.addListener((added,removed) => {
@@ -231,19 +269,21 @@ chrome.tabs.onReplaced.addListener((added,removed) => {
   current(added)?.reset()
   void chrome.tabs.get(added).then(t => targetTab(t)).catch(() => {})
 })
-const leavingSnapshot = new WeakSet<Page>()
 chrome.webNavigation.onBeforeNavigate.addListener(d => {
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
   const slot = sessions.slots.get(d.tabId)
   if (slot?.once === 'finished') {
     // A download can leave the previously inspected document in place.
-    leavingSnapshot.add(slot.page)
+    sessions.beforeNavigate(d.tabId,d.timeStamp)
     return
   }
   if (!site(d.url)) {
-    if (!externalScheme(d.url)) void sessions.remove(d.tabId)
+    if (!externalScheme(d.url)) void sessions.suspend(d.tabId)
   } else if (!slot) {
-    void ready.then(() => chrome.tabs.get(d.tabId)).then(t => targetTab(t,d.url)).catch(() => {})
+    void ready.then(async () => {
+      if (sessions.slots.get(d.tabId)?.problem) sessions.beforeNavigate(d.tabId,d.timeStamp)
+      else targetTab(await chrome.tabs.get(d.tabId),d.url)
+    }).catch(() => {})
   } else sessions.beforeNavigate(d.tabId,d.timeStamp)
 })
 chrome.webNavigation.onCommitted.addListener(d => {
@@ -251,18 +291,23 @@ chrome.webNavigation.onCommitted.addListener(d => {
   const slot = sessions.slots.get(d.tabId)
   if (!slot) {
     // A navigation can itself wake the worker while getFrame is in flight.
-    void ready.then(() => {
+    void ready.then(async () => {
+      if (!sessions.slots.has(d.tabId) && sessions.enabled && !sessions.manual && site(d.url)) {
+        const [frame,tab] = await Promise.all([chrome.webNavigation.getFrame({tabId:d.tabId,frameId:0}),chrome.tabs.get(d.tabId)])
+        if (frame?.documentId!==d.documentId || frame.documentLifecycle!=='active' || frame.errorOccurred) return
+        targetTab(tab,d.url)
+      }
       const restored = sessions.slots.get(d.tabId)
       if (restored?.summaryOnly && restored.page.documentId !== d.documentId) void sessions.remove(d.tabId)
-      if (restored?.problem && site(d.url)) sessions.committed(d.tabId,d.documentId)
-    })
+      if (restored && !restored.once && site(d.url)) sessions.committed(d.tabId,d.documentId,site(d.url))
+    }).catch(()=>{})
     return
   }
-  if (!site(d.url) || (slot.once === 'finished' && leavingSnapshot.has(slot.page))) {
-    void sessions.remove(d.tabId)
+  if (!site(d.url)) {
+    void sessions.suspend(d.tabId)
     return
   }
-  sessions.committed(d.tabId,d.documentId)
+  sessions.committed(d.tabId,d.documentId,site(d.url))
 })
 async function stillOnPrevious(id:number, page:Page) {
   const epoch = page.epoch
@@ -285,6 +330,7 @@ async function checkErrorDocument(id:number, expected?:string) {
 }
 
 chrome.webNavigation.onErrorOccurred.addListener(d => {
+  if (d.frameId === 0 && d.error === 'net::ERR_ABORTED') sessions.aborted(d.tabId)
   if (d.frameId === 0 && d.documentLifecycle === 'active' && d.error !== 'net::ERR_ABORTED')
     void checkErrorDocument(d.tabId,d.documentId)
   if (d.frameId === 0 && d.error === 'net::ERR_ABORTED' && sessions.slots.get(d.tabId)?.deferredExternal)
@@ -332,9 +378,9 @@ async function reconnectExternal(id:number) {
   const [tab,frame] = await Promise.all([chrome.tabs.get(id),chrome.webNavigation.getFrame({tabId:id,frameId:0})])
   if (sessions.slots.get(id) !== slot || !frame || frame.documentLifecycle !== 'active' ||
       (documentId && frame.documentId !== documentId) || !site(frame.url) || tab.incognito || tab.discarded ||
-      (tab.pendingUrl && !externalScheme(tab.pendingUrl))) return
+      (tab.pendingUrl && !site(tab.pendingUrl) && !externalScheme(tab.pendingUrl))) return
   slot.tab.documentId = frame.documentId
-  await sessions.retry(id,'external')
+  await sessions.retry(id,'external',!!site(tab.pendingUrl))
 }
 chrome.debugger.onDetach.addListener(({tabId},reason) => {
   if (tabId === undefined) return
@@ -434,7 +480,10 @@ async function details(id: number) {
   await sessions.slots.get(id)?.recovering
   const tab = await chrome.tabs.get(id)
   const origin = site(tab.url || tab.pendingUrl)
-  if (sessions.enabled && !sessions.manual && !tab.incognito && !tab.discarded && origin)
+  // Page.getFrameTree can wait for a pending response during early attachment.
+  // Keep the last document readable while the new listener is starting.
+  if (sessions.enabled && !sessions.manual && !tab.incognito && !tab.discarded && origin &&
+      !(tab.pendingUrl && sessions.slots.get(id)?.retained))
     await sessions.watch(id)
   const slot = sessions.slots.get(id)
   const loading = sessions.enabled && !!origin && (tab.status === 'loading' || !!tab.pendingUrl)
@@ -448,7 +497,8 @@ async function details(id: number) {
     const frame = await chrome.webNavigation.getFrame({tabId:id,frameId:0})
     if (sessions.slots.get(id) !== slot || slot.retained !== retained || frame?.documentLifecycle !== 'active' ||
         frame.documentId !== retained.documentId || retained.main.origin !== origin) return base
-    return {...base,...snapshot,main:retained.main,retained:true,pending:page.navigatingAway}
+    if (retained.historical && frame.errorOccurred) return base
+    return {...base,...snapshot,main:retained.main,retained:!retained.historical,restored:retained.historical,pending:page.navigatingAway}
   }
   const main = snapshot.main
   const epoch = page.epoch
