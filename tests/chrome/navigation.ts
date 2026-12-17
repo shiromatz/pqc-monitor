@@ -34,6 +34,46 @@ async function start(t:TestContext) {
   return {id,site,worker,control,read,attached,update,observed,go,command,evaluate}
 }
 
+test('earlier same-origin HTTP/1.1 connections permit only a matching classical server-key estimate',async t=>{
+  const {site,id,worker,go,update,read,observed,evaluate} = await start(t)
+  await worker(`globalThis.peers=[]
+    chrome.debugger.onEvent.addListener((s,m,p)=>{
+      if(s.tabId!==${id} || m!=='Network.responseReceived') return
+      const r=p.response
+      if(['/held','/data'].includes(new URL(r.url).pathname))
+        peers.push({id:r.connectionId,subject:r.securityDetails?.subjectName,protocol:r.protocol})
+    })`)
+  for (const change of [false,true]) {
+    const before = await go('/source-'+change)
+    await evaluate("setTimeout(()=>fetch('/data'),950);true")
+    await update('/held')
+    await until('main connection awaiting a response',async()=>site.waiting)
+    try {
+      if (change) site.changeCertificate()
+      await until('old page fetch on another connection',async()=>!!(await read()).rows?.some(r=>r.item.role==='resource'))
+    } finally { site.release() }
+    const next = await observed(before.main?.at)
+    const peers = await worker<{id:number;subject:string;protocol:string}[]>('peers.splice(0)')
+    assert.equal(peers.length,2)
+    assert.ok(peers.every(p=>p.protocol==='http/1.1' && p.id>0 && p.subject))
+    assert.notEqual(peers[0].id,peers[1].id)
+    assert.equal(peers[0].subject!==peers[1].subject,change)
+    assert.equal(next.main?.connectionId,peers[1].id)
+    assert.equal(next.main?.context.verifiedPath,false)
+    const chain = next.main?.axes.chain
+    if (change) {
+      assert.equal(chain?.status,'unknown')
+      assert.equal(next.main?.candidate?.reason,'connectionConflict')
+    } else {
+      assert.equal(chain?.status,'classical')
+      assert.equal(chain?.estimated,true)
+      assert.equal(chain?.reason,'parallelLeaf')
+      assert.equal(next.main?.candidate?.scope,'leafOnly')
+    }
+    t.diagnostic('HTTP/1.1 · '+(change?'changed':'matching')+' subject · '+chain?.status)
+  }
+})
+
 test('back and forward show the original observation only on actual BFCache restores',async t=>{
   const {id,go,control,read,evaluate} = await start(t)
   const a = await go('/history/a')

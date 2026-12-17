@@ -17,6 +17,8 @@ The extension uses a bundled table of exact names and numeric codes. The referen
 
 The hybrid groups in [RFC 10024](https://www.rfc-editor.org/rfc/rfc10024.html) are `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024`. The [earlier Kyber group](https://developers.cloudflare.com/ssl/post-quantum-cryptography/) `X25519Kyber768Draft00` is provisional. Matching a substring of an unknown group name is insufficient.
 
+For TLS 1.3, the exact [IANA group names](https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-8) `MLKEM512`, `MLKEM768` and `MLKEM1024` indicate standalone ML-KEM. The key exchange cell is green. The [TLS specification](https://datatracker.ietf.org/doc/draft-ietf-tls-mlkem/) is awaiting RFC publication, so these groups cannot produce a green overall verdict.
+
 For [TLS 1.2](https://www.rfc-editor.org/rfc/rfc5246.html#section-7.4.3), an empty group and an exact `keyExchange` value of `RSA` identify static RSA. The key exchange cell is red. There is no separate signed ServerKeyExchange message, so the handshake cell stays yellow when no signature is reported. An RSA certificate or an `ECDHE_RSA` label alone never triggers this rule.
 
 ### Symmetric encryption
@@ -79,7 +81,7 @@ Without a response fingerprint the popup labels this an attribute estimate. The 
 
 There is a narrower red-only estimate for conventional X.509 server keys. If the root is absent, the two identical readings may contain just the leaf or a continuous chain with valid issuer constraints and compatible key types. The secure main response needs a connection ID, matching certificate attributes, a nonempty SAN list and a handshake signature compatible with the classical leaf key. Any response fingerprint must match. The popup shows just the server key estimate, leaving the rest of the path unconfirmed.
 
-An overlapping response on a different connection during the two reads can only restrict the estimate to that key. It must be secure, have a positive connection ID and agree on subject, issuer, validity, SANs and handshake signature scheme. A cached resource may lack a connection ID, but must meet the same attribute checks. Conflicting or missing evidence, service worker responses, and changes between the two DER readings preclude this estimate. These rules never qualify a path for green.
+An overlapping response on a different connection during the two reads or earlier in the same navigation can only restrict the estimate to that key. It must be secure, have a positive connection ID and agree on subject, issuer, validity, SANs and handshake signature scheme. Before the main response, the comparison keeps one set of leaf attributes per origin in memory for up to 16 origins and 128 SANs per set. A mismatch or a missing value blocks the estimate on competing connections. The comparison discards these attributes when capture starts or navigation ends. During the reads, a cached resource may lack a connection ID, but must meet the same attribute checks. Conflicting or missing evidence, service worker responses, and changes between the two DER readings preclude this estimate. These rules never qualify a path for green.
 
 ## Data handling
 

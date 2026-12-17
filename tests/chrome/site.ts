@@ -37,7 +37,15 @@ function certificates(dir:string,profile:string) {
       CREATE TABLE certificates(sha256hash_hex TEXT PRIMARY KEY, der_cert BLOB NOT NULL, trust_settings BLOB NOT NULL)`)
     db.prepare('INSERT INTO certificates VALUES(?,?,?)').run(createHash('sha256').update(root).digest('hex'),root,settings)
   } finally { db.close() }
-  return {key:readFileSync(join(dir,'leaf.key')),cert:readFileSync(join(dir,'leaf.pem'))}
+  const primary = {key:readFileSync(join(dir,'leaf.key')),cert:readFileSync(join(dir,'leaf.pem'))}
+  function alternate() {
+    // Keep the same trusted SAN but change both the key and subject.
+    openssl(...request,'-new','-subj','/CN=alternate.fixture.invalid','-keyout','alternate.key','-out','alternate.csr')
+    openssl('x509','-req','-in','alternate.csr','-CA','root.pem','-CAkey','root.key',
+      '-set_serial','2','-days','1','-out','alternate.pem','-extfile','leaf.cnf')
+    return {key:readFileSync(join(dir,'alternate.key')),cert:readFileSync(join(dir,'alternate.pem'))}
+  }
+  return {primary,alternate}
 }
 
 export async function startSite(dir:string) {
@@ -45,7 +53,8 @@ export async function startSite(dir:string) {
   let image:ServerResponse|undefined
   let held:ServerResponse|undefined
   const targetRequests = {prefetched:0,direct:0}
-  const server = createServer({...certificates(dir,profile),minVersion:'TLSv1.3'},async(req,res)=>{
+  const {primary,alternate} = certificates(dir,profile)
+  const server = createServer({...primary,minVersion:'TLSv1.3'},async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     const path = req.url
     if (path?.startsWith('/history/')) {
@@ -105,6 +114,10 @@ export async function startSite(dir:string) {
   return {
     profile,origin:'https://fixture.invalid:'+address.port,targetRequests,
     get waiting() { return !!held },
+    changeCertificate() {
+      server.setSecureContext({...alternate(),minVersion:'TLSv1.3'})
+      server.closeIdleConnections()
+    },
     release(status=200) {
       held?.writeHead(status,{'Content-Type':'text/html'}).end('<!doctype html><link rel="icon" href="data:,">')
       held = undefined

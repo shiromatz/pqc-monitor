@@ -1,7 +1,7 @@
 import type { Protocol } from 'devtools-protocol'
 import { authentication, exchange, signature, symmetric, verdict, type Axes, type Context, type Verdict } from './assessment.ts'
-import { chainAxis, noChain, type Chain } from './certificates.ts'
-import { ChainProbe, type ReadCertificates } from './chain-probe.ts'
+import { chainAxis, noChain, type Chain, type LeafDetails } from './certificates.ts'
+import { ChainProbe, sameLeafAttributes, type ReadCertificates } from './chain-probe.ts'
 import { fromSummary, summarize, type Summary } from './summary.ts'
 import type { FaviconHold } from './favicon.ts'
 import { Collector, lifetime, limit, type RequestKey } from './collector.ts'
@@ -50,6 +50,9 @@ export function site(url?: string) {
   } catch { return '' }
 }
 function identify(session: string, id: string) { return JSON.stringify([session,id]) }
+function leafDetails({subjectName,issuer,sanList,validFrom,validTo,serverSignatureAlgorithm}:LeafDetails) {
+  return {subjectName,issuer,sanList,validFrom,validTo,serverSignatureAlgorithm}
+}
 function assess(item: Observation) {
   item.axes.chain = chainAxis(item.chain,item.candidate)
   item.auth = authentication(item.axes, item.context)
@@ -384,7 +387,10 @@ export class Page {
     doc.readCertificates = this.readCertificates
     // Concurrent requests from the displayed page can still compete for
     // an origin lookup. Never borrow their TLS evidence for the new page.
-    if (doc !== this.active) this.active.connection(site(p.response.url),p.response)
+    if (doc !== this.active) {
+      this.active.readCertificates = this.readCertificates
+      this.active.connection(site(p.response.url),p.response,doc.pending.get(key)?.cached)
+    }
     doc.response(session,p)
     if (doc === this.active && doc.mainRequest) this.endReloadWait()
   }
@@ -407,7 +413,7 @@ class DocumentCapture {
   favicon?: FaviconHold
   restoreWorker?: () => void
   private probe?: ChainProbe
-  private connections = new Map<string,number>()
+  private connections = new Map<string,{id:number; leaf?:LeafDetails}>()
   private mainFrame?: string
   private groups = new Map<string, Snapshot['rows'][number]>()
   confirmed = false
@@ -579,10 +585,10 @@ class DocumentCapture {
   connection(origin: string, response: Protocol.Network.Response, cached = false) {
     if (!this.readCertificates || !origin.startsWith('https://')) return
     const id = response.connectionId
+    const stored = cached || !!response.fromDiskCache || !!response.fromPrefetchCache || response.status === 304
     const active = this.provisional ?? this.snapshot.main ?? this.unmatched?.item
     if (this.probe && active) {
       if (origin !== active.origin) return
-      const stored = cached || !!response.fromDiskCache || !!response.fromPrefetchCache || response.status === 304
       if (stored || response.fromServiceWorker || !id || id !== active.connectionId)
         this.probe.conflict(response,stored)
       return
@@ -590,8 +596,18 @@ class DocumentCapture {
     if (this.provisional || this.snapshot.main) return
     const previous = this.connections.get(origin)
     if (previous === undefined && this.connections.size >= limit) return
-    const unique = id > 0 && (previous === undefined || previous === id)
-    this.connections.set(origin,unique ? id : 0)
+    // Bound pre-response comparisons. Keep at most one set of attributes
+    // per origin. Once evidence is missing or inconsistent, never upgrade it.
+    const details = response.securityDetails
+    const comparable = id > 0 && !stored && !response.fromServiceWorker && response.securityState === 'secure' &&
+      details && details.sanList?.length > 0 && details.sanList.length <= 128
+    if (!previous) {
+      this.connections.set(origin,{id:id > 0 ? id : 0,
+        leaf:comparable && this.connections.size < 16 ? leafDetails(details) : undefined})
+      return
+    }
+    if (previous.id !== id) previous.id = 0
+    if (previous.leaf && (!comparable || !sameLeafAttributes(previous.leaf,details))) previous.leaf = undefined
   }
 
   response(session: string, p: Protocol.Network.ResponseReceivedEvent) {
@@ -694,14 +710,15 @@ class DocumentCapture {
     this.probe?.cancel()
     this.probe = undefined
     const read = this.readCertificates
+    const prior = this.connections.get(item.origin)
+    this.connections.clear()
     const favicon = this.favicon
     if (favicon && favicon.origin !== item.origin) favicon.release()
     if (!read || item.context.evidence !== 'network' || !item.origin.startsWith('https://') || !r.securityDetails) {
       favicon?.release()
       return
     }
-    const {subjectName,issuer,sanList,validFrom,validTo,serverSignatureAlgorithm} = r.securityDetails
-    this.probe = new ChainProbe(() => read(item.origin),{subjectName,issuer,sanList,validFrom,validTo,serverSignatureAlgorithm},
+    this.probe = new ChainProbe(() => read(item.origin),leafDetails(r.securityDetails),
       this.confirmed, chain => {
         item.candidate = chain
         assess(item)
@@ -709,7 +726,7 @@ class DocumentCapture {
         this.connections.clear()
         this.update()
       },() => favicon?.release())
-    if (!this.connections.get(item.origin)) this.probe.conflict()
+    if (!prior?.id) this.probe.compare(prior?.leaf)
     if (mode !== 'web') this.probe.matched(item.chain,mode === 'cdp' && item.context.secure)
   }
 

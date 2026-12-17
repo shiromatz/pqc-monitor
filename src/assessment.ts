@@ -24,6 +24,8 @@ export function exchange(name?: string, keyExchange?: string, protocol?: string)
   if (!name && protocol === 'TLS 1.2' && keyExchange === 'RSA')
     return {status:'classical',name:keyExchange,reason:'staticRsa'}
   if (!name) return absent()
+  if (protocol === 'TLS 1.3' && ['MLKEM512','MLKEM768','MLKEM1024'].includes(name))
+    return {status:'pqc',name,reason:'pqAlgorithm',tlsSpec:'rfcQueue'}
   if (['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024'].includes(name))
     return { status: 'hybrid', name, reason: 'hybrid' }
   if (name === 'X25519Kyber768Draft00') return { status: 'draft', name, reason: 'legacy' }
@@ -93,6 +95,7 @@ export function verdict(a: Axes, c: Context): Verdict {
   if (c.evidence !== 'network') return 'yellow'
   const auth = authentication(a, c)
   if (c.plain || auth === 'red' || fails(a.group) || fails(a.cipher)) return 'red'
-  return auth === 'green' && ['hybrid', 'pqc'].includes(a.group.status)
+  const exchangeReady = a.group.status === 'hybrid' || (a.group.status === 'pqc' && a.group.tlsSpec === 'published')
+  return auth === 'green' && exchangeReady
     && ['strong', 'adequate'].includes(a.cipher.status) ? 'green' : 'yellow'
 }

@@ -3,6 +3,13 @@ import type { Protocol } from 'devtools-protocol'
 
 export type ReadCertificates = (origin: string) => Promise<string[]>
 
+export function sameLeafAttributes(a:LeafDetails, b:LeafDetails) {
+  return !!a.sanList?.length && !!a.serverSignatureAlgorithm && a.subjectName === b.subjectName &&
+    a.issuer === b.issuer && a.validFrom === b.validFrom && a.validTo === b.validTo &&
+    a.serverSignatureAlgorithm === b.serverSignatureAlgorithm && a.sanList.length === b.sanList?.length &&
+    JSON.stringify([...a.sanList].sort()) === JSON.stringify([...b.sanList].sort())
+}
+
 // CDP returns canonical base64 DER, in path order. Keep both short-lived
 // results private, including when the second command finishes first.
 export class ChainProbe {
@@ -42,17 +49,16 @@ export class ChainProbe {
   }
 
   conflict(other?: Protocol.Network.Response, cached = false) {
+    const usable = other && !other.fromServiceWorker && other.securityState === 'secure' &&
+      (cached || other.connectionId > 0)
+    this.compare(usable ? other.securityDetails : undefined,cached)
+  }
+
+  compare(other?:LeafDetails, cached = false) {
     if (this.closed || (this.response && this.navigation)) return
-    const a = this.details, b = other?.securityDetails
     // Never use a subresource to supply missing TLS details. It can only
     // restrict the two matching captures to a server-key-only estimate.
-    if (!other || other.fromServiceWorker || !b || other.securityState !== 'secure' ||
-        (!cached && !(other.connectionId > 0)) || !a.sanList?.length ||
-        a.subjectName !== b.subjectName || a.issuer !== b.issuer ||
-        a.validFrom !== b.validFrom || a.validTo !== b.validTo ||
-        !a.serverSignatureAlgorithm || a.serverSignatureAlgorithm !== b.serverSignatureAlgorithm ||
-        !b.sanList || a.sanList.length !== b.sanList.length ||
-        JSON.stringify([...a.sanList].sort()) !== JSON.stringify([...b.sanList].sort())) {
+    if (!other || !sameLeafAttributes(this.details,other)) {
       this.reason ??= 'connectionConflict'
       return
     }

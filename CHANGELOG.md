@@ -6,6 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Recognize standalone ML-KEM in TLS 1.3 and show its pending TLS specification status.
+
 - Show the original assessment and observation time for up to three recent documents restored from the back/forward cache.
 
 - Exercise startup and a basic TLS assessment on Chrome 144 alongside the Chrome 159 suite in CI. Require the GitHub Actions `test` check on `main`.
@@ -24,6 +26,8 @@ The manifest and package currently use version `0.1.0`.
 - Match an optional local Chrome NetLog to the observed MTC connection. Show the CA signature result, verified additional signers and Chrome’s independent mirror decision separately.
 
 ### Changed
+
+- Compare earlier same-origin connections during navigation. Matching attributes can identify a classical server key by estimate only.
 
 - Keep frames and workers created during a pending navigation in the originating document’s traffic list.
 

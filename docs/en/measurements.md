@@ -6,7 +6,7 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 43 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 45 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
@@ -14,7 +14,7 @@ The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and 
 
 On Windows, the [minimum-version test](../../tests/chrome/minimum.ts) loaded the extension in headless Chrome for Testing 144.0.7559.133. A local TLS 1.3 page negotiated `X25519MLKEM768`, `AES_256_GCM` and an ECDSA P-256 SHA-256 handshake signature. The certificate chain was estimated classical. The popup showed two green cells above two red cells. This test covers startup and a basic assessment on Chrome 144.
 
-On Windows, all twelve [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
+On Windows, the twelve original [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
 
 - A tab and a dedicated worker both used the configured network limits. Chrome omitted the 1 KiB POST payloads from the observed events while both responses reached the page and appeared in the traffic count.
 - An attachment response and HTTP 204 and 205 kept the original observation and subsequent resource tracking. Chrome denied downloads for this test, so it did not check file saving.
@@ -28,6 +28,16 @@ On Windows, all twelve [browser cases](../../tests/chrome/smoke.ts) passed local
 - With the test debugger detached from the extension worker, the worker stopped after 30.3 seconds. Reopening the popup restored the same four cells, observation time, authentication and overall verdicts, and toolbar title. A download and HTTP 204 and 205 left the document in place. Reloading the same URL cleared the summary.
 - A second extension embedded its own iframe. Chrome reported `target_closed`. HTTP 204 caused no new attachment. The next page triggered exactly one attachment without a reload. New resource requests were observed, and an explicit check captured the missed main response on a new load.
 - The server waited 40 seconds before returning the main response. The extension matched it to the original request, reported secure network evidence and estimated the certificate chain.
+
+Five [navigation tests](../../tests/chrome/navigation.ts) ran in the same Chrome version with isolated profiles.
+
+- An unregistered scheme triggered `target_closed` from a link, a location assignment and an iframe. Each kept the observation, reattached once and captured the next page. A frame from another extension kept the result without immediate retry. No registered mail or meeting app was launched.
+- A one-time inspection stayed active for 15.5 seconds in a leave prompt. Cancelling restored the previous result and detached. Cancelling a first check returned to idle. Accepting a subsequent check captured a new response.
+- A frame and worker created while a main response was pending belonged to the old page. HTTP 204 kept them there. The HTTP 200 destination had an empty traffic list.
+- Back and Forward both produced a persisted `pageshow` and the original four results and observation time. Reloading the same URL produced a new result.
+- Two HTTP/1.1 connections to the same origin with matching attributes permitted a classical server-key estimate. Changing the second connection's certificate subject left the chain unconfirmed.
+
+In a separate loopback test, Node.js 24 with OpenSSL 3.5.7 accepted a TLS 1.3 connection with `X25519MLKEM768`. When restricted to `MLKEM512`, `MLKEM768` or `MLKEM1024` individually, the server reported `no suitable key share` for Chrome 159 in all three cases. We did not observe a standalone ML-KEM exchange.
 
 In a separate local TLS 1.2 test with the same browser, `TLS_RSA_WITH_AES_128_GCM_SHA256` and `TLS_RSA_WITH_AES_128_CBC_SHA` both showed red for static RSA. The cipher cell was green for GCM and yellow for CBC. For `TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA`, Chrome reported X25519 and an RSA-PSS signature. Only the cipher cell was yellow.
 
