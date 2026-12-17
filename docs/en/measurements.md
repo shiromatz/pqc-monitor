@@ -64,6 +64,12 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
 
+### Frames sharing a session on 2026-12-17
+
+We compared `40c7da1` and the frame-tree fix on Chrome 144 and 159. Two same-origin iframes, one inside the other, sent requests under distinct frame IDs on the top-level debugger session. After each of three restarts and one external-link reconnection, both frames sent ten requests each. For each browser and frame the local server received 40 requests per build. Observed counts rose from 0 to 40. The separate worker and cross-site iframe still recorded all 160 requests combined across both browsers.
+
+A controlled test delayed delivery of the initial frame tree. Requests sent before and after delivery appeared once after a restart, external reconnection or cancelled navigation (HTTP 204). A completed navigation kept the old traffic out. Unit tests simulated stale loaders, frame removal, expiry and overflow.
+
 ### Rapid disconnections on 2026-12-17
 
 On local HTTPS pages we opened two unregistered external URLs 20, 25 or 30 ms apart, four trials per interval per browser. At `6361bbe`, monitoring was still disconnected two navigations later in 4 of 12 trials on Chrome 144 and 1 of 12 on Chrome 159. After the change both had 0 of 12. The number of actual disconnects varied. In one Chrome 159 trial the monitor reattached at commit and missed that response, then captured TLS on the following navigation.

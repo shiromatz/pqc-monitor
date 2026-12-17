@@ -633,6 +633,74 @@ test('existing worker and cross-site iframe resume after restart, external detac
   }
 })
 
+test('existing same-process frames and their descendants resume even before the tree reply',async t=>{
+  const {worker,site,id,go,read,evaluate,attached,update} = await start(t)
+  await go('/same-process')
+  await evaluate(`(async()=>{
+    const add=doc=>new Promise(resolve=>{
+      const f=doc.createElement('iframe')
+      f.src='/child-frame'
+      f.onload=()=>resolve(f.contentWindow)
+      doc.body.append(f)
+    })
+    window.direct=await add(document)
+    window.nested=await add(direct.document)
+  })()`)
+  await worker(`(()=>{
+    const db=chrome.debugger, original=db.sendCommand
+    globalThis.framesSeen=[]
+    globalThis.pauseTree=()=>{
+      const gate=Promise.withResolvers()
+      globalThis.tree={release:gate.resolve}
+      db.sendCommand=function(target,method,...args) {
+        const result=original.call(this,target,method,...args)
+        if(target.tabId!==${id} || method!=='Page.getFrameTree' || target.sessionId) return result
+        db.sendCommand=original
+        tree.sent=true
+        return result.then(async snapshot=>{tree.ready=true;await gate.promise;return snapshot})
+      }
+    }
+    db.onEvent.addListener((s,m,p)=>{
+      if(s.tabId===${id} && m==='Network.requestWillBeSent' && p.request.url.endsWith('/frame-tick'))
+        framesSeen.push(s.sessionId ? null : p.frameId)
+    })
+  })()`)
+  const count=async()=>((await read()).rows??[]).filter(r=>r.item.role==='resource')
+    .reduce((n,r)=>n+r.count,0)
+  const tick=()=>evaluate(`Promise.all([direct,nested].map(w=>w.eval("fetch('/frame-tick').then(r=>r.ok)")))`)
+  for (const action of ['restart','external','cancel']) {
+    await worker('framesSeen.length=0;pauseTree()')
+    const before=site.frameRequests
+    try {
+      if (action==='external') await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+      else {
+        await read({enabled:false})
+        await until('stopped',async()=>!await attached())
+        if (action==='cancel') {
+          await update('/held')
+          await until('pending navigation',async()=>site.waiting)
+        }
+        await read({enabled:true})
+      }
+      await until('initial frame request sent',()=>worker('tree.sent'))
+      if (action==='cancel') site.release(204)
+      await until('initial frame reply held',()=>worker('tree.ready'))
+      await tick()
+      await until('two frame requests in root session',()=>worker('framesSeen.length===2'))
+      assert.equal(await count(),0)
+    } finally {
+      site.release(204)
+      await worker('tree.release()')
+    }
+    await until('both early observations matched',async()=>await count()===2)
+    await tick()
+    await until('two more observations',async()=>await count()===4)
+    assert.equal(site.frameRequests-before,4)
+    assert.equal(await worker('framesSeen.every(Boolean) && new Set(framesSeen).size===2'),true)
+    assert.equal((await read()).omitted,false)
+  }
+})
+
 test('resuming without a frame tree never transfers old iframe and worker traffic',async t=>{
   const {worker,site,go,read,evaluate,update,observed,attached} = await start(t)
   const sibling = await site.sibling()

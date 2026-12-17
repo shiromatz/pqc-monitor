@@ -84,7 +84,7 @@ The report separates the CA result, valid additional signatures and the independ
 
 ## Inspect other responses
 
-After monitoring resumes, existing workers and frames can appear here as they send new requests. The monitor first checks that the same page is still open. Traffic from before the child session was monitored is unavailable.
+After monitoring resumes, existing workers and frames, including nested frames that share the page’s debugger session, can appear here as they send new requests. The monitor first checks that the same page is still open. Traffic from before the child session was monitored is unavailable.
 
 Expand **Other observed traffic** for redirects, frames, and resources. Responses are grouped by origin, role, algorithms, and assessment. The count measures responses. Several responses can share one TLS connection. A warning appears only if at least one group has a red overall result. Groups with incomplete evidence remain available here. These groups do not change the main icon. During loading, updates to the same observation preserve open details, help text, keyboard focus and scroll position. Reopen the popup to refresh the snapshot after loading ends.
 
