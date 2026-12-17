@@ -6,7 +6,7 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 68 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 71 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
@@ -63,6 +63,14 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 ## Chrome observations
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
+
+### Monitoring refactor on 2026-12-17
+
+We compared the standard build at `bd2532c` with the refactored build on local HTTPS pages in headless Chrome 144 and 159. The same eight scenarios passed in each browser before and after. In the separate frame comparison, two nested same-origin frames sent ten requests each after three restarts and one external-link reconnect. The server and monitor counted 80 requests per browser both before and after extracting FrameTracker.
+
+We also opened two unregistered external URLs 20, 25 or 30 ms apart. We ran 12 trials per build per browser and repeated Chrome 159 in the opposite build order. Actual detach counts varied. Monitoring was attached after the next navigation in every trial. On that navigation, TLS was observed in 9 of 12 trials in both Chrome 144 builds and in 23 of 24 before and 22 of 24 after on Chrome 159. The reverse-order run alone saw 11 of 12 in both builds. Every miss showed a late start after reconnecting at commit. The following navigation captured TLS in every trial. This small sample does not establish a change in capture rate.
+
+With the optional security-info build and the WebRequestSecurityInfo feature enabled, six selected scenarios also passed in Chrome 159 before the refactor, after the frame extraction and after the retry policy extraction. These tests check monitoring behavior and do not establish access to a verified certificate path.
 
 ### Traffic notices on 2026-12-17
 
