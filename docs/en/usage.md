@@ -97,4 +97,4 @@ If Chrome disconnects monitoring but keeps the tab open, **Auto-monitor** tries 
 
 The interface follows [Chrome's UI language](https://developer.chrome.com/docs/extensions/reference/api/i18n). Japanese locales use Japanese. Other locales use English. Restart Chrome if prompted after a language change.
 
-[Installation](installation.md) · [Architecture and verification](architecture.md) · [Frequently asked questions](faq.md)
+[Installation](installation.md) · [Architecture](architecture.md) · [Measurements and test coverage](measurements.md) · [Frequently asked questions](faq.md)

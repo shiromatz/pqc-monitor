@@ -21,13 +21,15 @@ Load [the unpacked build](docs/en/installation.md) in a dedicated Chrome profile
 
 ### Run the Chrome tests
 
-The [CI workflow](.github/workflows/ci.yml) runs the commands above and the [browser tests](tests/chrome/smoke.ts) on Windows for pushes and pull requests. The browser tests run separately from `npm test`. They exercise the standard build in `dist/`, so rebuild after editing the extension.
+The [CI workflow](.github/workflows/ci.yml) runs the commands above, a [Chrome 144 compatibility test](tests/chrome/minimum.ts) and the [Chrome 159 browser suite](tests/chrome/smoke.ts) on Windows for pushes and pull requests. Both browsers exercise the standard build in `dist/`, so rebuild after editing the extension. The browser tests run separately from `npm test`, which also checks that `package.json` and `public/manifest.json` declare the same version.
 
-To reproduce the browser run, use Node.js 24, OpenSSL 3 on `PATH` and [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 159.0.8154.107. Set `CHROME_PATH` to the executable. For example, run these commands in PowerShell after installing the dependencies.
+Use Node.js 24, OpenSSL 3 on `PATH` and the two [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) versions pinned in the workflow. Set the paths to your local executables in PowerShell after installing the dependencies.
 
 ```powershell
-$env:CHROME_PATH = 'C:\path\to\chrome-win64\chrome.exe'
+$env:CHROME_144_PATH = 'C:\path\to\144.0.7559.133\chrome-win64\chrome.exe'
+$env:CHROME_PATH = 'C:\path\to\159.0.8154.107\chrome-win64\chrome.exe'
 npm run build
+npm run test:chrome:144
 npm run test:chrome
 ```
 
@@ -37,6 +39,7 @@ The test browser also loads a [local test extension](tests/chrome/iframe-extensi
 
 ## Propose a change
 
+- The [main branch ruleset](https://github.com/shiromatz/pqc-monitor/rules/29756127) requires the GitHub Actions `test` check to pass. Keep the branch up to date with `main` before merging.
 - Explain which observation or user action changes. For a new algorithm mapping, cite the specification and distinguish the TLS signature scheme from certificate algorithms.
 - Describe automated tests and actual Chrome observations separately. For browser results, include the version, relevant flags, and what you compared. Label simulations and untested cases.
 - Keep the English and Japanese messages aligned in `public/_locales/`. Use English as the source for [the README](README.md) and [the guides](docs/en/usage.md). Update the corresponding [Japanese README](README.ja.md) and [guides](docs/ja/usage.md) when their content changes.

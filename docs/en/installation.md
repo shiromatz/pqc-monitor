@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- Desktop Chrome 144 or later. The [manifest](../../public/manifest.json) sets 144 as the minimum based on Chrome's documentation for [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo). Availability depends on the Chrome build and settings. We tested Chrome for Testing 159.0.8154.107 on Windows.
+- Desktop Chrome 144 or later. The [manifest](../../public/manifest.json) sets 144 as the minimum based on Chrome's documentation for [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo). Availability depends on the Chrome build and settings. On Windows, we tested startup and a basic TLS assessment in Chrome for Testing 144.0.7559.133 and ran the full [browser suite](measurements.md#chrome-integration-tests) in 159.0.8154.107.
 - Node.js 24 or later and npm to build from source. If you already have a trusted build, skip to the Chrome steps.
 
 ## Build the extension
@@ -47,4 +47,4 @@ After updating the source, run the build commands again. On `chrome://extensions
 
 To pause across tabs, select **Stop monitoring** in the popup. The preference survives a browser restart. To uninstall, select **Remove** on the extension's card in `chrome://extensions/`.
 
-[Usage](usage.md) · [Architecture and verification](architecture.md) · [Frequently asked questions](faq.md)
+[Usage](usage.md) · [Architecture](architecture.md) · [Measurements and test coverage](measurements.md) · [Frequently asked questions](faq.md)

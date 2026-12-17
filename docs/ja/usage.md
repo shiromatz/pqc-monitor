@@ -97,4 +97,4 @@ Chrome が拡張のワーカーを終了しても、同じ文書を表示中な�
 
 表示は [Chrome の UI 言語](https://developer.chrome.com/docs/extensions/reference/api/i18n) に従います。日本語のときは日本語、それ以外のときは英語です。変更後は Chrome の指示に従って再起動してください。
 
-[導入方法](installation.md) · [仕組みと検証記録](architecture.md) · [よくある質問](faq.md)
+[導入方法](installation.md) · [仕組み](architecture.md) · [実測とテスト結果](measurements.md) · [よくある質問](faq.md)

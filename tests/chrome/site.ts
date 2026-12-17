@@ -24,7 +24,7 @@ function certificates(dir:string,profile:string) {
   openssl('x509','-req','-in','leaf.csr','-CA','root.pem','-CAkey','root.key',
     '-set_serial','1','-days','1','-out','leaf.pem','-extfile','leaf.cnf')
 
-  // Chrome 159's profile-local ServerCertificate database. The trust settings
+  // Chrome's profile-local ServerCertificate database. The trust settings
   // encode a trusted CA constrained to fixture.invalid and 127.0.0.1/32.
   const root = new X509Certificate(readFileSync(join(dir,'root.pem'))).raw
   const settings = Buffer.concat([Buffer.from('0a020803121b0a0f','hex'),

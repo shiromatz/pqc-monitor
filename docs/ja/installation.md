@@ -4,7 +4,7 @@
 
 ## 必要な環境
 
-- デスクトップ版 Chrome 144 以降。[マニフェスト](../../public/manifest.json)の最低バージョンは、Chrome の [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo) の記載に基づいています。利用できる情報は Chrome のビルドや設定によって異なります。実機試験には Windows 版 Chrome for Testing 159.0.8154.107 を使用しました。
+- デスクトップ版 Chrome 144 以降。[マニフェスト](../../public/manifest.json)の最低バージョンは、Chrome の [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo) の記載に基づいています。利用できる情報は Chrome のビルドや設定によって異なります。Windows 版 Chrome for Testing 144.0.7559.133 で起動と基本的な TLS 判定を、159.0.8154.107 で[ブラウザー試験の全項目](measurements.md#chrome-の結合テスト)を確認しました。
 - ソースからビルドする場合は Node.js 24 以降と npm が必要です。信頼できるビルド済みの拡張があれば、Chrome への読み込みに進めます。
 
 ## ビルド
@@ -47,4 +47,4 @@ npm run build
 
 全タブで一時停止するにはポップアップの「監視を停止」を押します。Chrome を再起動しても設定は残ります。削除するには `chrome://extensions/` で対象の拡張の「削除」を押します。
 
-[使い方](usage.md) · [仕組みと検証記録](architecture.md) · [よくある質問](faq.md)
+[使い方](usage.md) · [仕組み](architecture.md) · [実測とテスト結果](measurements.md) · [よくある質問](faq.md)

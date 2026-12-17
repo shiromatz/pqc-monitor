@@ -6,6 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Exercise startup and a basic TLS assessment on Chrome 144 alongside the Chrome 159 suite in CI. Require the GitHub Actions `test` check on `main`.
+- Check the package and extension manifest versions for equality in the unit tests.
 - Identify prefetched responses separately from ordinary cache hits. Explain why all four cells stay yellow and point to the inspection button for a fresh page load.
 - Run type checking, unit tests, the standard build and local HTTPS browser tests in GitHub Actions on pushes and pull requests.
 - Allow users to reconnect a single tab after a debugger conflict without reloading it or restarting other sessions.
@@ -21,6 +23,7 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Separate [browser measurements and test coverage](docs/en/measurements.md) from the [architecture guide](docs/en/architecture.md).
 - Set the debugger’s response body buffers to zero for tabs and child targets. Limit inline POST data to one byte while retaining TLS observations and response counts.
 - Show a warning for other traffic only when a response has a red overall result. Keep incomplete results in the list.
 - Explain why AES-CBC remains unconfirmed and remove the unused certificate API message.

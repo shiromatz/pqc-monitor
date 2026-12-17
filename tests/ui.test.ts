@@ -7,6 +7,13 @@ import type {Axis,Context,Status} from '../src/assessment.ts'
 function messages(locale:string) {
   return JSON.parse(readFileSync(`public/_locales/${locale}/messages.json`,'utf8'))
 }
+test('the extension manifest and package declare the same version', () => {
+  const manifest = JSON.parse(readFileSync('public/manifest.json','utf8'))
+  const pkg = JSON.parse(readFileSync('package.json','utf8'))
+  assert.ok(pkg.version)
+  assert.equal(manifest.version,pkg.version)
+})
+
 test('only a failed assessment in other traffic triggers a warning', () => {
   const good = {item:{overall:'green'}} as const
   const incomplete = {item:{overall:'yellow'}} as const

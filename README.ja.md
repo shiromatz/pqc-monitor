@@ -46,7 +46,8 @@ npm run build
 | --- | --- |
 | [導入方法](docs/ja/installation.md) | ビルド、権限、更新、削除 |
 | [使い方](docs/ja/usage.md) | アイコンの状態、証明書情報、監視の操作 |
-| [仕組みと検証記録](docs/ja/architecture.md) | イベントの照合、判定条件、Chrome 159 の実測、テスト範囲 |
+| [仕組み](docs/ja/architecture.md) | イベントの照合、判定条件、データの取り扱い |
+| [実測とテスト結果](docs/ja/measurements.md) | Chrome 144・159 の試験結果、過去の実測、未確認事項 |
 | [よくある質問](docs/ja/faq.md) | 未取得の情報、証明書の推定、トラブルシューティング |
 
 ## プロジェクト

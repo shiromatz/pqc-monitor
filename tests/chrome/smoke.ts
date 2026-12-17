@@ -1,34 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import test from 'node:test'
 import type { Snapshot } from '../../src/page.ts'
-import { launch, until } from './browser.ts'
-import { startSite } from './site.ts'
+import { startFixture, until } from './browser.ts'
 
 type Model = Partial<Snapshot> & {manual:boolean; loading:boolean; running?:boolean; pending?:boolean; summaryOnly?:boolean}
 
 test('built extension in Chrome for Testing',{timeout:150_000},async t=>{
   const executable = process.env.CHROME_PATH
   assert.ok(executable,'Set CHROME_PATH to the Chrome for Testing executable')
-  const dir = await mkdtemp(join(tmpdir(),'pqc-monitor-'))
-  let site:Awaited<ReturnType<typeof startSite>>|undefined
-  let browser:ReturnType<typeof launch>|undefined
-  t.after(async()=>{
-    try { await browser?.close() }
-    finally {
-      site?.close()
-      await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:150})
-    }
-  })
-  site = await startSite(dir)
+  const {site,send,attach} = await startFixture(t,executable)
   const {origin} = site
-  browser = launch(executable,site.profile)
-  const {send,attach} = browser
-  t.diagnostic((await send('Browser.getVersion')).product)
-  await send('Browser.setDownloadBehavior',{behavior:'deny'})
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
   await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))
@@ -166,15 +148,15 @@ test('built extension in Chrome for Testing',{timeout:150_000},async t=>{
         document.querySelector('.topic').getAttribute('aria-expanded'),
         document.activeElement===document.querySelector('.topic'),window.scrollY]`
       assert.deepEqual(await popup(controls),[true,'true',true,scroll])
-      site?.finishLoad()
+      site.finishLoad()
       await visible("document.querySelector('.inspect')?.disabled===false")
       assert.deepEqual(await popup(controls),[true,'true',true,scroll])
-    } finally { site?.finishLoad() }
+    } finally { site.finishLoad() }
   })
 
   await t.test('Speculation Rules prefetch explains four yellow cells until the inspection button reloads the page',async t=>{
     const start = await go('/speculation')
-    const requests = site!.targetRequests
+    const requests = site.targetRequests
     await until('Chrome to prefetch the link',async()=>requests.prefetched===1)
     await worker(`chrome.debugger.sendCommand({tabId:${id}},'Runtime.evaluate',{
       expression:"document.getElementById('next').click()",userGesture:true

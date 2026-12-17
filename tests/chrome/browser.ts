@@ -1,11 +1,35 @@
 import { spawn } from 'node:child_process'
-import { resolve } from 'node:path'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import type { TestContext } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import type { ProtocolMapping } from 'devtools-protocol/types/protocol-mapping.js'
+import { startSite } from './site.ts'
 
 type Commands = ProtocolMapping.Commands
 type Reply = {id:number; result:unknown; error?:{message:string}}
+
+export async function startFixture(t:TestContext,executable:string) {
+  const dir = await mkdtemp(join(tmpdir(),'pqc-monitor-'))
+  let site:Awaited<ReturnType<typeof startSite>>|undefined
+  let browser:ReturnType<typeof launch>|undefined
+  t.after(async()=>{
+    try { await browser?.close() }
+    finally {
+      site?.close()
+      await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:150})
+    }
+  })
+  site = await startSite(dir)
+  browser = launch(executable,site.profile)
+  const {send,attach} = browser
+  const {product} = await send('Browser.getVersion')
+  t.diagnostic(product)
+  await send('Browser.setDownloadBehavior',{behavior:'deny'})
+  return {site,send,attach,product}
+}
 
 export async function until<T>(description:string, read:()=>Promise<T>,timeout=12_000) {
   const end = Date.now()+timeout

@@ -46,7 +46,8 @@ English is the authoritative version. Each guide links to its Japanese translati
 | --- | --- |
 | [Installation](docs/en/installation.md) | Build, permissions, updates, and removal |
 | [Usage](docs/en/usage.md) | Icon states, certificate evidence, and controls |
-| [Architecture](docs/en/architecture.md) | Event matching, assessment rules, Chrome 159 observations, and test coverage |
+| [Architecture](docs/en/architecture.md) | Event matching, assessment rules, and data handling |
+| [Measurements and test coverage](docs/en/measurements.md) | Chrome 144 and 159 results, past measurements, and remaining gaps |
 | [FAQ](docs/en/faq.md) | Missing data, certificate estimates, and troubleshooting |
 
 ## Project

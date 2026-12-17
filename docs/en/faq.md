@@ -26,11 +26,11 @@ If the path stops short of the root, the monitor may still identify a classical 
 
 Even a site icon can use a second connection to the same origin. If its response arrives during certificate capture, the popup may report a connection ID conflict. The [inspection button](usage.md) can briefly delay a request for `/favicon.ico` to reduce this risk. Other resources or a slow certificate lookup can still cause conflicts. The other three checks can still use TLS details from the main response. A conflict alone does not mean Chrome rejected the certificate.
 
-If no certificates appear, check the extension's site access in `chrome://extensions/`. Some Chrome builds restrict the response-specific certificate API even with permission. The [Chrome observations](architecture.md#chrome-observations) describe what was available in the tested build.
+If no certificates appear, check the extension's site access in `chrome://extensions/`. Some Chrome builds restrict the response-specific certificate API even with permission. The [Chrome observations](measurements.md#chrome-observations) describe what was available in the tested build.
 
 ## Can all four cells turn green?
 
-Yes. Chrome for Testing 159 showed four green cells in the [private TLS test](architecture.md#chrome-observations). The certificate cell was marked **Estimated**. The four cells describe algorithms. Confirmed server authentication separately requires the verified path and a published TLS specification for the signature scheme.
+Yes. Chrome for Testing 159 showed four green cells in the [private TLS test](measurements.md#chrome-observations). The certificate cell was marked **Estimated**. The four cells describe algorithms. Confirmed server authentication separately requires the verified path and a published TLS specification for the signature scheme.
 
 ## Why is key exchange green while authentication is red?
 
@@ -58,4 +58,4 @@ Yes, when the extension receives a supported proof in the certificate bytes. It 
 
 For the main page, use the [NetLog report](usage.md#netlog) to identify the mirror Chrome accepted. A valid cosignature can come from the same operator as the CA and fail the independence requirement. The report needs a log of the original verification. Simply reloading an existing connection may reuse a cached result.
 
-[Installation](installation.md) · [Usage](usage.md) · [Architecture and verification](architecture.md)
+[Installation](installation.md) · [Usage](usage.md) · [Architecture](architecture.md) · [Measurements and test coverage](measurements.md)
