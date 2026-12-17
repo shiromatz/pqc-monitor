@@ -470,6 +470,31 @@ test('disconnect during a pending navigation reconnects before the first respons
   }
 })
 
+test('early reattachment can reuse a recent estimate before any resource loads',async t=>{
+  const fixture = await start(t)
+  const {worker,site,go,update,evaluate,attached,observed} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/recent')
+  assert.equal(before.main?.axes.chain.estimated,true)
+  await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
+  await update('/held')
+  await until('navigation pending',async()=>site.waiting)
+  try {
+    await until('early reattachment',async()=>await worker('trace.attempts===1') && await attached())
+  } finally { site.release() }
+  const after = await observed(before.main?.at)
+  const main = after.main!
+  assert.equal(main.responseOnly,true)
+  assert.ok(main.connectionId && main.connectionId===before.main?.connectionId)
+  assert.equal(main.reused,true)
+  assert.equal(main.context.verifiedPath,false)
+  assert.equal(main.recovery,'previous')
+  assert.deepEqual(main.axes.chain,before.main?.axes.chain)
+  assert.equal(main.candidate,undefined)
+  assert.equal(after.rows?.length,0)
+  t.diagnostic('Same connection · '+main.recovery+' · '+main.axes.chain.status)
+})
+
 test('repeated external frames stop at three retries and the next commit cancels the alarm',async t=>{
   const fixture = await start(t)
   const {worker,read,go,update,evaluate,attached,site} = fixture

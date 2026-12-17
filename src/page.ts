@@ -1,7 +1,7 @@
 import type { Protocol } from 'devtools-protocol'
 import { authentication, exchange, signature, symmetric, verdict, type Axes, type Context, type Verdict } from './assessment.ts'
 import { chainAxis, noChain, type Chain, type LeafDetails } from './certificates.ts'
-import { ChainProbe, peer, samePeer, sameLeafAttributes, type Peer, type ReadCertificates } from './chain-probe.ts'
+import { ChainProbe, peer, RecentEstimate, samePeer, sameLeafAttributes, type Peer, type ReadCertificates } from './chain-probe.ts'
 import { fromSummary, type DocumentHistory } from './summary.ts'
 import type { FaviconHold } from './favicon.ts'
 import { Collector, lifetime, limit, type RequestKey } from './collector.ts'
@@ -25,7 +25,7 @@ export interface Observation {
   mac?: string
   reused?: boolean
   responseOnly?: boolean
-  recovery?: 'resource'
+  recovery?: 'resource' | 'previous'
   missingTls?: boolean
   axes: Axes
   context: Context
@@ -149,15 +149,18 @@ export class Page {
   cancelRecovery() {
     this.active.cancelRecovery()
     this.previous?.cancelRecovery()
+    this.active.forgetEstimate()
+    this.previous?.forgetEstimate()
   }
   // During early reattachment a 204 or download may leave the old loader
   // active without another frameNavigated event. Keep its identity only.
-  resumeNavigation(root:string, loader:string, documentId:string) {
+  resumeNavigation(root:string, loader:string, documentId:string, estimate?:RecentEstimate) {
     const previous = this.create(loader,Date.now())
     previous.root = this.root = root
     previous.confirmed = true
     previous.documentId = documentId
     this.previous = previous
+    this.active.previousEstimate = estimate
   }
   get children() { return this.active.children }
   get frames() { return this.active.frames }
@@ -437,6 +440,9 @@ class DocumentCapture {
   favicon?: FaviconHold
   restoreWorker?: () => void
   private probe?: ChainProbe
+  previousEstimate?: RecentEstimate
+  private recent?: RecentEstimate
+  private accessChanged = false
   private recovery?: {peer:Peer; ready?:boolean; request?:string; probe?:ChainProbe; timer:ReturnType<typeof setTimeout>}
   private connections = new Map<string,{id:number; leaf?:LeafDetails}>()
   private mainFrame?: string
@@ -461,6 +467,19 @@ class DocumentCapture {
 
   get settled() { return !!this.snapshot.main && !this.probe }
 
+  takeEstimate() {
+    const recent = this.recent
+    this.recent = undefined
+    return recent
+  }
+
+  forgetEstimate() {
+    this.accessChanged = true
+    this.takeEstimate()?.clear()
+    this.previousEstimate?.clear()
+    this.previousEstimate = undefined
+  }
+
   finish() {
     this.cancelTimers()
     this.pending.clear()
@@ -475,6 +494,7 @@ class DocumentCapture {
     this.favicon = undefined
     this.clearMatch()
     this.cancelRecovery()
+    this.forgetEstimate()
     this.probe?.cancel()
     this.probe = undefined
     this.mainFrame = undefined
@@ -754,16 +774,32 @@ class DocumentCapture {
       return
     }
     const identity = peer(r)
-    if (item.responseOnly && !this.confirmed && identity && prior?.id === identity.id && prior.leaf &&
-        sameLeafAttributes(identity.leaf,prior.leaf)) {
+    const comparable = !this.confirmed && !this.accessChanged && identity && prior?.id === identity.id &&
+      prior.leaf && sameLeafAttributes(identity.leaf,prior.leaf)
+    if (item.responseOnly && comparable) {
       this.recovery = {peer:identity,timer:setTimeout(()=>this.cancelRecovery(),10000)}
     }
     this.probe = new ChainProbe(() => read(item.origin),leafDetails(r.securityDetails),
       this.confirmed, (chain,bothEmpty) => {
         item.candidate = chain
         assess(item)
-        if (this.recovery && bothEmpty && item === this.snapshot.main) this.recovery.ready = true
-        else this.cancelRecovery()
+        const axis = item.axes.chain
+        if (this.recovery && bothEmpty && item === this.snapshot.main) {
+          const previous = item.reused && this.previousEstimate?.consume(item.origin,this.recovery.peer,item.at)
+          if (previous) {
+            item.axes.chain = previous
+            item.recovery = 'previous'
+            item.candidate = undefined
+            this.cancelRecovery()
+          } else this.recovery.ready = true
+        } else this.cancelRecovery()
+        this.previousEstimate?.clear()
+        this.previousEstimate = undefined
+        if (comparable && !this.accessChanged && !item.responseOnly && item === this.snapshot.main &&
+            axis.estimated && axis.status === 'classical' && chain.certs[0]?.key.status === 'classical' &&
+            !chain.certs[0].mtc && (axis.reason === 'partialLeaf' || axis.reason === 'estimatedPath')) {
+          this.recent = new RecentEstimate(item.origin,identity,item.at,axis)
+        }
         this.probe = undefined
         this.connections.clear()
         this.update()

@@ -26,8 +26,9 @@ function prepareNavigation(page:Page, url:string) {
   if (origin.startsWith('https://')) prepareAccess(page,origin)
 }
 function invalidateAccess() {
-  for (const {page} of sessions.slots.values()) {
+  for (const {page,priorFrame} of sessions.slots.values()) {
     access.delete(page)
+    priorFrame?.estimate?.clear()
     page.cancelRecovery()
     page.favicon?.release()
     page.restoreWorker?.()

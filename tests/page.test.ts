@@ -7,6 +7,7 @@ import { Certificate } from '@peculiar/asn1-x509'
 import { setImmediate } from 'node:timers/promises'
 import type { Protocol } from 'devtools-protocol'
 import { Page } from '../src/page.ts'
+import { peer, RecentEstimate } from '../src/chain-probe.ts'
 import { FaviconHold } from '../src/favicon.ts'
 import { Collector, limit } from '../src/collector.ts'
 import { candidateChain, chainAxis, noChain, parseDer, type Chain } from '../src/certificates.ts'
@@ -606,6 +607,53 @@ test('reattachment binds a response-only certificate probe to the exact pending 
         }
       }
     } finally { p.cancelTimers() }
+  }
+})
+
+function matchingResponse() {
+  const event = liveResponse('b')
+  Object.assign(event.response.securityDetails!,meta,{sanList:['example.org'],serverSignatureAlgorithm:0x0403})
+  event.response.connectionReused = true
+  return event
+}
+
+test('a previous assessment is single-use, short-lived and bound to an exact reused connection',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const mode of ['same','expired','stale','otherOrigin','otherConnection','notReused','changed',
+      'cache','worker','permission','oneEmpty','failedRead','cancelled']) {
+    const p = new Page(()=>{})
+    const event = matchingResponse()
+    const identity = peer(event.response)!
+    const origin = new URL(url).origin
+    const hint = new RecentEstimate(mode==='otherOrigin'?origin+':444':origin,identity,
+      event.response.responseTime!-(mode==='stale'?31000:10),{status:'classical',estimated:true,reason:'partialLeaf'})
+    try {
+      p.resumeNavigation('root','a','original',hint)
+      p.start('b',Date.now())
+      if (mode==='expired') t.mock.timers.tick(30000)
+      if (mode==='otherConnection') event.response.connectionId++
+      if (mode==='notReused') event.response.connectionReused=false
+      if (mode==='changed') event.response.securityDetails!.issuer='Other issuer'
+      if (mode==='cache') event.response.fromDiskCache=true
+      if (mode==='worker') event.response.fromServiceWorker=true
+      let reads = 0
+      p.readCertificates = async()=>{
+        if (mode==='failedRead') throw Error('unavailable')
+        return mode==='oneEmpty' && ++reads===2 ? path : []
+      }
+      p.response('',event)
+      if (mode==='permission') p.cancelRecovery()
+      if (mode==='cancelled') p.failedNavigation()
+      else p.commit(frame('b'))
+      await setImmediate()
+      const main = p.snapshot.main
+      assert.equal(main?.recovery,mode==='same'?'previous':undefined,mode)
+      if (mode==='same') {
+        assert.equal(main?.axes.chain.estimated,true)
+        assert.equal(main?.context.verifiedPath,false)
+        assert.equal(hint.consume(origin,identity,Date.now()),undefined)
+      }
+    } finally { p.finish() }
   }
 })
 

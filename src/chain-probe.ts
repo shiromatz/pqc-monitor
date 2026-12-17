@@ -1,5 +1,6 @@
 import { candidateChain, noChain, type Chain, type LeafDetails } from './certificates.ts'
 import type { Protocol } from 'devtools-protocol'
+import type { Axis } from './assessment.ts'
 
 export type ReadCertificates = (origin: string) => Promise<string[]>
 
@@ -27,6 +28,30 @@ export type Peer = NonNullable<ReturnType<typeof peer>>
 export function samePeer(a:Peer, b?:Peer) {
   return !!b && a.id === b.id && a.protocol === b.protocol && a.cipher === b.cipher &&
     a.group === b.group && a.exchange === b.exchange && sameLeafAttributes(a.leaf,b.leaf)
+}
+
+// A one-use handoff between debugger sessions in a single tab. The expiry
+// travels with it, so a slow reattachment cannot extend the observation.
+export class RecentEstimate {
+  private value?: {origin:string; peer:Peer; at:number; axis:Axis}
+  private timer:ReturnType<typeof setTimeout>
+
+  constructor(origin:string, peer:Peer, at:number, axis:Axis) {
+    this.value = {origin,peer,at,axis:{...axis}}
+    this.timer = setTimeout(()=>this.clear(),30000)
+  }
+
+  clear() {
+    clearTimeout(this.timer)
+    this.value = undefined
+  }
+
+  consume(origin:string, current:Peer, at:number) {
+    const prior = this.value
+    this.clear()
+    if (prior && prior.origin === origin && prior.at <= at && Date.now()-prior.at < 30000 &&
+        samePeer(prior.peer,current)) return prior.axis
+  }
 }
 
 // CDP returns canonical base64 DER, in path order. Keep both short-lived
