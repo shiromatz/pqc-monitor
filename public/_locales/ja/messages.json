@@ -166,6 +166,17 @@
   "cache": {
     "message": "キャッシュからの応答です。取得時の情報を表示しています。"
   },
+  "prefetch": {
+    "message": "Chrome が先読みした応答です。詳細には先読み時の情報を表示しています。"
+  },
+  "prefetchInspect": {
+    "message": "Chrome が先読みしたページのため、4 項目とも未確認です。「$BUTTON$」を押すと、再読み込み時の通信を調べられます。",
+    "placeholders": {
+      "button": {
+        "content": "$1"
+      }
+    }
+  },
   "leafEstimateTitle": {
     "message": "サーバー公開鍵の推定"
   },

@@ -141,7 +141,9 @@ function lines(item: Observation, warning?:string, pending = false, owner = 'mai
     if (item.role === 'main') body.append(el('p',msg('workerRetry'),'note compact'))
     return body
   }
-  if (!current) body.append(el('p',msg(context.evidence),'note'))
+  if (context.evidence === 'prefetch' && item.role === 'main' && !pending)
+    body.append(el('p',msg('prefetchInspect',msg('inspectFresh')),'note'))
+  else if (!current) body.append(el('p',msg(context.evidence),'note'))
   else if (item.responseOnly) body.append(el('p',msg('responseOnly'),'note compact'))
   if (item.missingTls) body.append(el('p',msg('noTlsDetails'),'note compact'))
   if (current && context.broken) body.append(el('p',msg('broken'),'note alert'))
@@ -157,7 +159,7 @@ function lines(item: Observation, warning?:string, pending = false, owner = 'mai
   body.append(auth)
   const fields = [item.protocol,item.transport,item.keyExchange,item.mac].filter(Boolean)
   if (current && fields.length) body.append(el('code',fields.join(' · ')))
-  if (item.protocol && ['TLS 1.0','TLS 1.1','SSL 3.0'].includes(item.protocol))
+  if (context.evidence !== 'prefetch' && item.protocol && ['TLS 1.0','TLS 1.1','SSL 3.0'].includes(item.protocol))
     body.append(el('p',msg('oldTls'),'note alert'))
   if (axes.group.status === 'hybrid' && item.auth === 'red' && !context.broken)
     body.append(el('p',msg('partialAuth'),'note alert'))

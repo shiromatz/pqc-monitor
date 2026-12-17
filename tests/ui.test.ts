@@ -63,7 +63,7 @@ test('locale choice, paired content keys, substitutions and visible classificati
     'aboutGroup','aboutHandshake','aboutChain','aboutCipher','allEstimated','inspectTimeout','mtcPolicyMet',
     'mtcPolicyUnknown','automatic','manualIdle','checking','inspected','manualHint',
     'notCaptured','inspectFresh','freshHint','lateStart','requestOnly','unmatchedResponse',
-    'restored','responseOnly','noTlsDetails','workerNetwork','workerCache','workerFallback','workerRetry',
+    'restored','responseOnly','noTlsDetails','prefetch','prefetchInspect','workerNetwork','workerCache','workerFallback','workerRetry',
     'leafEstimateTitle','partialLeaf','parallelLeaf','cachedLeaf','partialPath','invalidIssuer',
     'missingNames','noCapture','readTimeout','staticRsa','staticRsaSignature','aesCbc','retryTab','retryHint','mixed'])
     assert.ok(ja[k] && en[k])
@@ -93,6 +93,6 @@ test('four independent toolbar cells in reading order, with dedicated warnings a
   assert.equal(iconFor({axes,context:{...context,plain:true}}),'plain')
   assert.equal(iconFor({axes,context:{...context,broken:true}}),'broken')
   assert.equal(iconFor(),'yyyy')
-  for (const evidence of ['cache','worker','unobserved'] as const)
+  for (const evidence of ['cache','prefetch','worker','unobserved'] as const)
     assert.equal(iconFor({axes,context:{...context,evidence}}),'yyyy')
 })

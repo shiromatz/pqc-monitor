@@ -166,6 +166,17 @@
   "cache": {
     "message": "Cached response. Values describe the earlier fetch."
   },
+  "prefetch": {
+    "message": "Chrome used a prefetched response. The details describe the earlier fetch."
+  },
+  "prefetchInspect": {
+    "message": "Chrome prefetched this page, so all four checks are unconfirmed. Select “$BUTTON$” to check the connection on reload.",
+    "placeholders": {
+      "button": {
+        "content": "$1"
+      }
+    }
+  },
   "leafEstimateTitle": {
     "message": "Estimated server key"
   },

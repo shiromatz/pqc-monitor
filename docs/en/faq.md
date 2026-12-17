@@ -8,6 +8,10 @@ If the observation time is missing, check the message below the status. Monitori
 
 An observation time with four yellow cells can mean a cached response, a `304`, a service worker, or missing TLS details. Even when Chrome lists the network as the source, a [service worker response can inherit TLS information from its script](https://github.com/chromium/chromium/blob/159.0.8154.107/content/browser/service_worker/service_worker_main_resource_loader.cc#L1313-L1319). The monitor hides those details. Select **Reload and inspect without cache** to request the page directly. With HTTPS site access this temporarily bypasses the service worker. This leaves **Auto-monitor** unchanged. Normal browsing retains its usual cache and service worker behavior.
 
+## Why does the popup mention prefetching on my first visit?
+
+Chrome can fetch a destination before you follow its link. Opening it can reuse that response, even on your first visit. Yellow means the connection for this page load is unconfirmed. Save any edits and choose **Reload and inspect without cache** to ask Chrome for another response. Chrome may reuse a connection.
+
 ## Why did monitoring disconnect?
 
 Chrome can disconnect the debugger when a page embeds a frame from another extension. The disconnect reason alone cannot identify the cause. With **Auto-monitor** on, PQC monitor waits for the next eligible page to commit in the same tab and tries once to reconnect. A download or a 204 response that leaves the original page open does not trigger the attempt.

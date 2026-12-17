@@ -6,6 +6,7 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Identify prefetched responses separately from ordinary cache hits. Explain why all four cells stay yellow and point to the inspection button for a fresh page load.
 - Run type checking, unit tests, the standard build and local HTTPS browser tests in GitHub Actions on pushes and pull requests.
 - Allow users to reconnect a single tab after a debugger conflict without reloading it or restarting other sessions.
 - Inspect one tab on demand, detach automatically and explain each of the four checks in the popup.

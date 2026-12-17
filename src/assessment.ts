@@ -8,7 +8,7 @@ export interface Axis {
   tlsSpec?: 'rfcQueue' | 'draft' | 'published'
 }
 export type Verdict = 'red' | 'yellow' | 'green'
-export type Evidence = 'network' | 'cache' | 'worker' | 'unobserved'
+export type Evidence = 'network' | 'cache' | 'prefetch' | 'worker' | 'unobserved'
 export interface CryptoDetails {
   keyExchangeGroup?: string
   keyExchange?: string

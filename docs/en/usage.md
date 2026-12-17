@@ -32,6 +32,8 @@ The icon keeps the current page’s result until Chrome commits a new document. 
 
 Without a network observation, all four cells are yellow. For a cached response, expand **Details from the earlier response** to read any saved TLS details. For a service worker response, the popup explains how the worker supplied the page when Chrome reports the source. It hides TLS details that may belong to the worker script.
 
+If Chrome fetched the page before you opened it and reports a prefetch hit, the popup identifies the prefetched response. The four cells stay yellow because opening the page supplied no fresh connection evidence. The popup points to **Reload and inspect without cache**. The page stays open until you choose to reload it.
+
 If monitoring misses the request start, the popup can still show a response matched to this page. A note identifies these results. If the entire response was missed or came from cache or a service worker, save any edits and select **Reload and inspect without cache**. The same button works with **Auto-monitor** on or off. Only the current tab reloads. Chrome can reuse an existing connection, and some responses still lack network evidence.
 
 With site access on HTTPS, the button temporarily bypasses the site's service worker to request the page directly. Sites that rely on the worker for offline content may load differently. The extension also briefly pauses a request for `/favicon.ico` on the same origin while it reads certificates. The 200 ms timer starts when the request is paused. Regular browsing and Chrome's reload button trigger neither change.

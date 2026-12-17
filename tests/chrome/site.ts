@@ -43,9 +43,22 @@ function certificates(dir:string,profile:string) {
 export async function startSite(dir:string) {
   const profile = join(dir,'profile')
   let image:ServerResponse|undefined
+  const targetRequests = {prefetched:0,direct:0}
   const server = createServer({...certificates(dir,profile),minVersion:'TLSv1.3'},async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     const path = req.url
+    if (path === '/speculation') {
+      return res.writeHead(200,{'Content-Type':'text/html'}).end(`<!doctype html>
+        <link rel="icon" href="data:,">
+        <script type="speculationrules">
+          {"prefetch":[{"source":"list","urls":["/prefetched"],"eagerness":"immediate"}]}
+        </script>
+        <a id="next" href="/prefetched">Next</a>`)
+    }
+    if (path === '/prefetched') {
+      const prefetch = req.headers['sec-purpose']?.includes('prefetch')
+      res.once('finish',()=>{ if (prefetch) targetRequests.prefetched++; else targetRequests.direct++ })
+    }
     if (path === '/download') {
       res.writeHead(200,{'Content-Disposition':'attachment; filename=test.txt','Content-Type':'text/plain'})
       return res.end('test')
@@ -84,7 +97,7 @@ export async function startSite(dir:string) {
   const address = server.address()
   if (!address || typeof address==='string') throw Error('Missing HTTPS listener')
   return {
-    profile,origin:'https://fixture.invalid:'+address.port,
+    profile,origin:'https://fixture.invalid:'+address.port,targetRequests,
     finishLoad() {
       image?.writeHead(204).end()
       image = undefined

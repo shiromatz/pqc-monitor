@@ -46,6 +46,8 @@ Both families qualify for a green handshake cell. The extension leaves a missing
 
 A cached, service worker, or unobserved response stays unconfirmed. On a network response, a known failure takes precedence over missing evidence. Server authentication requires a secure connection, a post-quantum handshake with a published TLS specification, and a verified post-quantum path. A green overall result additionally requires qualifying key exchange and symmetric encryption.
 
+The monitor labels a response as prefetched only when Chrome sets [`Network.Response.fromPrefetchCache`](https://chromedevtools.github.io/devtools-protocol/tot/Network/#type-Response). This flag takes precedence over ordinary cache indicators. Service worker handling still takes priority. Earlier TLS details can appear in the disclosure, but the response supplies no current connection ID or certificate estimate. Only the main page gets the inspection prompt.
+
 ## Matching certificates to a response
 
 ### Response-specific evidence
@@ -237,17 +239,18 @@ Chrome's [diagnostic](https://chromium.googlesource.com/chromium/src/+/25e6f1fd8
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 41 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, delayed and superseded requests, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 42 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, delayed and superseded requests, prefetch and cache signals, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
 The [CI workflow](../../.github/workflows/ci.yml) runs the standard build in a separate browser test after the Node.js tests. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
 
-On Windows, all eleven [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
+On Windows, all twelve [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
 
 - A tab and a dedicated worker both used the configured network limits. Chrome omitted the 1 KiB POST payloads from the observed events while both responses reached the page and appeared in the traffic count.
 - An attachment response and HTTP 204 and 205 kept the original observation and subsequent resource tracking. Chrome denied downloads for this test, so it did not check file saving.
 - A cookie redirect to the same URL produced the same classical certificate estimate as a direct response.
+- A Speculation Rules link triggered one prefetch. Following the link made no additional request for the destination. The popup showed four yellow cells and named the inspection button. Clicking it sent one direct request to the server, produced an HTTPS assessment and cleared the prefetch guidance.
 - The popup kept its open details, explanation, keyboard focus and scroll position through a resource update and load completion. The test opened the popup page in an inactive tab.
 - With a 400 ms server delay, both certificate commands ran between enabling and disabling Fetch.
 - Chrome kept the leave prompt open for over five seconds. Cancelling restored the previous assessment and observation time. The page continued to report resources, and accepting the second prompt produced a new HTTPS observation.

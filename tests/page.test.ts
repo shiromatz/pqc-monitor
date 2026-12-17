@@ -294,6 +294,50 @@ test('redirects, cache, worker responses, mixed algorithms and privacy', () => {
   } finally { p.cancelTimers() }
 })
 
+test('prefetch is explicit, cannot supply fresh TLS evidence and ends on a network reload', () => {
+  const p = page()
+  let reads = 0
+  p.readCertificates = async () => { reads++; return [] }
+  try {
+    for (const loader of ['prefetched','response-only']) {
+      p.start(loader,Date.now())
+      if (loader==='prefetched') p.request('',request(loader))
+      p.cached('','1')
+      const r = liveResponse(loader)
+      r.response.fromPrefetchCache = true
+      r.response.fromDiskCache = true
+      p.response('',r)
+      p.commit(frame(loader))
+      const item = p.snapshot.main!
+      assert.equal(item.context.evidence,'prefetch')
+      assert.equal(item.axes.group.name,'X25519MLKEM768')
+      assert.equal(item.axes.chain.reason,'prefetch')
+      assert.equal(item.connectionId,undefined)
+      assert.equal(item.candidate,undefined)
+      assert.equal(item.auth,'yellow')
+      assert.equal(item.overall,'yellow')
+      assert.equal(reads,0)
+      const saved = summarize('doc',item)
+      assert.equal(saved.context.evidence,'prefetch')
+      assert.equal(saved.reason,'prefetch')
+    }
+    for (const [loader,flags,expected] of [
+      ['disk',{fromDiskCache:true,fromPrefetchCache:false},'cache'],
+      ['validated',{status:304},'cache'],
+      ['controlled',{fromServiceWorker:true,fromPrefetchCache:true},'worker'],
+      ['direct',{fromPrefetchCache:false},'network']
+    ] as const) {
+      p.request('',request(loader))
+      const r = liveResponse(loader)
+      Object.assign(r.response,flags)
+      p.response('',r)
+      p.commit(frame(loader))
+      assert.equal(p.snapshot.main?.context.evidence,expected)
+    }
+    assert.equal(p.snapshot.main?.connectionId,5)
+  } finally { p.finish() }
+})
+
 test('static RSA classifies only key exchange and never upgrades cached or worker responses', () => {
   for (const source of ['network','cache','worker']) {
     const p = page()

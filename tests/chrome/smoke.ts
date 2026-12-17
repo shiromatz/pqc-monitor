@@ -172,6 +172,31 @@ test('built extension in Chrome for Testing',{timeout:150_000},async t=>{
     } finally { site?.finishLoad() }
   })
 
+  await t.test('Speculation Rules prefetch explains four yellow cells until the inspection button reloads the page',async t=>{
+    const start = await go('/speculation')
+    const requests = site!.targetRequests
+    await until('Chrome to prefetch the link',async()=>requests.prefetched===1)
+    await worker(`chrome.debugger.sendCommand({tabId:${id}},'Runtime.evaluate',{
+      expression:"document.getElementById('next').click()",userGesture:true
+    }).then(()=>true)`)
+    const cached = await observed(start.main?.at)
+    assert.deepEqual(requests,{prefetched:1,direct:0})
+    assert.equal(cached.main?.context.evidence,'prefetch')
+    assert.equal(cached.main?.overall,'yellow')
+    assert.equal(cached.main?.connectionId,undefined)
+    const hint = `chrome.i18n.getMessage('prefetchInspect',[chrome.i18n.getMessage('inspectFresh')])`
+    await visible(`document.body.textContent.includes(${hint}) && document.querySelector('.inspect')?.disabled===false`)
+    assert.equal(await popup("document.querySelector('.matrix').querySelectorAll('.tile.yellow').length"),4)
+    assert.equal(await popup("document.body.textContent.includes(chrome.i18n.getMessage('cache'))"),false)
+    await popup("document.querySelector('.inspect').click()")
+    const direct = await observed(cached.main?.at)
+    assert.deepEqual(requests,{prefetched:1,direct:1})
+    assert.equal(direct.main?.context.evidence,'network')
+    assert.equal(direct.main?.context.secure,true)
+    await visible(`!document.body.textContent.includes(${hint}) && !!document.querySelector('.matrix .tile.green')`)
+    t.diagnostic('One prefetch, no direct request on click, one direct request after inspection')
+  })
+
   await t.test('slow inspection keeps Fetch enabled through both certificate reads',async()=>{
     const initial = await go('/slow')
     await visible(`document.querySelector('.inspect')?.disabled===false &&

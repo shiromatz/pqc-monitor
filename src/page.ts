@@ -62,8 +62,10 @@ function observe(req: Pick<Pending,'origin'|'cached'>, r: Protocol.Network.Respo
   const source = r.serviceWorkerResponseSource
   const worker = r.fromServiceWorker || r.serviceWorkerRouterInfo?.actualSourceType === 'cache'
   const t = worker ? undefined : r.securityDetails
-  const cache = req.cached || r.fromDiskCache || r.fromPrefetchCache || r.status === 304
-  const evidence = worker ? 'worker' : cache ? 'cache'
+  // The navigation can carry both a generic cache signal and Chrome's
+  // explicit prefetch flag. Neither establishes fresh connection evidence.
+  const cache = req.cached || r.fromDiskCache || r.status === 304
+  const evidence = worker ? 'worker' : r.fromPrefetchCache ? 'prefetch' : cache ? 'cache'
     : r.status > 0 && (t || r.remoteIPAddress) ? 'network' : 'unobserved'
   const context: Context = {
     evidence, secure:r.securityState === 'secure', broken:r.securityState === 'insecure-broken',
