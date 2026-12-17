@@ -544,6 +544,84 @@ test('four early reattachments awaiting responses leave room for a fifth tab',as
   } finally { site.release() }
 })
 
+test('existing worker and cross-site iframe resume after restart, external detach and a 204',async t=>{
+  const {site,id,worker,read,go,update,evaluate,attached} = await start(t)
+  await go('/owner')
+  await worker(`(()=>{
+    const send=chrome.debugger.sendCommand
+    const targets=new Map()
+    globalThis.childTrace={enabled:[],seen:[],lost:0}
+    chrome.debugger.onDetach.addListener(s=>{if(s.tabId===${id}) childTrace.lost++})
+    chrome.debugger.onEvent.addListener((s,m,p)=>{
+      if(s.tabId!==${id} || m!=='Target.attachedToTarget') return
+      targets.set(p.sessionId,p.targetInfo.type)
+      childTrace.seen.push(p.targetInfo.type)
+    })
+    chrome.debugger.sendCommand=function(s,m,...args){
+      const result=send.call(this,s,m,...args)
+      if(s.tabId===${id} && s.sessionId && m==='Network.enable')
+        result.then(()=>childTrace.enabled.push(targets.get(s.sessionId)),()=>{})
+      return result
+    }
+  })()`)
+  await evaluate(`(()=>{
+    window.job=new Worker('/post.js')
+    window.child=document.createElement('iframe')
+    child.src='${site.frameOrigin}/child-frame'
+    document.body.append(child)
+  })()`)
+  const ready=()=>until('both child sessions subscribed',()=>worker(
+    "childTrace.enabled.includes('worker') && childTrace.enabled.includes('iframe')"))
+  const traffic=async()=>{
+    const counts=async()=>{
+      const {rows}=await read()
+      return [site.origin,site.frameOrigin].map(origin=>(rows??[]).filter(r=>
+        r.item.origin===origin && r.item.role==='resource').reduce((n,r)=>n+r.count,0))
+    }
+    const before=await counts(),posts=site.workerRequests,ticks=site.frameRequests
+    await evaluate(`Promise.all([
+      new Promise(resolve=>{job.onmessage=()=>resolve(true);job.postMessage(1)}),
+      new Promise(resolve=>{
+        onmessage=e=>{if(e.source===child.contentWindow && e.data==='done') resolve(true)}
+        child.contentWindow.postMessage('tick','${site.frameOrigin}')
+      })
+    ])`)
+    assert.equal(site.workerRequests,posts+1)
+    assert.equal(site.frameRequests,ticks+1)
+    await until('one new observation from each child',async()=>
+      (await counts()).every((count,i)=>count===before[i]+1))
+    assert.deepEqual(await worker('childTrace.enabled.slice().sort()'),['iframe','worker'])
+  }
+  await ready()
+  await until('iframe loaded',()=>worker(`chrome.webNavigation.getAllFrames({tabId:${id}}).then(fs=>
+    fs.some(f=>f.url==='${site.frameOrigin}/child-frame' && !f.errorOccurred))`))
+  for (const action of ['restart','external','cancel']) {
+    await worker('childTrace.enabled=[];childTrace.seen=[];true')
+    if (action==='external') {
+      await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+      await until('external detach',()=>worker('childTrace.lost===1'))
+    } else {
+      await read({enabled:false})
+      await until('detached',async()=>!await attached())
+      if (action==='cancel') {
+        await update('/held')
+        await until('pending navigation',async()=>site.waiting)
+      }
+      try {
+        await read({enabled:true})
+        await until('existing targets discovered',()=>worker(
+          "childTrace.seen.includes('iframe') && childTrace.seen.includes('worker')"))
+      } finally { site.release(204) }
+    }
+    await ready()
+    await traffic()
+    const d=await read()
+    assert.equal(d.main,undefined)
+    assert.equal(d.omitted,false)
+    t.diagnostic(action+' · one worker POST and one cross-site frame request')
+  }
+})
+
 test('resuming without a frame tree never transfers old iframe and worker traffic',async t=>{
   const {worker,site,go,read,evaluate,update,observed,attached} = await start(t)
   const sibling = await site.sibling()
@@ -742,6 +820,57 @@ test('repeated external frames stop at three retries and the next commit cancels
   await go('/fresh')
   await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
   await until('fresh retry budget',async()=>await worker('trace.attempts===5') && await attached())
+})
+
+test('a successful manual retry renews the navigation exception on the same document',async t=>{
+  const fixture = await start(t)
+  const {id,site,worker,control,read,attached,evaluate,go,update,observed} = fixture
+  await traceReconnects(fixture)
+  const original = await go('/manual-reset')
+  const burst = async()=>{
+    // Each disconnection must reach a live debugger. Fixed intervals can
+    // fire while the previous attach is still in progress on a busy host.
+    const prior = await worker<number>('trace.reasons.length')
+    for (let i=1;i<=4;i++) {
+      await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+      await until('external disconnect '+i,()=>worker('trace.reasons.length==='+ (prior+i)))
+      if (i<4) await until('automatic retry '+i,async()=>await attached() && !(await read()).issue)
+    }
+    await until('automatic retries exhausted',async()=>!await attached() && (await read()).issue==='retryLimited')
+  }
+  const key = 'retry.'+id
+  const saved = ()=>control<{navigationUsed?:boolean;attempts:number[]}|null>(
+    `chrome.storage.session.get('${key}').then(s=>s['${key}']??null)`)
+  await burst()
+  await update('/held?first')
+  try {
+    await until('first exception used',async()=>site.waiting && await attached() && (await saved())?.navigationUsed)
+  } finally { site.release(204) }
+  await until('original page retained',async()=>{
+    const d=await read()
+    return !d.loading && d.main?.at===original.main?.at && !d.issue
+  })
+  await evaluate('setTimeout(()=>{'+externalFrame+'},0);true')
+  await until('limited again',async()=>!await attached() && (await read()).issue==='retryLimited')
+  await read({retry:true})
+  await until('manual retry attached',async()=>await attached() && !(await read()).issue)
+  await until('old alarm cleared',()=>control(`chrome.alarms.get('${key}').then(a=>!a)`))
+  assert.equal((await read()).main?.at,original.main?.at)
+  await burst()
+  await until('new retry window',async()=>(await saved())?.attempts.length===3)
+  const used = (await saved())?.navigationUsed
+  await update('/held?second')
+  try {
+    await until('second request held',async()=>site.waiting)
+    await until('renewed exception before commit',async()=>await attached() && (await saved())?.navigationUsed)
+    assert.equal(used,undefined)
+    assert.equal(await worker('trace.attempts'),9)
+  } finally {
+    t.diagnostic('Already used at second limit: '+!!used+' · attached before response: '+await attached())
+    site.release()
+  }
+  assert.equal((await observed(original.main?.at)).main?.context.secure,true)
+  await until('next document clears the exception',async()=>!await saved())
 })
 
 test('a refused limit exception survives cancellation and worker restart, then the alarm reconnects',async t=>{

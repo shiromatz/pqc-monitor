@@ -30,6 +30,7 @@ const newTab = ():TabState => ({attempts:[],history:new DocumentHistory()})
 function resetRetries(tab:TabState) {
   tab.attempts = []
   tab.resumed = tab.due = undefined
+  tab.navigationUsed = undefined
 }
 function available(tab:TabState) {
   const now = Date.now()
@@ -210,7 +211,6 @@ export class Sessions {
     const save = this.driver.saveRetry
     if (save && (slot.tab.navigationUsed || slot.tab.due)) void this.serial(id,()=>save(id))
     slot.tab.documentId = documentId
-    slot.tab.navigationUsed = undefined
     resetRetries(slot.tab)
   }
 
@@ -408,10 +408,14 @@ export class Sessions {
     const resume = trigger==='external' && pending && prior?.pendingLoader && prior.documentId===tab.documentId
     const estimate = resume ? prior.estimate : undefined
     if (estimate) prior!.estimate = undefined
-    void this.remove(id,!!slot.retained,limited)
+    // A rejected manual attach must not consume the old alarm or erase the
+    // used exception. Keep both until the replacement actually owns the tab.
+    const renewing = trigger==='manual' && !!tab.navigationUsed
+    void this.remove(id,!!slot.retained,limited || renewing)
     const watching = this.watch(id,{reconnected:trigger === 'navigation' || trigger === 'alarm' ||
       (trigger === 'external' && !pending),retained:slot.retained,tab})
     const next = this.slots.get(id)!
+    if (renewing && slot.problem==='retryLimited') next.limitedAttempt = true
     if (trigger === 'early' || limited || pending) {
       next.limitedAttempt = limited
       next.early = 'trying'
@@ -424,8 +428,13 @@ export class Sessions {
     if (this.slots.get(id) !== next) return
     if (next.owned && !next.problem) {
       next.early = next.early === 'trying' ? 'attached' : undefined
-      if (trigger === 'manual') resetRetries(tab)
-      if (tab.navigationUsed) {
+      if (trigger === 'manual') {
+        resetRetries(tab)
+        next.limitedAttempt = undefined
+        // Remove just the retry record and alarm, after the ownership write.
+        const save = this.driver.saveRetry
+        if (renewing && save) void this.serial(id,()=>save(id))
+      } else if (tab.navigationUsed) {
         tab.due = undefined
         const state = retryState(tab)
         const save = this.driver.saveRetry

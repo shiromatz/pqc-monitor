@@ -6,13 +6,13 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 58 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 63 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
-The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and runs both browser tests in the required `test` job. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
+The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and runs both browser tests in the required `test` job. On 2026-12-17 the local runs passed one test on Chrome 144 and 38 on Chrome 159, including the parent test as counted by Node.js. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
 
-On Windows, the [minimum-version test](../../tests/chrome/minimum.ts) loaded the extension in headless Chrome for Testing 144.0.7559.133. A local TLS 1.3 page negotiated `X25519MLKEM768`, `AES_256_GCM` and an ECDSA P-256 SHA-256 handshake signature. The certificate chain was estimated classical. The popup showed two green cells above two red cells. This test covers startup and a basic assessment on Chrome 144.
+On Windows, the [minimum-version test](../../tests/chrome/minimum.ts) loaded the extension in headless Chrome for Testing 144.0.7559.133. A local TLS 1.3 page negotiated `X25519MLKEM768`, `AES_256_GCM` and an ECDSA P-256 SHA-256 handshake signature. The certificate chain was estimated classical. The popup showed two green cells above two red cells. This CI test covers startup and a basic assessment on Chrome 144. The additional Chrome 144 results below come from separate local runs.
 
 On Windows, the twelve original [browser cases](../../tests/chrome/smoke.ts) passed locally in headless Chrome for Testing 159.0.8154.107. They exercised the extension worker and popup against a loopback HTTPS server with a temporary profile.
 
@@ -63,6 +63,16 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 ## Chrome observations
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
+
+### Extension worker discovery on 2026-12-17
+
+After the extension worker stopped naturally, we waited 14 seconds from the start of target discovery before waking it with a local tab. The original 12-second wait timed out in both browsers. With a 30-second limit for `/monitor.js` discovery, the test connected after 14.08 s on Chrome 144 and 14.06 s on Chrome 159. We deliberately delayed a restart in this test. It does not establish the cause of previous CI startup delays. Other target waits and individual command timeouts are unchanged.
+
+### Existing workers and frames on 2026-12-17
+
+In Chrome for Testing 144 and 159 we compared `af53fdb` with the child registration fix. A page already had a dedicated worker and a cross-site iframe on a separate debugger session. After each of three stop/resume cycles and one automatic reconnection triggered by an unregistered external scheme, we sent ten requests from each child. In each browser, the server received 40 requests per child per build. The monitor recorded 0 of 40 for each child before the fix and 40 of 40 afterwards. The test used fresh requests only.
+
+A separate regression case checked a cancelled navigation with a 204 response. Both children still reported traffic. The completed-navigation case kept the destination clear of old traffic. Unit tests simulated the expiry and capacity limits.
 
 ### New tab comparison on 2026-12-17
 
@@ -125,6 +135,8 @@ We alternated `5385cd4` and the Phase 24 build on Chrome 159. Each batch used a 
 An initial implementation waited for the child subscription before using the frame tree. At 12 ms, estimates fell from 50 to 33 in the first comparison (25 tabs per delay per profile) and from 68 to 54 in a repeat (10 per delay). Traces included responses arriving between the frame-tree reply and the child subscription, with no certificate read. The final comparison used 10 tabs per delay per profile after applying the frame tree immediately. The remaining differences were small compared with the variation between runs. Immediate loopback responses still commonly arrived before attachment. These samples do not predict public-site rates.
 
 ### One navigation after the retry limit on 2026-12-17
+
+In Chrome 144 and 159, we used the extra attempt, kept the same document with HTTP 204, reconnected manually and reached the limit again. Before the manual reset fix (`6f0c435`), the attempt still appeared used and neither browser attached while the next response was held. After the fix both browsers attached before the response and recorded its TLS details. A unit test simulated rejection of a manual retry and checked that the original deadline and used flag survived.
 
 On Chrome 159, 20 external frames triggered three immediate reattachments. A fourth attempt started on the next eligible navigation while its HTTPS response was held. The monitor captured that first TLS response and cleared the alarm without another attachment at commit.
 

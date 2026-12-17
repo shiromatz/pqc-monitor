@@ -19,7 +19,7 @@ function certificates(dir:string,profile:string) {
   openssl(...request,'-new','-subj','/CN=fixture.invalid','-keyout','leaf.key','-out','leaf.csr')
   writeFileSync(join(dir,'leaf.cnf'),[
     'basicConstraints=critical,CA:FALSE','keyUsage=critical,digitalSignature',
-    'extendedKeyUsage=serverAuth','subjectAltName=DNS:fixture.invalid'
+    'extendedKeyUsage=serverAuth','subjectAltName=DNS:fixture.invalid,IP:127.0.0.1'
   ].join('\n'))
   openssl('x509','-req','-in','leaf.csr','-CA','root.pem','-CAkey','root.key',
     '-set_serial','1','-days','1','-out','leaf.pem','-extfile','leaf.cnf')
@@ -57,6 +57,7 @@ export async function startSite(dir:string) {
   let repeated = false
   const targetRequests = {prefetched:0,direct:0}
   let workerRequests = 0
+  let frameRequests = 0
   const {primary,alternate} = certificates(dir,profile)
   const server = createServer({...primary,minVersion:'TLSv1.3'},async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
@@ -105,6 +106,19 @@ export async function startSite(dir:string) {
     if (path === '/slow') await wait(400)
     if (path === '/slow-main') await wait(40_000)
     if (path === '/hold.png') { image = res; return }
+    if (path === '/child-frame') {
+      return res.writeHead(200,{'Content-Type':'text/html'}).end(`<script>
+        onmessage=async event=>{
+          if(event.source!==parent || event.data!=='tick') return
+          await fetch('/frame-tick')
+          parent.postMessage('done',event.origin)
+        }
+      </script>`)
+    }
+    if (path === '/frame-tick') {
+      frameRequests++
+      return res.writeHead(200,{'Content-Type':'text/plain'}).end('ok')
+    }
     if (path === '/post.js') {
       return res.writeHead(200,{'Content-Type':'text/javascript'}).end(`
         onmessage = async () => {
@@ -133,6 +147,8 @@ export async function startSite(dir:string) {
   if (!address || typeof address==='string') throw Error('Missing HTTPS listener')
   return {
     profile,origin:'https://fixture.invalid:'+address.port,targetRequests,
+    frameOrigin:'https://127.0.0.1:'+address.port,
+    get frameRequests() { return frameRequests },
     get workerRequests() { return workerRequests },
     async sibling() {
       let requests = 0

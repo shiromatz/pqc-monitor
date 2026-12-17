@@ -1169,6 +1169,47 @@ test('the navigation exception does not consume a timed retry or lose the origin
   }
 })
 
+test('only a successful manual attach clears the saved exception and its deadline',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:5000})
+  const original = {documentId:'a',attempts:[1000,2000,3000],due:61000,navigationUsed:true}
+  let record:RetryState|undefined = original
+  const gate = Promise.withResolvers<void>()
+  const writes:string[] = []
+  let attempts=0
+  const s = new Sessions({
+    attach:async()=>{ if (++attempts===1) throw Error('busy'); await gate.promise },
+    configure:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{},
+    saveAttached:async(_,owned)=>{ if (owned) writes.push('owned') },
+    saveRetry:async(_,state)=>{record=state; writes.push(state?'store':'clear')},
+    saveProblem:async(_,problem,state)=>{record=state; writes.push(problem??'remove')}
+  })
+  await s.set(true)
+  s.restoreProblem(1,'retryLimited',original)
+  await s.retry(1)
+  await setImmediate()
+  assert.deepEqual(writes,['retryLimited'])
+  assert.equal(record?.navigationUsed,true)
+  assert.equal(record?.due,original.due)
+  assert.deepEqual(record?.attempts,original.attempts)
+  const retry = s.retry(1)
+  await setImmediate()
+  assert.equal(record?.navigationUsed,true)
+  t.mock.timers.tick(56000)
+  await s.retry(1,'alarm')
+  gate.resolve()
+  await retry
+  await setImmediate()
+  assert.equal(attempts,2)
+  assert.deepEqual(writes,['retryLimited','owned','clear'])
+  assert.equal(record,undefined)
+  const tab=s.slots.get(1)!.tab
+  assert.equal(tab.documentId,'a')
+  assert.equal(tab.navigationUsed,undefined)
+  assert.equal(tab.due,undefined)
+  assert.deepEqual(tab.attempts,[])
+  await s.set(false)
+})
+
 test('rolling external retry limit survives worker sleep and allows one automatic recovery per burst',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000})
   let attempts = 0
@@ -1247,6 +1288,56 @@ test('unknown children are not inherited by the first committed document',()=>{
   assert.equal(p.hasChild('old-frame'),false)
   assert.equal(p.attachChild('new',''),p.snapshot)
   p.finish()
+})
+
+test('initial child IDs survive an aborted move in either frame-tree order and register once',()=>{
+  for (const abortFirst of [true,false]) {
+    const p = new Page(()=>{})
+    p.navigating('root','next',Date.now())
+    p.attachChild('worker','')
+    p.attachChild('worker','')
+    p.attachChild('gone','')
+    p.attachChild('sub','','frame')
+    p.detachChild('gone')
+    if (abortFirst) p.failedNavigation()
+    p.commit(frame('old'),false,true)
+    if (!abortFirst) {
+      assert.equal(p.priorLoader,'old')
+      p.failedNavigation()
+    }
+    assert.equal(p.loader,'old')
+    assert.equal(p.hasChild('worker'),false)
+    const registered:string[] = []
+    p.resolveChildren(true,(id,frameId)=>{
+      assert.equal(p.attachChild(id,'',frameId),p.snapshot)
+      registered.push(id)
+    })
+    assert.deepEqual(registered,['worker','sub'])
+    assert.equal(p.attachChild('worker',''),undefined)
+    assert.equal(p.attachChild('nested','worker'),p.snapshot)
+    assert.equal(p.snapshot.omitted,false)
+    p.finish()
+  }
+})
+
+test('unknown sessions expire or are discarded without transferring gaps across documents',t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const action of ['expire','overflow','reject','reload','restore','stop']) {
+    const p = new Page(()=>{})
+    p.attachChild('first','')
+    if (action==='expire') t.mock.timers.tick(30_000)
+    if (action==='overflow') for (let i=0;i<256;i++) p.attachChild(String(i),'')
+    p.commit(frame('a'),false,true)
+    if (action==='stop') p.cancelTimers()
+    if (action==='reload') p.commit(frame('b'))
+    if (action==='restore') { p.commit(frame('b')); p.commit(frame('a'),true) }
+    let count=0
+    p.resolveChildren(action!=='reject',()=>count++)
+    assert.equal(count,action==='overflow'?256:0)
+    assert.equal(p.snapshot.omitted,['expire','overflow','reject'].includes(action))
+    assert.equal(p.awaitingChildren,false)
+    p.finish()
+  }
 })
 
 test('setup never holds the four attach permits, stop or a newer session hostage', async()=>{
