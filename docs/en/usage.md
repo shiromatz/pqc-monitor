@@ -28,7 +28,7 @@ The toolbar and popup show confidentiality in the top row and server authenticat
 
 A red bar alone does not mean the certificate is invalid or someone can decrypt the traffic today. Key exchange affects whether recorded traffic could be decrypted in the future. Server authentication affects resistance to impersonation.
 
-The icon keeps the current page’s result until Chrome commits a new document. A download, a cancelled navigation or an HTTP 204 or 205 response can leave the page in place. With **Auto-monitor** on, the extension continues tracking that page’s requests. Frames and workers created by the current page while it waits for a new one stay in the current page’s traffic list.
+The icon keeps the current page’s result until Chrome commits a new document. A download, a cancelled navigation or an HTTP 204 or 205 response can leave the page in place. With **Auto-monitor** on, the extension continues tracking that page’s requests. Frames and workers created by the current page while it waits for a new one stay in the current page’s traffic list. If a network error replaces the document, the toolbar clears the earlier result and shows four yellow cells.
 
 When Chrome restores a document with Back or Forward, **Observation before history restore** shows its previous four results and original time if available. Select **Reload and inspect without cache** for a fresh observation.
 

@@ -196,6 +196,16 @@ export class Page {
   }
 
   reset(loader = '', time = Date.now()) { this.replace(loader,time,false) }
+  errorDocument(documentId:string) {
+    this.reset()
+    // Give the error document its own generation. The next request must
+    // never inherit this document ID when it supplies a new loader.
+    this.active.confirmed = true
+    this.active.confirmedAt = Date.now()
+    this.active.documentId = documentId
+    this.snapshot.issue = 'failed'
+    this.update()
+  }
   beginInspection() { this.replace('',Date.now(),true) }
 
   // A successful tabs.reload call does not mean a request was sent. Only

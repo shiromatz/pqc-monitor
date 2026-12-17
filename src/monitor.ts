@@ -209,6 +209,11 @@ chrome.tabs.onCreated.addListener(t => void ready.then(() => targetTab(t)))
 chrome.tabs.onUpdated.addListener((id,change,t) => {
   if (change.status === 'complete' && sessions.slots.get(id)?.deferredExternal)
     void reconnectExternal(id).catch(() => {})
+  if (change.status === 'complete') {
+    const slot = sessions.slots.get(id)
+    if (slot?.retained || slot?.problem || slot?.page.snapshot.issue === 'failed')
+      void checkErrorDocument(id)
+  }
   if (change.url !== undefined || change.discarded !== undefined || change.status === 'loading')
     void ready.then(() => targetTab(t))
 })
@@ -265,7 +270,19 @@ async function stillOnPrevious(id:number, page:Page) {
     !tab.pendingUrl && !!frame && frame.id === page.root && frame.loaderId === page.priorLoader
 }
 
+async function checkErrorDocument(id:number, expected?:string) {
+  const slot = sessions.slots.get(id)
+  if (!slot) return
+  const epoch = slot.page.epoch
+  const frame = await chrome.webNavigation.getFrame({tabId:id,frameId:0}).catch(()=>null)
+  if (sessions.slots.get(id) !== slot || slot.page.epoch !== epoch || !frame?.errorOccurred ||
+      frame.documentLifecycle !== 'active' || (expected && expected !== frame.documentId)) return
+  sessions.errorDocument(id,frame.documentId)
+}
+
 chrome.webNavigation.onErrorOccurred.addListener(d => {
+  if (d.frameId === 0 && d.documentLifecycle === 'active' && d.error !== 'net::ERR_ABORTED')
+    void checkErrorDocument(d.tabId,d.documentId)
   if (d.frameId === 0 && d.error === 'net::ERR_ABORTED' && sessions.slots.get(d.tabId)?.deferredExternal)
     void reconnectExternal(d.tabId).catch(() => {})
   const page = current(d.tabId)
@@ -276,7 +293,7 @@ chrome.webNavigation.onErrorOccurred.addListener(d => {
     void stillOnPrevious(d.tabId,page).then(same => {
       if (same) page.failedNavigation()
     }).catch(() => {})
-  } else if (!page.documentId) page.failedNavigation()
+  } else if (!page.documentId && !sessions.slots.get(d.tabId)?.retained) page.failedNavigation()
 })
 
 // Chrome reports a disabled feature outside JS. Only request it in test builds.

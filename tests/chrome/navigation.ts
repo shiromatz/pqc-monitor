@@ -292,6 +292,46 @@ test('repeated external frames stop at three retries until another document comm
   await until('fresh retry budget',async()=>await worker('trace.attempts===5') && await attached())
 })
 
+test('error documents clear retained results and repaint after reconnect or while detached',async t=>{
+  const {id,go,evaluate,read,control,attached} = await start(t)
+  for (const detached of [false,true]) {
+    const before = await go(detached?'/late-embed':'/external')
+    const action = detached ? "window.dispatchEvent(new Event('embed'))" : externalFrame
+    await evaluate('setTimeout(()=>{'+action+'},0);true')
+    await until('previous result after disconnect',async()=>{
+      const d = await read()
+      return d.retained && d.main?.at===before.main?.at && await attached()!==detached
+    })
+    for (const path of ['/204','/download']) {
+      const error = await control(`new Promise(resolve=>{
+        const url='${before.main?.origin}${path}'
+        function done(e) {
+          if(e.tabId!==${id} || e.url!==url) return
+          chrome.webNavigation.onErrorOccurred.removeListener(done)
+          resolve(e.error)
+        }
+        chrome.webNavigation.onErrorOccurred.addListener(done)
+        chrome.tabs.update(${id},{url})
+      })`)
+      assert.equal(error,'net::ERR_ABORTED')
+      const unchanged = await read()
+      assert.equal(unchanged.main?.at,before.main?.at)
+      assert.equal(unchanged.issue,detached?'disconnected':undefined)
+    }
+    // The fixture maps all non-fixture hosts to ~NOTFOUND.
+    await control(`chrome.tabs.update(${id},{url:'https://missing.invalid/'}).then(()=>true)`)
+    await until('active error page',()=>control(`chrome.webNavigation.getFrame({tabId:${id},frameId:0})
+      .then(f=>f?.errorOccurred && f.url.startsWith('https://missing.invalid/'))`))
+    await until('four yellow cells in the toolbar title',()=>control(`chrome.action.getTitle({tabId:${id}})
+      .then(title=>title===chrome.i18n.getMessage('gridTitle',Array(4).fill(chrome.i18n.getMessage('celly'))))`))
+    const failed = await read()
+    assert.equal(failed.main,undefined)
+    assert.equal(failed.issue,detached?'disconnected':'failed')
+    await until('previous summary removed',()=>control(`chrome.storage.session.get('summary.${id}')
+      .then(s=>!s['summary.${id}'])`))
+  }
+})
+
 test('external links retain the document and reconnect before the next response',async t=>{
   const fixture = await start(t)
   const {id,worker,control,read,go,attached,evaluate,waitForTitle} = fixture

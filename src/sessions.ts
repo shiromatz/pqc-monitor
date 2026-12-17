@@ -123,6 +123,26 @@ export class Sessions {
     else if (!slot.problem) slot.page.beforeNavigate(time)
   }
 
+  // Chrome can replace a tab with an error document and clear its action
+  // overrides without sending webNavigation.onCommitted.
+  errorDocument(id:number, documentId:string) {
+    const slot = this.slots.get(id)
+    if (!slot || slot.retained?.documentId === documentId) return
+    if (slot.tab.documentId !== documentId) {
+      slot.tab.documentId = documentId
+      slot.tab.immediate = 0
+      slot.deferredExternal = false
+      slot.reconnected = false
+      if (slot.retained) slot.tab.history.remember(slot.retained.documentId,slot.retained.main)
+      slot.retained = undefined
+      const clear = this.driver.saveSummary
+      if (clear) void this.serial(id,() => clear(id))
+      slot.page.errorDocument(documentId)
+      if (slot.once) slot.problem = 'failed'
+    }
+    this.repaint(id)
+  }
+
   // The CDP result and webNavigation commit may arrive in either order.
   committed(id:number, documentId:string) {
     const slot = this.slots.get(id)
