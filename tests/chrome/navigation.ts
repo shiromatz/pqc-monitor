@@ -437,6 +437,25 @@ test('stop and manual mode detach during a held reconnect and never restore stal
   }
 })
 
+test('a popup with no previous result is usable before a held response',async t=>{
+  const {site,read,update,control,attach,attached,observed} = await start(t)
+  await read({manual:true})
+  await update('/held')
+  try {
+    await until('held without a debugger',async()=>site.waiting && !await attached())
+    const switched = await read({manual:false})
+    assert.equal(switched.main,undefined)
+    assert.equal(switched.pending,true)
+    await control("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(()=>true)")
+    const popup = await attach('page','/popup.html')
+    await until('checking with active stop button',()=>popup(`document.readyState==='complete' && !!document.body &&
+      document.body.textContent.includes(chrome.i18n.getMessage('checking')) &&
+      [...document.querySelectorAll('button')].some(b=>b.textContent===chrome.i18n.getMessage('stop')&&!b.disabled)`))
+    assert.ok(site.waiting)
+  } finally { site.release() }
+  assert.equal((await observed()).main?.context.secure,true)
+})
+
 test('four early reattachments awaiting responses leave room for a fifth tab',async t=>{
   const {id,site,control,worker,go} = await start(t)
   await go('/first')

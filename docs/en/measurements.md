@@ -72,6 +72,22 @@ With setup running separately, stopping and switching to manual mode both detach
 
 Before implementation, four fresh profiles of 25 new tabs each on `5385cd4` yielded 2, 38 and 97 main TLS responses per 100 tabs at nominal server delays of 0, 12 and 20 ms. Certificate estimates numbered 0, 28 and 89 respectively. These loopback rates depend on scheduling.
 
+### Monitoring controls and new tabs on 2026-12-17
+
+With an HTTPS response held, the popup showed a pending check and an enabled Stop button without a previous result. On Chrome 159, `Target.getTargetInfo` succeeded for the extension's own tab, including when another extension was attached. It failed with only the other extension or only a separate CDP client attached. Chrome 144 also distinguished an owned session from a separate client.
+
+We resumed monitoring with 50 tabs already open on loopback HTTPS pages. In one run the selected tab returned in 168 ms. All 50 attachments, 200 setup commands and 50 ownership writes completed in about 1.7 seconds with no errors. At most four attachments ran concurrently. Stopping left no attachments or ownership records.
+
+We alternated `5385cd4` and the Phase 24 build on Chrome 159. Each batch used a fresh profile. We interleaved three nominal server delays within each batch. Each cell shows TLS responses and classical certificate estimates out of 100 new tabs. The server received exactly one main request per tab.
+
+| Server delay | Previous build | Final Phase 24 build |
+| --- | ---: | ---: |
+| 0 ms | 5 / 0 | 6 / 1 |
+| 12 ms | 77 / 73 | 82 / 70 |
+| 20 ms | 100 / 99 | 100 / 98 |
+
+An initial implementation waited for the child subscription before using the frame tree. At 12 ms, estimates fell from 50 to 33 in the first comparison (25 tabs per delay per profile) and from 68 to 54 in a repeat (10 per delay). Traces included responses arriving between the frame-tree reply and the child subscription, with no certificate read. The final comparison used 10 tabs per delay per profile after applying the frame tree immediately. The remaining differences were small compared with the variation between runs. Immediate loopback responses still commonly arrived before attachment. These samples do not predict public-site rates.
+
 ### Certificate recovery and public sites on 2026-12-17
 
 We compared `4a750f0` with the recovery build in separate fresh profiles on headless Chrome for Testing 159.0.8154.107 for Windows. We opened the same 20 public homepages in the same order. The table counts main documents with a classical certificate estimate out of 20 per condition.
