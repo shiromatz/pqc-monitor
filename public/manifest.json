@@ -12,7 +12,7 @@
     "16": "icons/neutral-16.png",
     "32": "icons/neutral-32.png",
     "48": "icons/neutral-48.png",
-    "128": "icons/neutral-128.png"
+    "128": "icons/store-128.png"
   },
   "action": {
     "default_title": "__MSG_neutral__",

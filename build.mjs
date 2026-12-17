@@ -27,6 +27,17 @@ async function render(key, artwork) {
 
 await rm('dist', { recursive: true, force: true })
 await cp('public', 'dist', { recursive: true })
+await cp('LICENSE','dist/LICENSE')
+
+// Include the upstream text verbatim, including notices esbuild does not retain.
+const bundled = ['@peculiar/asn1-rsa','@peculiar/asn1-schema','@peculiar/asn1-x509','@peculiar/utils','asn1js']
+const notices = await Promise.all(bundled.map(async name => {
+  const path = 'node_modules/'+name+'/'
+  const {version} = JSON.parse(await readFile(path+'package.json','utf8'))
+  return name+' '+version+'\n\n'+await readFile(path+'LICENSE','utf8')
+}))
+await writeFile('dist/THIRD_PARTY_NOTICES.txt',notices.join('\n\n'))
+
 const securityInfo = process.argv.includes('--security-info')
 if (securityInfo) {
   const manifest = JSON.parse(await readFile('public/manifest.json','utf8'))

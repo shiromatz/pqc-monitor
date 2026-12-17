@@ -6,6 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Ship the project license and the five bundled packages’ notices. Use a separately padded 128 px store icon without changing the toolbar grids.
+
 - Show localized data handling and separate choices for one-time and automatic checks. Reopen the explanation, change optional site access or withdraw from the popup.
 
 - Require a current, explicit choice before browsing activity is processed. Keep manual inspections scoped to selected tabs and distinguish pausing from withdrawing consent.
