@@ -236,7 +236,8 @@ function draw(data: Model, main: DocumentFragment) {
     busy && !item ? 'checking' : !item ? 'notCaptured' :
     allEstimated ? 'allEstimated' : title)))
   if (!inactive && !data.running && item)
-    info.append(el('p',msg(data.retained ? (canReconnect(data.issue) ? 'disconnectedResult' : 'reconnectedResult') :
+    info.append(el('p',msg(data.manual && data.issue ? 'recheckFailed' :
+      data.retained ? (canReconnect(data.issue) ? 'disconnectedResult' : 'reconnectedResult') :
       data.restored ? 'historyResult' : data.manual ? 'inspected' : 'monitoring')))
   if (item) info.append(el('p',msg('observed',date.format(item.at))))
   hero.append(img,info)

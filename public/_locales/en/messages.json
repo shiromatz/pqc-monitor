@@ -104,6 +104,9 @@
   "conflict": {
     "message": "Chrome could not start monitoring this tab. If DevTools or another debugger is blocking the connection, close it and try again."
   },
+  "recheckFailed": {
+    "message": "Recheck failed · Showing previous result"
+  },
   "disconnectedResult": {
     "message": "Disconnected · Previous observation"
   },

@@ -27,6 +27,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Show failed one-time rechecks alongside the previous assessment only while the original document is still active.
+
 - Clear stale assessments and repaint the toolbar when Chrome replaces a page with an error document.
 
 - Retry after an in-flight navigation commits and limit immediate external-link reconnections to three per document.

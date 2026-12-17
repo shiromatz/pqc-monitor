@@ -89,7 +89,7 @@ Expand **Other observed traffic** for redirects, frames, and resources. Response
 
 **Auto-monitor** watches eligible tabs and stays connected after a check. If Chrome asks whether to leave the page and you cancel, the previous result stays visible. You can inspect again without navigating away.
 
-Turn **Auto-monitor** off to disconnect the debuggers. You can still check the current tab on demand. The debugger disconnects after the main check, on failure or after 15 seconds of active time. The leave prompt pauses the timer. Cancelling disconnects the debugger and restores the previous result or the idle state. Reopen the popup if it closed during navigation.
+Turn **Auto-monitor** off to disconnect the debuggers. You can still check the current tab on demand. The debugger disconnects after the main check, on failure or after 15 seconds of active time. The leave prompt pauses the timer. Cancelling disconnects the debugger and restores the previous result or the idle state. Reopen the popup if it closed during navigation. If a recheck fails while the same document remains open, the popup shows the error alongside the previous assessment and its original time. A later navigation clears that result.
 
 If Chrome stops the extension worker, reopening the popup restores a [session summary](architecture.md#data-handling) for the same document. It includes the four checks and observation time. Inspect again for certificate details, other traffic or NetLog matching. A new document, even at the same URL, clears the summary. So do changing the switch, stopping monitoring, closing the tab and restarting Chrome.
 

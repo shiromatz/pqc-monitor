@@ -1056,6 +1056,30 @@ test('only the main assessment survives restart, bound to the tab and committed 
   assert.equal(store.size,0)
 })
 
+test('failed rechecks cannot restore a different or unverifiable document',async()=>{
+  for (const current of ['different',undefined]) {
+    const p = page()
+    navigation(p)
+    p.commit(frame('b'))
+    const main = p.snapshot.main!
+    const saved = summarize('original',main)
+    let cleared = false
+    const s = new Sessions({
+      attach:async()=>{throw Error('busy')},detach:async()=>{},configure:async()=>{},icon:async()=>{},
+      save:async()=>{},activeDocument:async()=>current,saveSummary:async(_,summary)=>{cleared=!summary}
+    })
+    await s.set(true,true)
+    assert.ok(s.restore(1,main.origin,'original',saved))
+    await s.inspect(1,async()=>assert.fail('a failed attachment cannot reload'))
+    const slot = s.slots.get(1)!
+    await slot.recovering
+    assert.equal(slot.problem,'conflict')
+    assert.equal(slot.page.snapshot.main,undefined)
+    assert.equal(cleared,true)
+    p.finish()
+  }
+})
+
 test('on demand ignores other tabs and detaches after the main response, failure and timeout', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   const calls: string[] = []

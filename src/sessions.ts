@@ -11,6 +11,7 @@ export interface Driver {
   save(enabled: boolean, manual: boolean): Promise<void>
   saveSummary?(id:number, summary?:Summary): Promise<void>
   saveProblem?(id:number, problem?:ConnectionProblem): Promise<void>
+  activeDocument?(id:number):Promise<string | undefined>
 }
 type Retained = {documentId:string; main:Observation}
 const maxImmediate = 3
@@ -27,6 +28,8 @@ interface Slot {
   estimated?: boolean
   label?: string
   retained?: Retained
+  priorCheck?: Retained
+  recovering?: Promise<void>
   once?: 'running' | 'finished'
   summaryOnly?: boolean
   retryOnCommit?: boolean
@@ -59,7 +62,8 @@ export class Sessions {
   private async paint(id: number, slot: Slot) {
     if (this.slots.get(id) !== slot) return
     const main = slot.page.displayed.main ?? slot.retained?.main
-    const label = slot.retained ? slot.problem ? 'disconnectedResult' : 'reconnectedResult' :
+    const label = slot.once && slot.problem && main ? 'recheckFailed' :
+      slot.retained ? slot.problem ? 'disconnectedResult' : 'reconnectedResult' :
       slot.page.displayed.restored ? 'historyResult' : undefined
     const icon = !main && slot.once === 'finished' && !slot.problem ? 'neutral' : iconFor(main)
     const estimated = !!main?.axes.chain.estimated
@@ -135,6 +139,7 @@ export class Sessions {
       slot.reconnected = false
       if (slot.retained) slot.tab.history.remember(slot.retained.documentId,slot.retained.main)
       slot.retained = undefined
+      slot.priorCheck = undefined
       const clear = this.driver.saveSummary
       if (clear) void this.serial(id,() => clear(id))
       slot.page.errorDocument(documentId)
@@ -164,6 +169,7 @@ export class Sessions {
       return
     }
     slot.reconnected = false
+    if (slot.priorCheck?.documentId !== documentId) slot.priorCheck = undefined
     if (slot.once === 'running' && slot.page.displayedDocument.documentId !== documentId) {
       const clear = this.driver.saveSummary
       if (clear) void this.serial(id,() => clear(id))
@@ -180,17 +186,30 @@ export class Sessions {
   private finish(id:number, slot:Slot, issue?:string) {
     if (this.slots.get(id) !== slot || slot.once !== 'running') return
     slot.once = 'finished'
+    const prior = slot.priorCheck
+    slot.priorCheck = undefined
     clearTimeout(slot.deadline)
     slot.page.onReloadDialog = slot.page.onRollback = undefined
     if (issue) {
       slot.problem = issue
       slot.page.reset()
-      const clear = this.driver.saveSummary
-      if (clear) void this.serial(id,() => clear(id))
     }
     slot.page.finish()
     if (!issue) this.remember(id,slot)
     void this.serial(id,() => this.release(id,slot))
+    if (!issue) return
+    // A failed attach never reaches beginInspection. A timed-out reload may
+    // still commit later. In either case verify the original document first.
+    slot.recovering = this.serial(id,async()=>{
+      const documentId = prior && await this.driver.activeDocument?.(id).catch(()=>undefined)
+      if (this.slots.get(id) !== slot) return
+      if (prior && documentId === prior.documentId && (!slot.tab.documentId || slot.tab.documentId === documentId)) {
+        slot.page.documentId = documentId
+        slot.page.snapshot.main = prior.main
+        slot.summaryOnly = true
+        this.repaint(id)
+      } else await this.driver.saveSummary?.(id)
+    })
   }
 
   private startDeadline(id:number, slot:Slot) {
@@ -223,6 +242,11 @@ export class Sessions {
     const pending = this.watch(id,{once})
     const slot = this.slots.get(id)
     if (!slot) return
+    if (previous?.page.documentId && previous.page.snapshot.main) {
+      const {documentId} = previous.page
+      const main = previous.page.snapshot.main
+      slot.priorCheck = {documentId,main:fromSummary(summarize(documentId,main),main.origin)}
+    }
     if (once) this.startDeadline(id,slot)
     await pending
     if (this.slots.get(id) !== slot || !slot.owned || slot.problem || slot.once === 'finished' ||
@@ -244,7 +268,7 @@ export class Sessions {
     const epoch = slot.page.epoch
     try { await reload() } catch {
       if (this.slots.get(id) === slot && slot.page.epoch === epoch && !slot.page.snapshot.main) {
-        if (once && !previous) this.finish(id,slot,'failed')
+        if (once) this.finish(id,slot,'failed')
         else slot.page.failedNavigation()
       }
     }

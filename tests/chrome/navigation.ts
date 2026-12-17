@@ -35,7 +35,7 @@ async function start(t:TestContext) {
   const evaluate = (expression:string)=>command('Runtime.evaluate',{expression,userGesture:true,awaitPromise:true,returnByValue:true})
   await until('attached',attached)
   await until('ready',async()=>!(await read()).loading)
-  return {id,site,worker,control,read,attached,waitForTitle,update,observed,go,command,evaluate}
+  return {id,site,worker,control,read,attach,attached,waitForTitle,update,observed,go,command,evaluate}
 }
 
 test('earlier same-origin HTTP/1.1 connections permit only a matching classical server-key estimate',async t=>{
@@ -175,6 +175,55 @@ test('iframe and worker created during navigation stay with the displayed docume
       assert.equal(next.omitted,false)
     }
   }
+})
+
+test('failed manual rechecks preserve only the current document through conflict and timeout',async t=>{
+  const {id,site,control,go,read,observed,attach,attached} = await start(t)
+  await go('/recheck')
+  await read({manual:true})
+  await until('automatic detach',async()=>!await attached())
+  await read({inspect:true})
+  const first = await observed()
+  await until('one-time detach',async()=>!await attached())
+  const saved = ()=>control<{at:number;documentId:string}|null>(`chrome.storage.session.get('summary.${id}')
+    .then(s=>s['summary.${id}']??null)`)
+  const summary = await until('first saved assessment',saved)
+  const currentId = ()=>control(`chrome.webNavigation.getFrame({tabId:${id},frameId:0}).then(f=>f.documentId)`)
+  assert.equal(summary.at,first.main?.at)
+  const previous = async(d:Model,issue:string)=>{
+    assert.equal(d.issue,issue)
+    assert.equal(d.running,false)
+    assert.equal(d.main?.at,first.main?.at)
+    assert.deepEqual(d.main?.axes,first.main?.axes)
+    assert.equal(d.main?.connectionId,undefined)
+    assert.deepEqual(await saved(),summary)
+    assert.equal(await currentId(),summary.documentId)
+  }
+  await control(`chrome.debugger.attach({tabId:${id}},'1.3')`)
+  try {
+    await previous(await read({inspect:true}),'conflict')
+    assert.equal(await attached(),true)
+    await control("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(()=>true)")
+    const popup = await attach('page','/popup.html')
+    await until('previous result and conflict visible together',()=>popup(`document.readyState==='complete' &&
+      ['recheckFailed','conflict'].every(k=>document.body.textContent.includes(chrome.i18n.getMessage(k))) &&
+      document.querySelector('.inspect')?.disabled===false`))
+  } finally { await control(`chrome.debugger.detach({tabId:${id}})`) }
+  site.holdRecheck()
+  try {
+    const started = Date.now()
+    await read({inspect:true})
+    await until('pending recheck at server',async()=>site.waiting)
+    const timeout = await until('fifteen-second timeout',async()=>{
+      const d = await read()
+      return !d.running && !!d.issue && d
+    },21000)
+    assert.ok(Date.now()-started>=14900)
+    await previous(timeout,'inspectTimeout')
+    assert.equal(await attached(),false)
+  } finally { site.release() }
+  await until('late commit clears saved assessment',async()=>await currentId()!==summary.documentId && !await saved())
+  assert.equal((await read()).main,undefined)
 })
 
 test('manual inspections pause while deciding and restore the result or idle state on cancel',async t=>{

@@ -127,6 +127,10 @@ const sessions = new Sessions({
   },
   icon: setAction,
   saveSummary,
+  activeDocument: async tabId => {
+    const frame = await chrome.webNavigation.getFrame({tabId,frameId:0})
+    if (frame?.documentLifecycle === 'active' && site(frame.url)) return frame.documentId
+  },
   saveProblem: (id,problem) => problem ? chrome.storage.session.set({[String(id)]:problem}) :
     chrome.storage.session.remove(String(id)),
   save: (enabled,manual) => chrome.storage.local.set({enabled,manual})
@@ -427,6 +431,7 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
 })
 
 async function details(id: number) {
+  await sessions.slots.get(id)?.recovering
   const tab = await chrome.tabs.get(id)
   const origin = site(tab.url || tab.pendingUrl)
   if (sessions.enabled && !sessions.manual && !tab.incognito && !tab.discarded && origin)

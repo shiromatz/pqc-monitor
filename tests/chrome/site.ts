@@ -52,6 +52,7 @@ export async function startSite(dir:string) {
   const profile = join(dir,'profile')
   let image:ServerResponse|undefined
   let held:ServerResponse|undefined
+  let holdRecheck = false
   let repeated = false
   const targetRequests = {prefetched:0,direct:0}
   const {primary,alternate} = certificates(dir,profile)
@@ -63,7 +64,7 @@ export async function startSite(dir:string) {
       return res.writeHead(200,{'Cache-Control':'private, max-age=120','Content-Type':'text/html'})
         .end('<!doctype html><link rel="icon" href="data:,"><script>onpageshow=e=>window.persisted=e.persisted</script>')
     }
-    if (path === '/held') { held = res; return }
+    if (path === '/held' || (path === '/recheck' && holdRecheck)) { held = res; return }
     if (path === '/speculation') {
       return res.writeHead(200,{'Content-Type':'text/html'}).end(`<!doctype html>
         <link rel="icon" href="data:,">
@@ -116,12 +117,14 @@ export async function startSite(dir:string) {
   return {
     profile,origin:'https://fixture.invalid:'+address.port,targetRequests,
     get waiting() { return !!held },
+    holdRecheck() { holdRecheck = true },
     get repeated() { return repeated },
     changeCertificate() {
       server.setSecureContext({...alternate(),minVersion:'TLSv1.3'})
       server.closeIdleConnections()
     },
     release(status=200) {
+      holdRecheck = false
       held?.writeHead(status,{'Content-Type':'text/html'}).end('<!doctype html><link rel="icon" href="data:,">')
       held = undefined
     },
