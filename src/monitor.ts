@@ -61,9 +61,9 @@ const enableNetwork = (target:chrome.debugger.DebuggerSession) =>
 
 const autoAttach = {autoAttach:true, waitForDebuggerOnStart:false, flatten:true,
   filter:[{type:'iframe'},{type:'worker'},{type:'shared_worker'},{exclude:true}]}
-async function children(target: chrome.debugger.DebuggerSession, page: Page) {
+async function children(target: chrome.debugger.DebuggerSession, snapshot: Page['snapshot']) {
   try { await send(target,'Target.setAutoAttach',autoAttach) }
-  catch { page.snapshot.omitted = true }
+  catch { snapshot.omitted = true }
 }
 
 // PNGs load asynchronously. Keep the most recent action last across rapid
@@ -122,7 +122,7 @@ const sessions = new Sessions({
       if (epoch === page.epoch) page.commit(frame,false,true)
       else page.root = frame.id
     }
-    await children(target,page)
+    await children(target,page.displayed)
     await chrome.storage.session.set({[String(tabId)]:true})
   },
   icon: setAction,
@@ -346,11 +346,12 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       if (!session) page.dialogClosed(String(params.frameId),params.result === true)
       break
     case 'Target.attachedToTarget': {
-      const {sessionId} = params as unknown as Protocol.Target.AttachedToTargetEvent
-      page.children.add(sessionId)
+      const {sessionId,targetInfo} = params as unknown as Protocol.Target.AttachedToTargetEvent
+      const owner = page.attachChild(sessionId,session,targetInfo.type === 'iframe' ? targetInfo.targetId : undefined)
+      if (!owner) break
       const child = {tabId:s.tabId,sessionId}
-      void enableNetwork(child).then(() => children(child,page))
-        .catch(() => { page.snapshot.omitted = true })
+      void enableNetwork(child).then(() => children(child,owner))
+        .catch(() => { owner.omitted = true })
       break
     }
     case 'Target.detachedFromTarget':
@@ -378,7 +379,7 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
       break
     }
     case 'Page.frameAttached':
-      if (!session) page.frames.set(String(params.frameId),'')
+      if (!session) page.attachFrame(String(params.frameId),String(params.parentFrameId))
       break
     case 'Page.frameDetached':
       page.detachFrame(String(params.frameId))

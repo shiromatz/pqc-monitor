@@ -239,8 +239,8 @@ export class Page {
 
   commit(frame: Protocol.Page.Frame, restored = false, initial = false) {
     if (frame.parentId) {
-      const owner = this.previous?.frames.has(frame.id) ? this.previous : this.active
-      owner.commit(frame)
+      const owner = this.frameOwner(frame.id) ?? this.frameOwner(frame.parentId)
+      owner?.commit(frame)
       return
     }
     const start = this.earlyStart
@@ -294,6 +294,23 @@ export class Page {
     }
   }
 
+  private frameOwner(id:string) {
+    if (id === this.root) return this.displayedDocument
+    if (this.previous?.frames.has(id)) return this.previous
+    if (this.active.frames.has(id)) return this.active
+  }
+  attachFrame(id:string, parent:string) {
+    this.frameOwner(parent)?.frames.set(id,'')
+  }
+  attachChild(id:string, parentSession:string, frameId?:string) {
+    // The top-level session is shared while navigation is provisional.
+    // Nested sessions and out-of-process frames already have an owner.
+    const owner = parentSession ? this.previous?.children.has(parentSession) ? this.previous :
+      this.children.has(parentSession) ? this.active : undefined :
+      (frameId && this.frameOwner(frameId)) || this.displayedDocument
+    owner?.children.add(id)
+    return owner?.snapshot
+  }
   hasChild(id:string) { return this.children.has(id) || !!this.previous?.children.has(id) }
   detachChild(id:string) {
     this.children.delete(id)
@@ -332,7 +349,10 @@ export class Page {
   }
   response(session:string, p:Protocol.Network.ResponseReceivedEvent) {
     if (this.retired.has(p.loaderId)) return
-    const doc = this.owner(session,p.loaderId,p.frameId)
+    // A frame can detach after sending its request but before its response.
+    const key = identify(session,p.requestId)
+    const doc = this.previous?.pending.has(key) || this.active.pending.has(key)
+      ? this.requestOwner(key) : this.owner(session,p.loaderId,p.frameId)
     doc.readCertificates = this.readCertificates
     // Concurrent requests from the displayed page can still compete for
     // an origin lookup. Never borrow their TLS evidence for the new page.

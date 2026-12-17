@@ -23,6 +23,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Keep frames and workers created during a pending navigation in the originating document’s traffic list.
+
 - Pause the one-time inspection deadline for leave prompts. Cancelling detaches and restores the previous result or the idle state.
 
 - Keep the last assessment on debugger disconnect for the same document. Retry once after a detected external navigation.

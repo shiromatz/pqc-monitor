@@ -33,6 +33,48 @@ async function start(t:TestContext) {
   return {id,site,worker,control,read,attached,update,observed,go,command,evaluate}
 }
 
+test('iframe and worker created during navigation stay with the displayed document',async t=>{
+  const {site,worker,go,update,read,observed,evaluate} = await start(t)
+  await worker(`globalThis.childResponses=0
+    chrome.debugger.onEvent.addListener((s,m)=>{
+      if(s.sessionId && m==='Network.responseReceived') childResponses++
+    })`)
+  for (const status of [204,200]) {
+    const initial = await go('/old-'+status)
+    const before = await worker<number>('childResponses')
+    // Chrome can defer Runtime.evaluate on the tab while a navigation is
+    // outstanding. Schedule the old document's work before starting it.
+    await evaluate(`setTimeout(()=> {
+      const frame=document.createElement('iframe')
+      frame.src='/subframe'
+      document.body.append(frame)
+      const job=new Worker('/post.js')
+      job.onmessage=()=>job.terminate()
+      setTimeout(()=>job.postMessage(1),300)
+    },600);true`)
+    await update('/held')
+    await until('provisional request at server',async()=>site.waiting)
+    try {
+      assert.equal(await worker('childResponses'),before)
+      await until('worker response',()=>worker('childResponses>'+before))
+      await until('old page frame and worker traffic',async()=>{
+        const d = await read()
+        return d.main?.at===initial.main?.at && d.rows?.some(r=>r.item.role==='frame') &&
+          d.rows.some(r=>r.item.role==='resource')
+      })
+    } finally { site.release(status) }
+    if (status===204) {
+      const old = await observed()
+      assert.equal(old.main?.at,initial.main?.at)
+      assert.ok(old.rows?.some(r=>r.item.role==='frame'))
+    } else {
+      const next = await observed(initial.main?.at)
+      assert.deepEqual(next.rows,[])
+      assert.equal(next.omitted,false)
+    }
+  }
+})
+
 test('manual inspections pause while deciding and restore the result or idle state on cancel',async t=>{
   const {id,worker,control,go,read,observed,command,attached} = await start(t)
   await go('/edited')

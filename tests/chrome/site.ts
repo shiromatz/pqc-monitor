@@ -43,10 +43,12 @@ function certificates(dir:string,profile:string) {
 export async function startSite(dir:string) {
   const profile = join(dir,'profile')
   let image:ServerResponse|undefined
+  let held:ServerResponse|undefined
   const targetRequests = {prefetched:0,direct:0}
   const server = createServer({...certificates(dir,profile),minVersion:'TLSv1.3'},async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     const path = req.url
+    if (path === '/held') { held = res; return }
     if (path === '/speculation') {
       return res.writeHead(200,{'Content-Type':'text/html'}).end(`<!doctype html>
         <link rel="icon" href="data:,">
@@ -98,6 +100,11 @@ export async function startSite(dir:string) {
   if (!address || typeof address==='string') throw Error('Missing HTTPS listener')
   return {
     profile,origin:'https://fixture.invalid:'+address.port,targetRequests,
+    get waiting() { return !!held },
+    release(status=200) {
+      held?.writeHead(status,{'Content-Type':'text/html'}).end('<!doctype html><link rel="icon" href="data:,">')
+      held = undefined
+    },
     finishLoad() {
       image?.writeHead(204).end()
       image = undefined
