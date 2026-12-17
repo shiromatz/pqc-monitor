@@ -190,21 +190,34 @@ function siteControls(origin?:string) {
   const panel = disclosure(msg('siteChecks'),'site-access')
   const result = el('p')
   result.setAttribute('role','status')
-  panel.append(el('p',msg('siteInfo')))
+  const current = el('p')
+  panel.append(current,el('p',msg('siteInfo')))
+  const pattern = origin?.startsWith('https://') ? 'https://'+new URL(origin).hostname+'/*' : undefined
+  async function describe() {
+    const all = await chrome.permissions.contains({origins:['https://*/*']})
+    const allowed = pattern && await chrome.permissions.contains({origins:[pattern]})
+    current.textContent = msg(all ? 'allGranted' : allowed ? 'grantState' : 'noGrant')
+  }
+  panel.addEventListener('toggle',()=>{ if (panel.open) void describe().catch(()=>{}) })
   function button(key:string, host?:string) {
     const action = el('button',msg(key))
     action.addEventListener('click',async()=>{
       action.disabled = true
       try {
         const changed = host ? await chrome.permissions.request({origins:[host]}) :
-          await chrome.permissions.remove({origins:['https://*/*']})
+          await chrome.permissions.getAll().then(({origins})=>origins?.length ? chrome.permissions.remove({origins}) : false)
+        if (host && changed && !(await chrome.runtime.sendMessage({status:true})).scope) {
+          await chrome.permissions.remove({origins:[host]})
+          return
+        }
+        await describe()
         result.textContent = msg(changed ? 'nextCheck' : 'accessDenied')
       } catch { result.textContent = msg('accessDenied') }
       finally { action.disabled = false }
     })
     panel.append(action)
   }
-  if (origin?.startsWith('https://')) button('allowHost','https://'+new URL(origin).hostname+'/*')
+  if (pattern) button('allowHost',pattern)
   button('allowHttps','https://*/*')
   button('removeHttps')
   panel.append(result)
@@ -217,10 +230,12 @@ function draw(data: Model, main: DocumentFragment) {
   toggle.disabled = false
   if (welcome) {
     document.body.classList.add('welcome')
-    main.append(el('h1',msg('intro')), el('p',msg('welcomeText')),
+    main.append(el('h1',msg('intro')),el('p',msg(data.manual?'singleMode':'automatic'),'mode-label'),
+      el('p',msg('welcomeText')),
       el('h2',msg('mapTitle')),matrix(undefined,true),legend(),el('p',msg('layoutTip')),
       el('p',msg('warningBar'),'note alert'),el('p',msg('welcomePrivacy')))
-    if (!enabled) main.append(el('p',msg('stopped')))
+    if (enabled) main.append(siteControls())
+    else main.append(el('p',msg('stopped')))
     return
   }
   const controls = el('div','','line controls')
@@ -230,13 +245,12 @@ function draw(data: Model, main: DocumentFragment) {
     automatic.setAttribute('role','switch')
     automatic.setAttribute('aria-checked',String(!data.manual))
     automatic.addEventListener('click',() => {
-      if (data.scope==='manual') choose()
+      if (data.scope==='manual') choose(true)
       else void refresh({manual:!data.manual})
     })
     controls.append(automatic)
   }
   if (controls.childElementCount) main.append(controls)
-  if (enabled) main.append(siteControls(data.origin))
   const item = data.main
   const inactive = !enabled || data.issue === 'outside'
   const busy = data.running || data.pending
@@ -283,6 +297,7 @@ function draw(data: Model, main: DocumentFragment) {
     main.append(el('p',msg(data.issue ?? 'waiting'),'note'))
   if (item) main.append(lines(item,data.warning,data.pending))
   else main.append(matrix())
+  if (enabled) main.append(siteControls(data.origin))
   if (data.restored) main.append(el('p',msg('restored'),'note compact'))
   if (!data.issue && mtcTarget(item)) {
     const link = el('a',msg('logOpen'),'log-link')
@@ -337,7 +352,11 @@ function render(data:Model) {
   draw(data,next)
   const withdraw = el('button',msg('withdraw'),'withdraw')
   withdraw.addEventListener('click',()=>void decide({revoke:true}))
-  next.append(withdraw)
+  const review = el('button',msg('viewChoice'),'review')
+  review.addEventListener('click',()=>choose(true))
+  const actions = el('div','','consent-tools')
+  actions.append(review,withdraw)
+  next.append(actions)
   const scroll = window.scrollY
   const active = document.activeElement
   const selector = same && active && main.contains(active) ? controlSelector(active) : ''
@@ -438,6 +457,10 @@ async function logPage(tabId: number) {
   input.addEventListener('change',async () => {
     const file = input.files?.[0]
     if (!file) return
+    if (!input.isConnected || !await currentTarget().catch(()=>undefined)) {
+      output.replaceChildren(el('p',msg('logStale'),'note'))
+      return
+    }
     input.disabled = true
     output.replaceChildren(el('p',msg('logReading')))
     try {
@@ -460,43 +483,60 @@ async function logPage(tabId: number) {
   })
 }
 
-function choose() {
+function choose(review=false) {
+  updates.begin()
   clearTimeout(poll)
   updates.reset()
   acting = watchTab = false
   toggle.hidden = true
-  if (welcome) document.body.classList.add('welcome')
+  document.body.classList.toggle('setup',welcome)
+  document.body.classList.remove('welcome')
+  main.className='choice'
   const policy = el('a',msg('privacyLink'),'log-link')
   policy.href = 'https://github.com/shiromatz/pqc-monitor/blob/main/PRIVACY'+(locale==='ja'?'.ja':'')+'.md'
   policy.target = '_blank'
   policy.rel = 'noopener'
-  main.replaceChildren(el('h1',msg('consentTitle')),el('p',msg('consentData')),
-    el('p',msg('consentStore')),el('p',msg('warningBar'),'note alert'),policy)
+  const about=el('section','','about')
+  about.append(el('h1',msg('consentTitle')),el('p',msg('consentPurpose'),'purpose'),
+    el('h2',msg('consentLocal')),el('p',msg('consentData')),el('p',msg('consentStore')),
+    el('p',msg('noUpload'),'private'),policy)
+  const choices=el('section','','options')
+  choices.append(el('p',msg('warningBar'),'note alert'))
+  main.replaceChildren(about,choices)
   for (const mode of ['manual','automatic'] as const) {
     const button=el('button',msg(mode==='manual'?'consentManual':'consentAuto'),'agree-'+mode)
     button.addEventListener('click',()=>void decide({consent:mode}))
-    main.append(el('p',msg(mode==='manual'?'scopeManual':'scopeAuto')),button)
+    const card = el('section','','option')
+    card.append(el('h2',msg(mode==='manual'?'singleMode':'automatic')),
+      el('p',msg(mode==='manual'?'scopeManual':'scopeAuto')),button)
+    choices.append(card)
   }
-  const deny = el('button',msg('decline'),'decline')
-  deny.addEventListener('click',()=>window.close())
-  main.append(deny)
+  const deny = el('button',msg(review?'cancelChoice':'decline'),'decline')
+  deny.addEventListener('click',()=>review ? void resumeView() : window.close())
+  choices.append(deny)
+  window.scrollTo(0,0)
 }
 
 async function decide(change:object) {
   if (acting) return
   acting = true
   clearTimeout(poll)
+  updates.begin()
   try {
     const state:Model = await chrome.runtime.sendMessage(change)
     if (state.issue==='failed') throw Error()
     await start(state)
   } catch {
-    main.replaceChildren(el('p',msg('failed'),'note alert'))
+    main.replaceChildren(el('p',msg('decisionFailed'),'note alert'))
   } finally { acting = false }
 }
 
 async function start(state:Model) {
+  clearTimeout(poll)
+  updates.begin()
   updates.reset()
+  main.className=''
+  document.body.classList.remove('setup')
   acting = false
   if (!state.scope) return choose()
   toggle.hidden = false
@@ -518,4 +558,19 @@ chrome.tabs.onUpdated.addListener((tabId,change) => {
     poll = setTimeout(() => void refresh(),150)
   }
 })
-await start(await chrome.runtime.sendMessage({status:true}))
+async function resumeView() {
+  await start(await chrome.runtime.sendMessage({status:true}))
+}
+
+// A second extension page can withdraw consent while a report is open.
+chrome.storage.onChanged.addListener((changes,area)=>{
+  if (area!=='local') return
+  if (changes.scope && !changes.scope.newValue) {
+    main.replaceChildren()
+    choose()
+  } else if (changes.enabled?.newValue===false && !acting) {
+    main.replaceChildren()
+    void resumeView()
+  }
+})
+await resumeView()

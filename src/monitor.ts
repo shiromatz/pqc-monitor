@@ -280,7 +280,7 @@ async function scan(priority?: number) {
         if (!live() || sessions.slots.has(t.id)) return
       }
     }
-    if ( !t.discarded && site(t.pendingUrl || t.url)) {
+    if (!t.discarded && site(t.pendingUrl || t.url)) {
       const watching = sessions.watch(t.id,{recover:owned,background:t.id !== priority,retry:activeRetry})
       if (t.id === priority) await watching
     } else {

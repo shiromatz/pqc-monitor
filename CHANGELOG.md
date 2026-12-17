@@ -6,6 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Show localized data handling and separate choices for one-time and automatic checks. Reopen the explanation, change optional site access or withdraw from the popup.
+
 - Require a current, explicit choice before browsing activity is processed. Keep manual inspections scoped to selected tabs and distinguish pausing from withdrawing consent.
 
 - Offer per-host or all-site HTTPS access for certificate lookups and manual reload aids. The standard build can observe other TLS fields without a host grant.
