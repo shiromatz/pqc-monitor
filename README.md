@@ -4,6 +4,10 @@
 
 PQC monitor is a Manifest V3 extension for desktop Chrome. It shows which parts of the TLS connection that delivered the current page use post-quantum cryptography. It reads Chrome's observations locally, without opening a second connection to the site.
 
+**Before you install.** Choose one-time checks or **Auto-monitor** before monitoring begins. Auto-monitor covers eligible background tabs as well. The extension processes URLs (including query strings), timing, TLS and certificate information locally. Chrome shows a debugging banner while connected. Review the [permissions](docs/en/installation.md#review-permissions) and [privacy policy](PRIVACY.md).
+
+The icon covers the connection that delivered the main page. Other traffic appears separately. The icon cannot guarantee the safety of the entire site. See [what the result covers](docs/en/faq.md#does-the-result-cover-the-entire-website).
+
 ## Read the toolbar icon
 
 Each cell answers a different question about the main document. Hover over the icon to read the four results, or open the popup to see algorithm names and the time of the observation.
@@ -34,7 +38,7 @@ npm run build
 
 Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**, and choose `dist/`. Pin **PQC monitor** and reload an HTTPS page.
 
-Monitoring starts in regular windows. Chrome shows a debugging banner while the extension is attached. Use **Reload and inspect without cache** to check the current tab. Turn off **Auto-monitor** to connect only during a check. **Stop monitoring** disconnects all tabs and pauses both kinds of checks. Select any check name for an explanation. The popup uses Japanese when Chrome's UI language is Japanese and English otherwise.
+Choose a mode on the welcome page or from the toolbar. **Not now** leaves monitoring off. For certificate estimates, expand **Optional HTTPS checks**, allow this host or all HTTPS sites, and inspect again. Save edits before **Reload and inspect without cache**. **Stop monitoring** pauses checks. **Withdraw consent** also removes the choice and optional site grants.
 
 After a one-time check, the four results remain available for that document even if Chrome stops the extension worker. See [data handling](docs/en/architecture.md#data-handling) for what the session summary contains and when it is cleared.
 
@@ -49,6 +53,12 @@ English is the authoritative version. Each guide links to its Japanese translati
 | [Architecture](docs/en/architecture.md) | Event matching, assessment rules, and data handling |
 | [Measurements and test coverage](docs/en/measurements.md) | Chrome 144 and 159 results, past measurements, and remaining gaps |
 | [FAQ](docs/en/faq.md) | Missing data, certificate estimates, and troubleshooting |
+
+## Support
+
+For questions, bug reports and feature requests, search [GitHub Issues](https://github.com/shiromatz/pqc-monitor/issues) or open an issue in English or Japanese. Posting requires a GitHub account. We do not provide individual support by email.
+
+Issues are public. Keep browsing history, raw network logs and credentials out of posts. Follow the [security policy](SECURITY.md) to report a suspected vulnerability privately.
 
 ## Project
 

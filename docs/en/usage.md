@@ -2,6 +2,12 @@
 
 [PQC monitor](../../README.md) · **English** · [日本語](../ja/usage.md)
 
+Choose **Agree to one-time checks** to inspect a selected tab only when you request it, or **Agree and start monitoring** to include all eligible regular tabs, including background tabs. **Not now** leaves monitoring off. Reopen the toolbar popup to choose later. See [permissions](installation.md#review-permissions) and the [privacy policy](../../PRIVACY.md).
+
+For certificate estimates, open **Optional HTTPS checks** and choose **Allow this host** or **Allow all HTTPS sites**. Approve Chrome’s prompt and inspect again. **Remove HTTPS access** removes those grants. The debugger can still observe other TLS fields.
+
+**Save edits before using the inspection button.** Chrome requests the page and its resources again. Reloading a page reached through a form submission may resend the form.
+
 ## Inspect a page
 
 Open an HTTPS page in a regular window. Hover over the pinned **PQC monitor** icon for a text summary. Click it to see the origin, the time of the main response, and the algorithms Chrome reported. Expand **Assessment details** to see why each cell received its result.
@@ -57,6 +63,8 @@ A standalone ML-KEM group reported for TLS 1.3 or QUIC appears as **Post-quantum
 
 ## Compare certificate evidence
 
+The standard build uses certificate readings for the origin and labels qualifying paths **Estimated**. The **Matched certificates** and fingerprint-based **High-confidence path estimate** cases below require response-specific data available only in a supported [test build](installation.md).
+
 - **Matched certificates** come from a matching HTTPS response. If Chrome supplies only the SHA-256 fingerprint, the extension can recover the server key from a matching certificate. A confirmed classical server key turns the certificate cell red.
 - **Path estimate from matching attributes** means two snapshots agreed in order, adjacent issuer and subject names matched, and the leaf attributes agreed with the response.
 - **High-confidence path estimate** additionally requires a matching SHA-256 fingerprint from the response. The fingerprint identifies the leaf only.
@@ -102,7 +110,7 @@ With **Auto-monitor** on, the monitor can wait longer than 30 seconds for the ma
 
 If monitoring disconnects, the same document keeps its previous assessment and time. **Auto-monitor** tries to reconnect after external links, even while a page is loading. It can retry when a navigation starts and fall back to the new document commit. Reconnection leaves the page open. If the first response was missed, select **Reload and inspect without cache**. When **Reconnect this tab** succeeds, the monitor can retry three times in 60 seconds and once more on navigation. [See possible causes and limits](faq.md).
 
-**Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. Automatic monitoring does not reload tabs.
+**Stop monitoring** detaches the extension from all tabs. If Chrome sends `canceled_by_user` when the debugging banner is dismissed, monitoring also stops. Select **Resume monitoring** and reload the page to capture a new response. Automatic monitoring does not reload tabs. **Review consent** lets you revisit the disclosure. **Withdraw consent** clears your choices and optional HTTPS grants. Turning on automatic monitoring after a manual-only choice requires agreement to the broader scope.
 
 The interface follows [Chrome's UI language](https://developer.chrome.com/docs/extensions/reference/api/i18n). Japanese locales use Japanese. Other locales use English. Restart Chrome if prompted after a language change.
 

@@ -4,6 +4,23 @@
 
 For the assessment rules, see [Architecture](architecture.md). The [Chrome observations](#chrome-observations) below record earlier measurements and the browser versions used.
 
+## First responses and store build on 2026-12-17
+
+We opened 20 new tabs per delay in each browser with a running worker and a local TLS 1.3 fixture. Each cell counts TLS observations / estimated certificates. The baseline is `0523e65` with required HTTPS access. The middle column uses the optional-access implementation. The last uses the release candidate after choosing automatic monitoring. Both later runs use host grants in the temporary fixture manifest. A chain estimate is counted only when the chain axis is marked estimated.
+
+| Chrome | Delay | Baseline | Phase 38 | After consent |
+| --- | ---: | ---: | ---: | ---: |
+| 144 | 0, 12 or 20 ms (each) | 0 / 0 | 0 / 0 | 0 / 0 |
+| 144 | 50 ms | 20 / 17 | 20 / 20 | 18 / 16 |
+| 159 | 0 ms | 0 / 0 | 0 / 0 | 0 / 0 |
+| 159 | 12 ms | 11 / 4 | 20 / 19 | 14 / 10 |
+| 159 | 20 ms | 19 / 15 | 20 / 20 | 20 / 20 |
+| 159 | 50 ms | 20 / 20 | 20 / 20 | 20 / 20 |
+
+We repeated the 50 ms case on Chrome 144 in baseline, candidate, candidate, baseline order with 20 tabs per block. Both observed TLS on 40 of 40 tabs. The baseline estimated 38 chains and the candidate 40. The initial drop did not recur. These small timing-sensitive samples do not establish a general speedup. Both versions missed immediate responses.
+
+Both browsers loaded the two license files from the build and decoded the 128 px icon with 16 transparent pixels per edge. Choosing **Not now** closed setup and left the test page detached. The [store screenshots](publication.md#asset-inventory) use Chrome 159 in English and Japanese.
+
 ## Consent on 2026-12-17
 
 With the old build, a fresh installation attached to the local page before a choice. On Chrome for Testing 144 and 159 the new build made no monitored worker calls (`tabs.get/query`, `debugger.getTargets/attach`, `webNavigation.getFrame`, `storage.session.get`) during test navigations before a choice, in unrelated tabs in manual mode, while stopped or after withdrawal. An ordinary mode switch could not expand a manual-only choice. The test also observed detachment and empty settings, session storage and alarms after withdrawal. It counts API calls after startup, not event deliveries.
@@ -14,11 +31,11 @@ Chrome for Testing 144 and 159 loaded the standard build without host access. A 
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 71 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 72 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
-The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and runs both browser tests in the required `test` job. On 2026-12-17 the local runs passed one test on Chrome 144 and 41 on Chrome 159, including the parent test as counted by Node.js. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
+The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and runs both browser tests in the required `test` job. Including the two distribution tests for optional access and consent, the suites contain 3 Chrome 144 tests and 43 Chrome 159 tests, counting the parent test as Node.js does. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
 
 On Windows, the [minimum-version test](../../tests/chrome/minimum.ts) loaded the extension in headless Chrome for Testing 144.0.7559.133. A local TLS 1.3 page negotiated `X25519MLKEM768`, `AES_256_GCM` and an ECDSA P-256 SHA-256 handshake signature. The certificate chain was estimated classical. The popup showed two green cells above two red cells. This CI test covers startup and a basic assessment on Chrome 144. The additional Chrome 144 results below come from separate local runs.
 

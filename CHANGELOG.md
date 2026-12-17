@@ -6,6 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Provide the privacy policy, localized publishing guide, store text and four screenshots per language. Document the permission and timing comparisons.
+
 - Ship the project license and the five bundled packages’ notices. Use a separately padded 128 px store icon without changing the toolbar grids.
 
 - Show localized data handling and separate choices for one-time and automatic checks. Reopen the explanation, change optional site access or withdraw from the popup.

@@ -30,11 +30,13 @@ When Chrome returns two empty lists after an early reconnect, a recent estimate 
 
 Even a site icon can use a second connection to the same origin. If its response arrives during certificate capture, the popup may report a connection ID conflict. The [inspection button](usage.md) can briefly delay a request for `/favicon.ico` to reduce this risk. Other resources or a slow certificate lookup can still cause conflicts. The other three checks can still use TLS details from the main response. A conflict alone does not mean Chrome rejected the certificate.
 
-If no certificates appear, check the extension's site access in `chrome://extensions/`. Some Chrome builds restrict the response-specific certificate API even with permission. The [Chrome observations](measurements.md#chrome-observations) describe what was available in the tested build.
+Expand **Optional HTTPS checks**, allow the current host or all HTTPS sites, then inspect again. Without a grant, TLS metadata can still be available. The standard build compares certificate readings for an origin. Granting access does not identify the exact path Chrome verified for a response. Only the [test build](installation.md) requests additional response-specific information.
 
 ## Can all four cells turn green?
 
-Yes. Chrome for Testing 159 showed four green cells in the [private TLS test](measurements.md#chrome-observations). The certificate cell was marked **Estimated**. The four cells describe algorithms. Confirmed server authentication separately requires the verified path and a published TLS specification for the signature scheme.
+Yes. Chrome for Testing 159 showed four green cells in the [private TLS test](measurements.md#chrome-observations). The certificate cell was marked **Estimated**. The four cells describe algorithms. Confirming server authentication also requires the verified path and a published TLS specification for the signature scheme.
+
+The standard build cannot identify the verified path, so the separate server authentication and overall verdicts cannot turn green.
 
 ## Why is key exchange green while authentication is red?
 
@@ -48,7 +50,7 @@ With **Auto-monitor** off, the gray icon can mean the tab is waiting for a check
 
 ## Why is there a debugging banner?
 
-The extension uses Chrome's debugger API to observe TLS details. Chrome controls the warning and the extension leaves it visible. **Stop monitoring** disconnects all tabs. If you dismiss the banner, check the monitoring state in the popup. Turn off **Auto-monitor** to limit the connection to a single inspection. An older extension error mentioning `ExtraInfoSpec.securityInfo` is separate. Reload the [standard build](installation.md) to stop the restricted registration.
+The extension uses Chrome's debugger API to observe TLS details. Chrome controls the warning and the extension leaves it visible. **Stop monitoring** disconnects all tabs. If you dismiss the banner, check the monitoring state in the popup. Turn off **Auto-monitor** to limit the connection to a single inspection.
 
 ## Does the result cover the entire website?
 
@@ -61,5 +63,17 @@ Client authentication, delegated credentials, the origin of pre-shared keys, and
 Yes, when the extension receives a supported proof in the certificate bytes. It reports malformed or unsupported proofs separately. An MTC can contain a classical server key, and the proof alone cannot identify which cosignatures Chrome accepted. See [MTC recognition and limits](architecture.md#merkle-tree-certificates).
 
 For the main page, use the [NetLog report](usage.md#netlog) to identify the mirror Chrome accepted. A valid cosignature can come from the same operator as the CA and fail the independence requirement. The report needs a log of the original verification. Simply reloading an existing connection may reuse a cached result.
+
+## What remains when I stop monitoring?
+
+**Stop monitoring** ends checks, disconnects the debugger and clears session results and retries. Your consent and settings remain. While stopped, the extension ignores URLs in tab events. **Withdraw consent** removes the preferences and optional site grants. Delete any NetLog file yourself. See [storage and deletion](../../PRIVACY.md).
+
+## Where can I ask questions or report bugs?
+
+Search [GitHub Issues](https://github.com/shiromatz/pqc-monitor/issues) or post questions, bugs or feature requests in English or Japanese. Posting requires a GitHub account. We do not provide individual support by email. Issues are public. Omit browsing history, raw network logs, private URLs and credentials.
+
+## Private vulnerability reports
+
+Follow the [security policy](../../SECURITY.md), sign in to GitHub and use the [private report form](https://github.com/shiromatz/pqc-monitor/security/advisories/new). If unavailable, ask only for a private security contact in Issues. Keep details, reproduction steps and screenshots private until you have a secure channel.
 
 [Installation](installation.md) · [Usage](usage.md) · [Architecture](architecture.md) · [Measurements and test coverage](measurements.md)

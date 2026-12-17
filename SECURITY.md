@@ -1,10 +1,12 @@
 # Security policy
 
+[日本語の非公開報告手順](docs/ja/faq.md#脆弱性の非公開報告)
+
 ## Report a vulnerability privately
 
 **Keep vulnerability details out of public issues, pull requests, and comments.** This includes reproduction steps, affected sites, browser traces, and screenshots.
 
-1. Visit the [repository security page](https://github.com/shiromatz/pqc-monitor/security). If GitHub offers **Report a vulnerability**, use that private form.
+1. Sign in to GitHub and use [Report a vulnerability](https://github.com/shiromatz/pqc-monitor/security/advisories/new) to send a private report.
 2. If the form is unavailable, [open an issue](https://github.com/shiromatz/pqc-monitor/issues/new) asking only for a private security contact. A suitable message is “How can I contact the maintainer privately about a security concern?”
 3. Wait for a private channel before sharing details. Include the affected version or commit, Chrome version, operating system, impact, and a minimal reproduction using test data.
 
