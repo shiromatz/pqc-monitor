@@ -35,6 +35,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Changed
 
+- Give Chrome tests up to 30 seconds to find the extension worker on startup. Keep the existing timeouts for other targets and commands. Update the test counts in both measurement guides.
+
 - Renew the extra early navigation attempt along with the retry limit after a successful manual reconnection. Keep the previous deadline if Chrome rejects the retry.
 
 - Start network monitoring earlier on new tabs with a known eligible URL. Retry a rejected command once after attachment and keep the original document and certificate matching rules.

@@ -93,8 +93,10 @@ export function launch(executable:string,profile:string,extension='dist') {
     })
   }
   async function attach(type:string,suffix:string) {
+    // Extension startup on a busy runner can exceed the ordinary UI wait.
+    const timeout = type==='service_worker' && suffix==='/monitor.js' ? 30_000 : undefined
     const target = await until(suffix,async()=>(await send('Target.getTargets')).targetInfos.find(t=>
-      t.type===type && t.url.startsWith('chrome-extension://') && t.url.endsWith(suffix)))
+      t.type===type && t.url.startsWith('chrome-extension://') && t.url.endsWith(suffix)),timeout)
     const {sessionId} = await send('Target.attachToTarget',{targetId:target.targetId,flatten:true})
     async function evaluate<T=unknown>(expression:string) {
       const result = await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},sessionId)
