@@ -740,5 +740,35 @@
   },
   "accessDenied": {
     "message": "Access unchanged."
+  },
+  "consentManual": {
+    "message": "Agree to one-time checks"
+  },
+  "consentAuto": {
+    "message": "Agree and start automatic monitoring"
+  },
+  "decline": {
+    "message": "Not now"
+  },
+  "consentData": {
+    "message": "To explain TLS, PQC monitor processes full URLs (including queries), times, resource requests, TLS and certificate details on this device. Events can contain headers, cookies and request data. No page text or passwords are extracted. No results or browsing logs are sent to the developer."
+  },
+  "consentStore": {
+    "message": "Your choices stay on this device. Chrome keeps limited summaries in memory for the session. You can stop monitoring or withdraw consent at any time."
+  },
+  "scopeManual": {
+    "message": "Check a selected tab only when you request a reload. A reload may resubmit a form."
+  },
+  "scopeAuto": {
+    "message": "Monitor all eligible regular tabs, including background tabs. Incognito windows are excluded."
+  },
+  "withdraw": {
+    "message": "Withdraw consent"
+  },
+  "privacyLink": {
+    "message": "Privacy policy"
+  },
+  "consentTitle": {
+    "message": "Choose how to check connections"
   }
 }

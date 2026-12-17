@@ -12,6 +12,7 @@ test('the minimum supported Chrome starts the extension and assesses a TLS page'
   const {site,attach,product,send} = await startFixture(t,executable,'dist',true)
   const control = await attach('page','/popup.html?welcome')
   await until('extension startup',()=>control("document.readyState==='complete' && !!chrome.tabs"))
+  assert.equal(await control("chrome.runtime.sendMessage({consent:'automatic'}).then(s=>s.enabled)"),true)
   const minimum = await control<string>('chrome.runtime.getManifest().minimum_chrome_version')
   assert.equal(product.split('/')[1].split('.')[0],minimum)
 

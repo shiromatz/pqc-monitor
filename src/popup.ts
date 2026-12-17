@@ -14,8 +14,8 @@ const reportTab = /^#mtc-(\d+)$/.exec(location.hash)
 const date = new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'medium'})
 const number = new Intl.NumberFormat(locale)
 let id: number
-let enabled = true
-type Model = Partial<Snapshot> & { enabled: boolean; manual:boolean; running?:boolean; pending?:boolean; loading?:boolean; recovering?:boolean; origin?: string; warning?: string; summaryOnly?:boolean; retained?:boolean }
+let enabled = false
+type Model = Partial<Snapshot> & { scope?:'manual'|'automatic'|null; enabled: boolean; manual:boolean; running?:boolean; pending?:boolean; loading?:boolean; recovering?:boolean; origin?: string; warning?: string; summaryOnly?:boolean; retained?:boolean }
 let poll: ReturnType<typeof setTimeout> | undefined
 let watchTab = false
 
@@ -229,7 +229,10 @@ function draw(data: Model, main: DocumentFragment) {
     const automatic = el('button',msg('automatic'),'automatic')
     automatic.setAttribute('role','switch')
     automatic.setAttribute('aria-checked',String(!data.manual))
-    automatic.addEventListener('click',() => void refresh({manual:!data.manual}))
+    automatic.addEventListener('click',() => {
+      if (data.scope==='manual') choose()
+      else void refresh({manual:!data.manual})
+    })
     controls.append(automatic)
   }
   if (controls.childElementCount) main.append(controls)
@@ -332,6 +335,9 @@ function render(data:Model) {
   const same = change === 'update'
   const next = document.createDocumentFragment()
   draw(data,next)
+  const withdraw = el('button',msg('withdraw'),'withdraw')
+  withdraw.addEventListener('click',()=>void decide({revoke:true}))
+  next.append(withdraw)
   const scroll = window.scrollY
   const active = document.activeElement
   const selector = same && active && main.contains(active) ? controlSelector(active) : ''
@@ -370,6 +376,7 @@ async function refresh(change: {enabled?:boolean; manual?:boolean; inspect?:bool
     const model: Model = await chrome.runtime.sendMessage({id,...change})
     if (!updates.current(request)) return
     action?.removeAttribute('aria-busy')
+    if (!model.scope) return choose()
     render(model)
     // An unrelated navigation also clears a completed one-time result.
     watchTab = !welcome && model.enabled
@@ -453,16 +460,62 @@ async function logPage(tabId: number) {
   })
 }
 
-if (reportTab) await logPage(Number(reportTab[1]))
-else {
-  toggle.addEventListener('click',() => void refresh({enabled:!enabled}))
+function choose() {
+  clearTimeout(poll)
+  updates.reset()
+  acting = watchTab = false
+  toggle.hidden = true
+  if (welcome) document.body.classList.add('welcome')
+  const policy = el('a',msg('privacyLink'),'log-link')
+  policy.href = 'https://github.com/shiromatz/pqc-monitor/blob/main/PRIVACY'+(locale==='ja'?'.ja':'')+'.md'
+  policy.target = '_blank'
+  policy.rel = 'noopener'
+  main.replaceChildren(el('h1',msg('consentTitle')),el('p',msg('consentData')),
+    el('p',msg('consentStore')),el('p',msg('warningBar'),'note alert'),policy)
+  for (const mode of ['manual','automatic'] as const) {
+    const button=el('button',msg(mode==='manual'?'consentManual':'consentAuto'),'agree-'+mode)
+    button.addEventListener('click',()=>void decide({consent:mode}))
+    main.append(el('p',msg(mode==='manual'?'scopeManual':'scopeAuto')),button)
+  }
+  const deny = el('button',msg('decline'),'decline')
+  deny.addEventListener('click',()=>window.close())
+  main.append(deny)
+}
+
+async function decide(change:object) {
+  if (acting) return
+  acting = true
+  clearTimeout(poll)
+  try {
+    const state:Model = await chrome.runtime.sendMessage(change)
+    if (state.issue==='failed') throw Error()
+    await start(state)
+  } catch {
+    main.replaceChildren(el('p',msg('failed'),'note alert'))
+  } finally { acting = false }
+}
+
+async function start(state:Model) {
+  updates.reset()
+  acting = false
+  if (!state.scope) return choose()
+  toggle.hidden = false
+  if (welcome || !state.enabled) {
+    watchTab = false
+    render(state)
+    return
+  }
+  if (reportTab) return logPage(Number(reportTab[1]))
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true})
   id = tab.id!
-  chrome.tabs.onUpdated.addListener((tabId,change) => {
-    if (watchTab && tabId === id && change.status) {
-      clearTimeout(poll)
-      poll = setTimeout(() => void refresh(),150)
-    }
-  })
   await refresh()
 }
+
+toggle.addEventListener('click',()=>void decide({enabled:!enabled}))
+chrome.tabs.onUpdated.addListener((tabId,change) => {
+  if (watchTab && tabId === id && change.status) {
+    clearTimeout(poll)
+    poll = setTimeout(() => void refresh(),150)
+  }
+})
+await start(await chrome.runtime.sendMessage({status:true}))

@@ -4,6 +4,10 @@
 
 For the assessment rules, see [Architecture](architecture.md). The [Chrome observations](#chrome-observations) below record earlier measurements and the browser versions used.
 
+## Consent on 2026-12-17
+
+With the old build, a fresh installation attached to the local page before a choice. On Chrome for Testing 144 and 159 the new build made no monitored worker calls (`tabs.get/query`, `debugger.getTargets/attach`, `webNavigation.getFrame`, `storage.session.get`) during test navigations before a choice, in unrelated tabs in manual mode, while stopped or after withdrawal. An ordinary mode switch could not expand a manual-only choice. The test also observed detachment and empty settings, session storage and alarms after withdrawal. It counts API calls after startup, not event deliveries.
+
 ## HTTPS access on 2026-12-17
 
 Chrome for Testing 144 and 159 loaded the standard build without host access. A local TLS 1.3 navigation and a manual reload both reported TLS with an unknown chain. Neither issued a certificate read, worker bypass or favicon interception command. For granted-access tests a disposable copy of the same bundle declares only the fixture hosts. Headless Chrome waited for a native permission dialog, so this test does not exercise accepting that dialog.

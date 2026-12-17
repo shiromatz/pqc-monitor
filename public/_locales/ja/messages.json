@@ -740,5 +740,35 @@
   },
   "accessDenied": {
     "message": "許可は変更されませんでした。"
+  },
+  "consentManual": {
+    "message": "単発検査に同意して使用"
+  },
+  "consentAuto": {
+    "message": "常時監視に同意して開始"
+  },
+  "decline": {
+    "message": "今は許可しない"
+  },
+  "consentData": {
+    "message": "TLS を判定するため、クエリを含む URL、時刻、関連リソースの通信、TLS と証明書の情報を端末内で処理します。通知にはヘッダー、Cookie、要求データが含まれる場合があります。ページ本文やパスワードを抽出せず、開発者に結果や閲覧ログを送りません。"
+  },
+  "consentStore": {
+    "message": "選択した設定は端末に保存し、判定要約は Chrome のセッション中だけメモリーに保持します。いつでも監視を停止し、同意を取り消せます。"
+  },
+  "scopeManual": {
+    "message": "検査を指示したタブだけを再読み込みします。フォームが再送される場合があります。"
+  },
+  "scopeAuto": {
+    "message": "通常ウィンドウの対象タブを背面も含めて監視します。シークレット ウィンドウは対象外です。"
+  },
+  "withdraw": {
+    "message": "同意を取り消す"
+  },
+  "privacyLink": {
+    "message": "プライバシーポリシー"
+  },
+  "consentTitle": {
+    "message": "通信の検査方法を選択"
   }
 }

@@ -1,4 +1,5 @@
 import type { Protocol } from 'devtools-protocol'
+import { consentVersion, preferences, type Scope } from './consent.ts'
 import { Page, site } from './page.ts'
 import { icons, iconTitle, msg, type Icon } from './presentation.ts'
 import { Sessions } from './sessions.ts'
@@ -109,6 +110,11 @@ function saveSummary(id:number, summary?:Summary) {
   const key = summaryKey(id)
   return summary ? chrome.storage.session.set({[key]:summary}) : chrome.storage.session.remove(key)
 }
+let scope: Scope | undefined
+let generation = 0
+const automatic = () => sessions.enabled && !sessions.manual
+const monitoring = (id:number) => sessions.enabled && (!sessions.manual || sessions.slots.has(id))
+
 const sessions = new Sessions({
   securityInfo: ENABLE_SECURITY_INFO,
   attach: id => chrome.debugger.attach({tabId:id},'1.3'),
@@ -180,7 +186,8 @@ const sessions = new Sessions({
     if (!problem) return clearProblem(id)
     await saveRetry(id,retry,problem)
   },
-  save: (enabled,manual) => chrome.storage.local.set({enabled,manual})
+  save: (enabled,manual) => scope ? chrome.storage.local.set({consentVersion,scope,enabled,manual}) :
+    chrome.storage.local.remove(['scope','consentVersion','enabled','manual'])
 })
 function current(id:number) {
   const slot = sessions.slots.get(id)
@@ -236,6 +243,9 @@ function targetTab(tab: chrome.tabs.Tab, url = tab.pendingUrl || tab.url, create
 }
 
 async function scan(priority?: number) {
+  if (!automatic()) return
+  const epoch = generation
+  const live = () => epoch === generation && automatic()
   const [tabs, targets, stored] = await Promise.all([
     chrome.tabs.query({}), chrome.debugger.getTargets(), chrome.storage.session.get(null)
   ])
@@ -244,6 +254,7 @@ async function scan(priority?: number) {
   // ownership check on another tab must not delay that tab or its popup.
   if (priority !== undefined) tabs.sort((a,b) => Number(b.id === priority) - Number(a.id === priority))
   const visit = async (t:chrome.tabs.Tab) => {
+    if (!live()) return
     if (t.id === undefined || t.incognito) return
     if (sessions.slots.has(t.id)) {
       if (t.id === priority) await sessions.watch(t.id)
@@ -256,20 +267,20 @@ async function scan(priority?: number) {
     if (stored[String(t.id)] === true && targetId) {
       owned = await send<Protocol.Target.GetTargetInfoResponse>({tabId:t.id},'Target.getTargetInfo')
         .then(result=>result?.targetInfo.type==='page' && result.targetInfo.targetId===targetId,()=>false)
-      if (sessions.slots.has(t.id)) return
+      if (!live() || sessions.slots.has(t.id)) return
     }
     const retry = stored[retryKey(t.id)] as RetryState|undefined
     let activeRetry:RetryState|undefined
     if (owned && retry?.navigationUsed) {
       const frame = await chrome.webNavigation.getFrame({tabId:t.id,frameId:0}).catch(()=>null)
-      if (sessions.slots.has(t.id)) return
+      if (!live() || sessions.slots.has(t.id)) return
       if (frame && frame.documentId===retry.documentId) activeRetry = retry
       else {
         await saveRetry(t.id)
-        if (sessions.slots.has(t.id)) return
+        if (!live() || sessions.slots.has(t.id)) return
       }
     }
-    if (sessions.enabled && !sessions.manual && !t.discarded && site(t.pendingUrl || t.url)) {
+    if ( !t.discarded && site(t.pendingUrl || t.url)) {
       const watching = sessions.watch(t.id,{recover:owned,background:t.id !== priority,retry:activeRetry})
       if (t.id === priority) await watching
     } else {
@@ -286,14 +297,14 @@ async function scan(priority?: number) {
   await selected
 }
 
-let canceled = false
-const ready = Promise.all([
-  chrome.storage.local.get({enabled:true,manual:false}),
-  chrome.storage.session.get(null).catch(() => ({}))
-]).then(async ([s,stored]) => {
-  sessions.manual = !!s.manual
-  sessions.enabled = !!s.enabled && !canceled
-  if (!sessions.enabled) return
+const ready = chrome.storage.local.get(['consentVersion','scope','enabled','manual']).then(async values => {
+  const saved = preferences(values)
+  if (!saved) return
+  scope = saved.scope
+  sessions.manual = saved.manual
+  if (!saved.enabled) return
+  const stored = await chrome.storage.session.get(null)
+  sessions.enabled = true
   if (!sessions.manual) {
     for (const [key,value] of Object.entries(stored)) {
       if (/^history\.\d+$/.test(key) && Array.isArray(value)) sessions.history(Number(key.slice(8)),value)
@@ -313,13 +324,17 @@ const ready = Promise.all([
         sessions.restore(id,site(frame.url),frame.documentId,value as Summary)) return
     await saveSummary(id).catch(() => {})
   }))
+}).catch(async () => {
+  scope = undefined
+  await sessions.set(false).catch(()=>{})
 })
-// Newly created tabs only need the user's preference, not the startup scan.
-void ready.then(() => scan())
+// Chrome can wake the worker without firing onStartup.
+void ready.then(() => scan()).catch(()=>{})
 chrome.alarms.onAlarm.addListener(alarm => {
   if (!/^retry\.\d+$/.test(alarm.name)) return
   const id = Number(alarm.name.slice(6))
   void ready.then(async()=>{
+    if (!automatic()) return
     const slot = sessions.slots.get(id)
     if (!slot?.tab.due || slot.problem !== 'retryLimited') return
     const [tab,frame] = await Promise.all([chrome.tabs.get(id),chrome.webNavigation.getFrame({tabId:id,frameId:0})])
@@ -330,11 +345,22 @@ chrome.alarms.onAlarm.addListener(alarm => {
 })
 chrome.runtime.onInstalled.addListener(details => {
   if (details.reason === 'install') void chrome.tabs.create({url:chrome.runtime.getURL('popup.html?welcome')})
-  void ready.then(() => scan())
 })
-chrome.runtime.onStartup.addListener(() => void ready.then(() => scan()))
-chrome.tabs.onCreated.addListener(t => void ready.then(() => targetTab(t,t.pendingUrl || t.url,true)))
+// While preferences load, keep only the ID. Never queue URL-bearing events.
+function reconsider(id:number,created=false) {
+  const epoch = generation
+  void ready.then(async()=>{
+    if (!automatic() || epoch!==generation) return
+    const tab = await chrome.tabs.get(id)
+    if (automatic() && epoch===generation) targetTab(tab,tab.pendingUrl || tab.url,created)
+  }).catch(()=>{})
+}
+chrome.tabs.onCreated.addListener(t => {
+  if (automatic()) targetTab(t,t.pendingUrl || t.url,true)
+  else if (t.id !== undefined && !scope) reconsider(t.id,true)
+})
 chrome.tabs.onUpdated.addListener((id,change,t) => {
+  if (!monitoring(id)) return
   if (change.status === 'complete' && sessions.slots.get(id)?.retry.externalPending)
     void reconnectExternal(id).catch(() => {})
   if (change.status === 'complete') {
@@ -342,23 +368,25 @@ chrome.tabs.onUpdated.addListener((id,change,t) => {
     slot?.page.checkChildren?.()
     if (slot?.retained || slot?.problem || slot?.leavingCheck || slot?.page.snapshot.issue === 'failed')
       void checkErrorDocument(id)
-    if (!slot && sessions.enabled && sessions.manual && !t.incognito && site(t.url))
-      void setAction(id,'neutral').catch(()=>{})
   }
   if (change.url !== undefined || change.discarded !== undefined || change.status === 'loading')
-    void ready.then(() => targetTab(t))
+    targetTab(t)
 })
 function closed(id: number) {
-  void ready.then(() => sessions.close(id))
-  void clearProblem(id)
+  void ready.then(() => {
+    if (!monitoring(id)) return
+    sessions.close(id)
+    void clearProblem(id)
+  })
 }
 chrome.tabs.onRemoved.addListener(closed)
 chrome.tabs.onReplaced.addListener((added,removed) => {
   closed(removed)
   current(added)?.reset()
-  void chrome.tabs.get(added).then(t => targetTab(t)).catch(() => {})
+  if (automatic()) reconsider(added)
 })
 chrome.webNavigation.onBeforeNavigate.addListener(d => {
+  if (!monitoring(d.tabId)) return
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
   const slot = sessions.slots.get(d.tabId)
   if (slot?.once === 'finished') {
@@ -369,21 +397,20 @@ chrome.webNavigation.onBeforeNavigate.addListener(d => {
   if (!site(d.url)) {
     if (!externalScheme(d.url)) void sessions.suspend(d.tabId)
   } else if (!slot) {
-    void ready.then(async () => {
-      if (sessions.slots.get(d.tabId)?.problem) sessions.beforeNavigate(d.tabId,d.timeStamp)
-      else targetTab(await chrome.tabs.get(d.tabId),d.url)
-    }).catch(() => {})
+    reconsider(d.tabId)
   } else sessions.beforeNavigate(d.tabId,d.timeStamp)
 })
 chrome.webNavigation.onCommitted.addListener(d => {
+  if (!monitoring(d.tabId)) return
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
   const slot = sessions.slots.get(d.tabId)
   if (!slot) {
     // A navigation can itself wake the worker while getFrame is in flight.
     void ready.then(async () => {
+      if (!monitoring(d.tabId)) return
       if (!sessions.slots.has(d.tabId) && sessions.enabled && !sessions.manual && site(d.url)) {
         const [frame,tab] = await Promise.all([chrome.webNavigation.getFrame({tabId:d.tabId,frameId:0}),chrome.tabs.get(d.tabId)])
-        if (frame?.documentId!==d.documentId || frame.documentLifecycle!=='active' || frame.errorOccurred) return
+        if (!automatic() || frame?.documentId!==d.documentId || frame.documentLifecycle!=='active' || frame.errorOccurred) return
         targetTab(tab,d.url)
       }
       const restored = sessions.slots.get(d.tabId)
@@ -420,6 +447,7 @@ async function checkErrorDocument(id:number, expected?:string) {
 }
 
 chrome.webNavigation.onErrorOccurred.addListener(d => {
+  if (!monitoring(d.tabId)) return
   if (d.frameId === 0 && d.error === 'net::ERR_ABORTED') {
     sessions.aborted(d.tabId)
     current(d.tabId)?.checkChildren?.()
@@ -477,11 +505,10 @@ async function reconnectExternal(id:number) {
 }
 chrome.debugger.onDetach.addListener(({tabId},reason) => {
   if (tabId === undefined) return
-  if (!sessions.slots.has(tabId)) void chrome.storage.session.remove(String(tabId))
-  if (reason === 'canceled_by_user' && !sessions.slots.has(tabId)) {
-    canceled = true
-    void sessions.set(false)
-  } else {
+  if (reason === 'canceled_by_user') {
+    void ready.then(()=>changeSettings({enabled:false})).catch(()=>{})
+  } else if (sessions.enabled) {
+    if (!sessions.slots.has(tabId)) void chrome.storage.session.remove(String(tabId))
     const slot = sessions.slots.get(tabId)
     const page = slot?.page
     const external = !!page && !slot?.once && reason === 'target_closed' &&
@@ -588,8 +615,47 @@ chrome.debugger.onEvent.addListener((s,method,params) => {
   }
 })
 
+function status() {
+  return {scope:scope ?? null, enabled:sessions.enabled, manual:sessions.manual,
+    issue:sessions.enabled ? undefined : 'stopped'}
+}
+
+type SettingsChange = {consent?:Scope; revoke?:boolean; enabled?:boolean; manual?:boolean}
+let changing = Promise.resolve()
+function changeSettings(change:SettingsChange) {
+  const job = changing.then(async()=>{
+    const grant = change.consent
+    if (grant !== undefined && grant !== 'manual' && grant !== 'automatic') throw Error()
+    if (!scope && !grant && !change.revoke) return
+    const manual = grant ? grant === 'manual' : change.manual ?? sessions.manual
+    if (!grant && scope === 'manual' && !manual && !change.revoke) return
+    generation++
+    if (change.revoke) scope = undefined
+    else if (grant) scope = grant
+    const enabled = !change.revoke && (!!grant || (change.enabled ?? sessions.enabled))
+    try {
+      await sessions.set(enabled,manual)
+    } catch {
+      scope = undefined
+      await sessions.set(false).catch(()=>{})
+      throw Error('Preferences unavailable')
+    } finally {
+      if (!sessions.enabled) {
+        await Promise.all([chrome.alarms.clearAll(),chrome.storage.session.clear()])
+      }
+    }
+    if (change.revoke && !ENABLE_SECURITY_INFO) {
+      const {origins} = await chrome.permissions.getAll()
+      if (origins?.length) await chrome.permissions.remove({origins})
+    }
+  })
+  changing = job.catch(()=>{})
+  return job
+}
+
 async function details(id: number) {
   await sessions.slots.get(id)?.recovering
+  if (!sessions.enabled) return status()
   const tab = await chrome.tabs.get(id)
   const origin = site(tab.url || tab.pendingUrl)
   // A popup read starts a missing listener but never waits in the attach
@@ -627,18 +693,23 @@ async function details(id: number) {
   return {...base,...snapshot,summaryOnly:slot.summaryOnly,issue,warning,pending,recovering:page.recovering}
 }
 chrome.runtime.onMessage.addListener((message,sender,respond) => {
-  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('popup.html'))) return
+  if (sender.id !== chrome.runtime.id || sender.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('popup.html') ||
+      !message || typeof message !== 'object') return
   void ready.then(async () => {
-    if (typeof message.enabled === 'boolean' || typeof message.manual === 'boolean') {
-      await sessions.set(message.enabled ?? sessions.enabled,message.manual ?? sessions.manual)
-      if (sessions.enabled && !sessions.manual) await scan(message.id)
-    } else if (message.retry === true && sessions.enabled && !sessions.manual) {
+    if (message.status === true) return status()
+    if (message.consent || message.revoke === true || typeof message.enabled === 'boolean' || typeof message.manual === 'boolean') {
+      await changeSettings(message)
+      if (automatic()) await scan(message.id)
+    }
+    if (!sessions.enabled || !Number.isInteger(message.id)) return status()
+    const epoch = generation
+    if (message.retry === true && automatic()) {
       const tab = await chrome.tabs.get(message.id)
-      if (!tab.incognito && !tab.discarded && site(tab.url) && !tab.pendingUrl && tab.status !== 'loading')
+      if (generation===epoch && !tab.incognito && !tab.discarded && site(tab.url) && !tab.pendingUrl && tab.status !== 'loading')
         await sessions.retry(message.id)
     } else if (message.inspect === true && sessions.enabled) {
       const tab = await chrome.tabs.get(message.id)
-      if (!tab.incognito && !tab.discarded && site(tab.url) && !tab.pendingUrl && tab.status !== 'loading') {
+      if (generation===epoch && !tab.incognito && !tab.discarded && site(tab.url) && !tab.pendingUrl && tab.status !== 'loading') {
         const manual = sessions.manual
         await sessions.inspect(message.id,async () => {
           const page = current(message.id)
@@ -661,7 +732,8 @@ chrome.runtime.onMessage.addListener((message,sender,respond) => {
         })
       } else return {...await details(message.id),issue:'waiting'}
     }
-    return details(message.id)
-  }).then(respond,() => respond({enabled:sessions.enabled,manual:sessions.manual,issue:'failed'}))
+    const result = await details(message.id)
+    return generation===epoch ? {...result,scope} : status()
+  }).then(respond,() => respond({...status(),issue:'failed'}))
   return true
 })

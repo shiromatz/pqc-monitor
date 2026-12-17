@@ -16,6 +16,7 @@ test('built extension in Chrome for Testing',{timeout:150_000},async t=>{
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
   await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))
+  assert.equal(await control("chrome.runtime.sendMessage({consent:'automatic'}).then(s=>s.enabled)"),true)
   // Observe successful subscriptions and payload presence, never body contents.
   await worker(`(()=>{
     const send=chrome.debugger.sendCommand

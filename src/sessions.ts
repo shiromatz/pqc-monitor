@@ -597,11 +597,14 @@ export class Sessions {
 
   async set(enabled: boolean, manual = this.manual) {
     const changed = manual !== this.manual
+    // Stop accepting new work immediately. A start is effective only after
+    // the preference is durable and any previous mode has released its tabs.
+    if (!enabled || changed) this.enabled = false
     this.manual = manual
-    this.enabled = enabled
-    this.saving = this.saving.catch(() => {}).then(() => this.driver.save(enabled,manual))
+    const saved = this.saving = this.saving.catch(() => {}).then(() => this.driver.save(enabled,manual))
     const jobs = enabled && !changed ? [] : [...this.slots.keys()].map(id => this.remove(id))
     if (!enabled || changed) for (const id of this.histories.keys()) jobs.push(this.forgetHistory(id))
-    await Promise.all([this.saving,...jobs])
+    await Promise.all([saved,...jobs])
+    if (this.saving === saved) this.enabled = enabled
   }
 }
