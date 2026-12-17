@@ -719,5 +719,26 @@
   },
   "saved": {
     "message": "取得時の参考情報"
+  },
+  "siteChecks": {
+    "message": "HTTPS の追加検査（任意）"
+  },
+  "siteInfo": {
+    "message": "証明書の照会を許可します。手動検査時には Service Worker の一時的な迂回とアイコン要求の短時間の保留も許可します。許可しなくてもデバッガーで TLS を観測します。"
+  },
+  "allowHost": {
+    "message": "このホストを許可"
+  },
+  "allowHttps": {
+    "message": "すべての HTTPS サイトを許可"
+  },
+  "removeHttps": {
+    "message": "HTTPS の許可を解除"
+  },
+  "nextCheck": {
+    "message": "次の接続から反映されます。"
+  },
+  "accessDenied": {
+    "message": "許可は変更されませんでした。"
   }
 }

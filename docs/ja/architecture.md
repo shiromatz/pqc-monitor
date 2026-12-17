@@ -2,6 +2,10 @@
 
 [PQC monitor](../../README.ja.md) · [English](../en/architecture.md) · **日本語**
 
+## 任意の HTTPS アクセス
+
+通常版の `https://*/*` は任意です。ポップアップから現在の HTTPS ホストだけ、または全 HTTPS ホストを許可できます。証明書の照会と再読み込みの補助処理 2 種の前に許可を確認し、解除時には処理中の照会などを無効にします。デバッガーは引き続き TLS 通知を受け取れます。実験用の `--security-info` ビルドは `webRequest` に HTTPS のホスト権限を要求します。
+
 ## ページ遷移からアイコン表示まで
 
 1. [バックグラウンドのワーカー](../../src/monitor.ts)が [chrome.debugger](https://developer.chrome.com/docs/extensions/reference/api/debugger) を介して対象のタブに接続します。[Sessions](../../src/sessions.ts) が接続の所有者と監視状態を管理します。[再接続の判定処理](../../src/retry-policy.ts) は現在の状態と時刻から再試行の可否と期限を求めます。Sessions がその場で試行枠を確保し、保存とデバッガー操作をタブごとに順番に実行します。Chrome DevTools Protocol（CDP）の [Network](https://chromedevtools.github.io/devtools-protocol/tot/Network/) と Page を有効にし、子ターゲットは flat session で可能な範囲を観測します。

@@ -719,5 +719,26 @@
   },
   "saved": {
     "message": "Details from the earlier response"
+  },
+  "siteChecks": {
+    "message": "Optional HTTPS checks"
+  },
+  "siteInfo": {
+    "message": "Allow certificate lookups. For a manual reload this also allows a temporary service worker bypass and a brief favicon delay. The debugger can still observe TLS without this access."
+  },
+  "allowHost": {
+    "message": "Allow this host"
+  },
+  "allowHttps": {
+    "message": "Allow all HTTPS sites"
+  },
+  "removeHttps": {
+    "message": "Remove HTTPS access"
+  },
+  "nextCheck": {
+    "message": "Applies from the next connection."
+  },
+  "accessDenied": {
+    "message": "Access unchanged."
   }
 }

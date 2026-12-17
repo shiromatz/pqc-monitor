@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Snapshot } from '../../src/page.ts'
 import { startFixture, until } from './browser.ts'
+import './access.ts'
 
 type Model = Partial<Snapshot> & {enabled:boolean; manual:boolean; loading:boolean; pending?:boolean}
 
 test('the minimum supported Chrome starts the extension and assesses a TLS page', {timeout:60_000}, async t=>{
   const executable = process.env.CHROME_144_PATH
   assert.ok(executable,'Set CHROME_144_PATH to the Chrome for Testing 144 executable')
-  const {site,attach,product,send} = await startFixture(t,executable)
+  const {site,attach,product,send} = await startFixture(t,executable,'dist',true)
   const control = await attach('page','/popup.html?welcome')
   await until('extension startup',()=>control("document.readyState==='complete' && !!chrome.tabs"))
   const minimum = await control<string>('chrome.runtime.getManifest().minimum_chrome_version')

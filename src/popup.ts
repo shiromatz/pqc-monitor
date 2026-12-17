@@ -186,6 +186,31 @@ function lines(item: Observation, warning?:string, pending = false, owner = 'mai
   return body
 }
 
+function siteControls(origin?:string) {
+  const panel = disclosure(msg('siteChecks'),'site-access')
+  const result = el('p')
+  result.setAttribute('role','status')
+  panel.append(el('p',msg('siteInfo')))
+  function button(key:string, host?:string) {
+    const action = el('button',msg(key))
+    action.addEventListener('click',async()=>{
+      action.disabled = true
+      try {
+        const changed = host ? await chrome.permissions.request({origins:[host]}) :
+          await chrome.permissions.remove({origins:['https://*/*']})
+        result.textContent = msg(changed ? 'nextCheck' : 'accessDenied')
+      } catch { result.textContent = msg('accessDenied') }
+      finally { action.disabled = false }
+    })
+    panel.append(action)
+  }
+  if (origin?.startsWith('https://')) button('allowHost','https://'+new URL(origin).hostname+'/*')
+  button('allowHttps','https://*/*')
+  button('removeHttps')
+  panel.append(result)
+  return panel
+}
+
 function draw(data: Model, main: DocumentFragment) {
   enabled = data.enabled
   toggle.textContent = msg(enabled ? 'stop' : 'resume')
@@ -208,6 +233,7 @@ function draw(data: Model, main: DocumentFragment) {
     controls.append(automatic)
   }
   if (controls.childElementCount) main.append(controls)
+  if (enabled) main.append(siteControls(data.origin))
   const item = data.main
   const inactive = !enabled || data.issue === 'outside'
   const busy = data.running || data.pending

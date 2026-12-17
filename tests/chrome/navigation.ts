@@ -9,7 +9,7 @@ type Model = Partial<Snapshot> & {running?:boolean; pending?:boolean; loading?:b
 async function start(t:TestContext) {
   const path = process.env.CHROME_PATH
   assert.ok(path)
-  const {site,attach,send} = await startFixture(t,path)
+  const {site,attach,send} = await startFixture(t,path,'dist',true)
   const worker = await attach('service_worker','/monitor.js')
   const control = await attach('page','/popup.html?welcome')
   await until('welcome page',()=>control("document.readyState==='complete' && !!chrome.tabs"))

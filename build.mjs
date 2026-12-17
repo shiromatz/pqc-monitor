@@ -31,6 +31,8 @@ const securityInfo = process.argv.includes('--security-info')
 if (securityInfo) {
   const manifest = JSON.parse(await readFile('public/manifest.json','utf8'))
   manifest.permissions.push('webRequest')
+  manifest.host_permissions = manifest.optional_host_permissions
+  delete manifest.optional_host_permissions
   await writeFile('dist/manifest.json',JSON.stringify(manifest,null,2)+'\n')
 }
 const grids = positions.reduce(keys => keys.flatMap(k => Object.keys(colors).map(c => k+c)), [''])

@@ -2,6 +2,10 @@
 
 [PQC monitor](../../README.md) · **English** · [日本語](../ja/architecture.md)
 
+## Optional HTTPS access
+
+The standard build declares `https://*/*` as optional. Users can grant a single HTTPS host or all HTTPS hosts from the popup. The extension checks the grant before certificate reads and the two reload aids. Removing it invalidates pending work. The debugger can still receive TLS events. The experimental `--security-info` build requires HTTPS host access for `webRequest`.
+
 ## From navigation to toolbar
 
 1. [The service worker](../../src/monitor.ts) attaches to eligible tabs through [chrome.debugger](https://developer.chrome.com/docs/extensions/reference/api/debugger). [Sessions](../../src/sessions.ts) tracks ownership and monitoring state. The [retry policy](../../src/retry-policy.ts) calculates eligibility and deadlines from the current state and time. Sessions reserves the attempt synchronously, then serializes storage and debugger operations per tab. The worker enables the Chrome DevTools Protocol (CDP) [Network](https://chromedevtools.github.io/devtools-protocol/tot/Network/) and Page domains. Flat sessions provide partial coverage of child targets.

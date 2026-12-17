@@ -6,6 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Offer per-host or all-site HTTPS access for certificate lookups and manual reload aids. The standard build can observe other TLS fields without a host grant.
+
 - Allow one early navigation attempt per document after the retry limit. Keep the original cooldown deadline if Chrome rejects the attachment.
 
 - Show a pending popup during attachment and check session ownership without waiting for the renderer.

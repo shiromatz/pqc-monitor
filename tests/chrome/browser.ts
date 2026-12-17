@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
@@ -11,7 +11,7 @@ import { startSite } from './site.ts'
 type Commands = ProtocolMapping.Commands
 type Reply = {id:number; result:unknown; error?:{message:string}}
 
-export async function startFixture(t:TestContext,executable:string,extension='dist') {
+export async function startFixture(t:TestContext,executable:string,extension='dist',withAccess=false) {
   const dir = await mkdtemp(join(tmpdir(),'pqc-monitor-'))
   let site:Awaited<ReturnType<typeof startSite>>|undefined
   let browser:ReturnType<typeof launch>|undefined
@@ -23,6 +23,18 @@ export async function startFixture(t:TestContext,executable:string,extension='di
     }
   })
   site = await startSite(dir)
+  // Headless Chrome cannot accept a native permission prompt. Keep the
+  // shipped extension untouched and grant just the two loopback test hosts.
+  if (withAccess) {
+    const copy = join(dir,'extension')
+    await cp(extension,copy,{recursive:true})
+    const path = join(copy,'manifest.json')
+    const manifest = JSON.parse(await readFile(path,'utf8'))
+    manifest.host_permissions = ['https://fixture.invalid/*','https://127.0.0.1/*']
+    delete manifest.optional_host_permissions
+    await writeFile(path,JSON.stringify(manifest))
+    extension = copy
+  }
   browser = launch(executable,site.profile,extension)
   const {send,attach} = browser
   const {product} = await send('Browser.getVersion')
