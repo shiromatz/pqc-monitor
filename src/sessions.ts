@@ -45,6 +45,7 @@ interface Slot {
   priorCheck?: Retained
   recovering?: Promise<void>
   once?: 'running' | 'finished'
+  leavingCheck?: boolean
   summaryOnly?: boolean
   retryOnCommit?: boolean
   early?: 'trying'|'committed'|'waiting'|'aborted'|'attached'
@@ -175,6 +176,10 @@ export class Sessions {
   beforeNavigate(id:number, time:number) {
     const slot = this.slots.get(id)
     if (!slot) return
+    if (slot.once === 'finished') {
+      slot.leavingCheck = true
+      return
+    }
     if (retriesOnNavigation(slot.problem)) {
       slot.retryOnCommit = true
       if (slot.problem === 'disconnected' && !slot.early) void this.retry(id,'early')
@@ -193,6 +198,10 @@ export class Sessions {
   errorDocument(id:number, documentId:string) {
     const slot = this.slots.get(id)
     if (!slot || slot.retained?.documentId === documentId) return
+    if (slot.once === 'finished' && slot.leavingCheck) {
+      if (slot.page.documentId!==documentId && slot.tab.documentId!==documentId) void this.remove(id)
+      return
+    }
     if (slot.tab.documentId !== documentId) {
       slot.tab.documentId = documentId
       resetRetries(slot.tab)
@@ -213,6 +222,10 @@ export class Sessions {
   committed(id:number, documentId:string, origin = '') {
     const slot = this.slots.get(id)
     if (!slot) return
+    if (slot.once==='finished' && slot.leavingCheck) {
+      if (slot.page.documentId!==documentId) void this.remove(id)
+      return
+    }
     const changed = slot.tab.documentId !== documentId
     // Chrome can restore a document while CDP is unavailable. The active
     // top-level commit supplies its identity even before the next attach.

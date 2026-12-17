@@ -51,6 +51,7 @@ function certificates(dir:string,profile:string) {
 export async function startSite(dir:string) {
   const profile = join(dir,'profile')
   let image:ServerResponse|undefined
+  let partial:ServerResponse|undefined
   let held:ServerResponse|undefined
   let holdRecheck = false
   let repeated = false
@@ -65,6 +66,16 @@ export async function startSite(dir:string) {
         .end('<!doctype html><link rel="icon" href="data:,"><script>onpageshow=e=>window.persisted=e.persisted</script>')
     }
     if (path === '/held' || (path === '/recheck' && holdRecheck)) { held = res; return }
+    if (path === '/partial') {
+      partial = res
+      res.writeHead(200,{'Content-Type':'text/html','Content-Length':16384})
+      res.write('<!doctype html><link rel="icon" href="data:,"><p>Still here</p>'+' '.repeat(4096))
+      return
+    }
+    if (path === '/recheck-fail' && holdRecheck) {
+      res.writeHead(302,{Location:'https://missing.invalid/'})
+      return res.end()
+    }
     if (path === '/speculation') {
       return res.writeHead(200,{'Content-Type':'text/html'}).end(`<!doctype html>
         <link rel="icon" href="data:,">
@@ -118,6 +129,7 @@ export async function startSite(dir:string) {
     profile,origin:'https://fixture.invalid:'+address.port,targetRequests,
     get waiting() { return !!held },
     holdRecheck() { holdRecheck = true },
+    interruptBody() { partial?.destroy() },
     get repeated() { return repeated },
     changeCertificate() {
       server.setSecureContext({...alternate(),minVersion:'TLSv1.3'})

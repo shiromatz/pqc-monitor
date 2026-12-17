@@ -336,8 +336,9 @@ async function refresh(change: {enabled?:boolean; manual?:boolean; inspect?:bool
     if (!updates.current(request)) return
     action?.removeAttribute('aria-busy')
     render(model)
-    watchTab = !welcome && model.enabled && !model.manual
-    if (model.running || model.pending || model.loading || (change.inspect && watchTab))
+    // An unrelated navigation also clears a completed one-time result.
+    watchTab = !welcome && model.enabled
+    if (model.running || model.pending || model.loading || (change.inspect && watchTab && !model.manual))
       poll = setTimeout(() => void refresh(),500)
   } catch {
     if (!updates.current(request)) return

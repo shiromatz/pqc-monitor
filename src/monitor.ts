@@ -116,16 +116,26 @@ const sessions = new Sessions({
     const epoch = page.epoch
     // Subscribe first. Do not spend two protocol round trips waiting for the
     // frame tree while the first document is already in flight.
-    const [,,tree] = await Promise.all([
+    const [,,tree,active] = await Promise.all([
       enableNetwork(target),
       send(target,'Page.enable'),
-      send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree')
+      send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree'),
+      chrome.webNavigation.getFrame({tabId,frameId:0}).catch(()=>null)
     ])
     if (current(tabId) !== page) return
     if (tree && (!page.root || page.priorLoader)) {
       const frame = tree.frameTree.frame
       if (epoch === page.epoch) page.commit(frame,false,true)
       else page.root = frame.id
+      // Attachment can follow the document commit but precede the last byte.
+      // Never bind an old frame lookup to a newer loader or a pending check.
+      const slot = sessions.slots.get(tabId)
+      if (slot && !slot.once && !slot.early && !slot.problem && !page.navigatingAway &&
+          epoch===page.epoch && !page.documentId && page.loader===frame.loaderId &&
+          !frame.unreachableUrl && active?.documentLifecycle==='active' && !active.errorOccurred &&
+          site(active.url) && active.url.split('#',1)[0]===frame.url.split('#',1)[0] &&
+          (!slot.tab.documentId || slot.tab.documentId===active.documentId))
+        sessions.committed(tabId,active.documentId,site(active.url))
     }
     await children(target,page.displayed)
     await chrome.storage.session.set({[String(tabId)]:true})
@@ -241,8 +251,10 @@ chrome.tabs.onUpdated.addListener((id,change,t) => {
     void reconnectExternal(id).catch(() => {})
   if (change.status === 'complete') {
     const slot = sessions.slots.get(id)
-    if (slot?.retained || slot?.problem || slot?.page.snapshot.issue === 'failed')
+    if (slot?.retained || slot?.problem || slot?.leavingCheck || slot?.page.snapshot.issue === 'failed')
       void checkErrorDocument(id)
+    if (!slot && sessions.enabled && sessions.manual && !t.incognito && site(t.url))
+      void setAction(id,'neutral').catch(()=>{})
   }
   if (change.url !== undefined || change.discarded !== undefined || change.status === 'loading')
     void ready.then(() => targetTab(t))
@@ -257,13 +269,12 @@ chrome.tabs.onReplaced.addListener((added,removed) => {
   current(added)?.reset()
   void chrome.tabs.get(added).then(t => targetTab(t)).catch(() => {})
 })
-const leavingSnapshot = new WeakSet<Page>()
 chrome.webNavigation.onBeforeNavigate.addListener(d => {
   if (d.frameId !== 0 || d.documentLifecycle !== 'active') return
   const slot = sessions.slots.get(d.tabId)
   if (slot?.once === 'finished') {
     // A download can leave the previously inspected document in place.
-    leavingSnapshot.add(slot.page)
+    sessions.beforeNavigate(d.tabId,d.timeStamp)
     return
   }
   if (!site(d.url)) {
@@ -292,7 +303,7 @@ chrome.webNavigation.onCommitted.addListener(d => {
     }).catch(()=>{})
     return
   }
-  if (!site(d.url) || (slot.once === 'finished' && leavingSnapshot.has(slot.page))) {
+  if (!site(d.url)) {
     void sessions.suspend(d.tabId)
     return
   }

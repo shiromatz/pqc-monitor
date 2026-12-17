@@ -30,6 +30,7 @@ The manifest and package currently use version `0.1.0`.
 - Show failed one-time rechecks alongside the previous assessment only while the original document is still active.
 
 - Clear stale assessments and repaint the toolbar when Chrome replaces a page with an error document.
+- Preserve the late-start explanation when an existing document stops receiving data. Show unrelated errors after a one-time check as idle and keep inspection failures visible.
 
 - Reconnect before an eligible navigation commits and fall back once if needed. Limit early attempts to three per document in 60 seconds, with one alarm recovery per burst and a manual reset.
 - Start the two-read certificate comparison for matching main responses after early reattachment, even when the request start was missed.

@@ -40,7 +40,7 @@ Chrome may omit the signature on a resumed session. A reused connection may carr
 
 ## What does a gray icon mean?
 
-With **Auto-monitor** off, the gray icon can mean the tab is waiting for a check. Otherwise monitoring is stopped or the tab is outside its scope. The extension excludes Incognito windows, internal Chrome pages, the Chrome Web Store, and non-HTTP(S) URLs. Discarded tabs are detached. Open a regular HTTPS page and select **Resume monitoring** if needed.
+With **Auto-monitor** off, the gray icon can mean the tab is waiting for a check. This includes connection errors on pages opened after a check. A failed inspection still shows yellow if no prior result is available. Otherwise monitoring is stopped or the tab is outside its scope. The extension excludes Incognito windows, internal Chrome pages, the Chrome Web Store, and non-HTTP(S) URLs. Discarded tabs are detached. Open a regular HTTPS page and select **Resume monitoring** if needed.
 
 ## Why is there a debugging banner?
 

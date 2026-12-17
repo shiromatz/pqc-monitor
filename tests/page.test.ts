@@ -1209,6 +1209,23 @@ test('only the main assessment survives restart, bound to the tab and committed 
   assert.equal(store.size,0)
 })
 
+test('an unrelated error clears a finished check but a failed inspection stays visible',async()=>{
+  const driver:Driver = {attach:async()=>{},configure:async()=>{},detach:async()=>{},icon:async()=>{},save:async()=>{}}
+  const s = new Sessions(driver)
+  await s.set(true,true)
+  await s.inspect(1,async()=>{})
+  s.errorDocument(1,'error')
+  await s.watch(1,{once:true})
+  assert.equal(s.slots.get(1)?.once,'finished')
+  assert.equal(s.slots.get(1)?.problem,'failed')
+  s.errorDocument(1,'error')
+  assert.equal(s.slots.get(1)?.problem,'failed')
+  s.beforeNavigate(1,Date.now())
+  s.errorDocument(1,'different')
+  assert.equal(s.slots.has(1),false)
+  await s.set(false)
+})
+
 test('failed rechecks cannot restore a different or unverifiable document',async()=>{
   for (const current of ['different',undefined]) {
     const p = page()

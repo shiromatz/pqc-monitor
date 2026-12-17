@@ -231,6 +231,65 @@ test('iframe and worker created during navigation stay with the displayed docume
   }
 })
 
+test('automatic attachment during a partial response preserves the displayed document on body failure',async t=>{
+  const {id,control,site,read,update,attached,evaluate} = await start(t)
+  const frame = ()=>control<{documentId:string;errorOccurred:boolean}>(`chrome.webNavigation.getFrame({tabId:${id},frameId:0})`)
+  await update('/partial')
+  await until('partially rendered HTTPS page',async()=>{
+    const d = await read()
+    return d.main && d.loading && !d.pending && d.main.context.secure
+  })
+  const before = await frame()
+  await read({manual:true})
+  assert.equal(await attached(),false)
+  await read({manual:false})
+  assert.equal(await attached(),true)
+  site.interruptBody()
+  await until('interrupted body',async()=>!(await read()).loading && (await frame()).errorOccurred)
+  assert.equal((await frame()).documentId,before.documentId)
+  assert.equal((await evaluate("document.body.textContent.includes('Still here')") as {result:{value:boolean}}).result.value,true)
+  const d = await read()
+  assert.equal(d.main,undefined)
+  assert.equal(d.issue,'lateStart')
+})
+
+test('one-time mode leaves unrelated error pages idle and reports failed inspection reloads',async t=>{
+  const {id,control,read,go,site,observed,attached,attach,update} = await start(t)
+  await go('/before-error')
+  await read({manual:true})
+  const title = (expected:string)=>control(`chrome.action.getTitle({tabId:${id}}).then(t=>t===${expected})`)
+  const saved = ()=>control(`chrome.storage.session.get('summary.${id}').then(s=>s['summary.${id}'])`)
+  await control("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(()=>true)")
+  const popup = await attach('page','/popup.html')
+  const visible = (key:string)=>popup(`document.body.textContent.includes(chrome.i18n.getMessage('${key}'))`)
+  for (const mode of ['idle','finished','running']) {
+    await update('/recheck-fail')
+    await until('live inspection target',async()=>!(await read()).loading &&
+      await control(`chrome.tabs.get(${id}).then(t=>t.url.endsWith('/recheck-fail'))`))
+    if (mode!=='idle') {
+      await read({inspect:true})
+      await observed()
+      await until('saved one-time result',saved)
+      await until('inspection result in popup',()=>visible('inspected'))
+    }
+    if (mode==='running') {
+      site.holdRecheck()
+      await read({inspect:true})
+    } else await control(`chrome.tabs.update(${id},{url:'https://missing.invalid/'}).then(()=>true)`)
+    await until('active DNS error',()=>control(`chrome.webNavigation.getFrame({tabId:${id},frameId:0})
+      .then(f=>f?.errorOccurred && f.url.startsWith('https://missing.invalid/'))`))
+    await until('ended inspection and cleared summary',async()=>{
+      const d = await read()
+      return !d.loading && !d.running && !d.main && !await attached() && !await saved()
+    })
+    const failed = mode==='running'
+    assert.equal((await read()).issue,failed?'failed':undefined,mode)
+    await until('matching toolbar title for '+mode,()=>title(failed?
+      "chrome.i18n.getMessage('gridTitle',Array(4).fill(chrome.i18n.getMessage('celly')))":"chrome.i18n.getMessage('neutral')"))
+    await until('matching popup for '+mode,()=>visible(failed?'failed':'manualIdle'))
+  }
+})
+
 test('failed manual rechecks preserve only the current document through conflict and timeout',async t=>{
   const {id,site,control,go,read,observed,attach,attached} = await start(t)
   await go('/recheck')
