@@ -518,7 +518,7 @@ async function details(id: number) {
   const pending = !sessions.manual && !base.issue && (page.navigatingAway ||
     (main?.context.evidence === 'network' ? !page.settled : tab.status === 'loading'))
   const issue = base.issue ?? (!pending && !main && !sessions.manual ? page.missingReason : undefined)
-  return {...base,...snapshot,summaryOnly:slot.summaryOnly,issue,warning,pending}
+  return {...base,...snapshot,summaryOnly:slot.summaryOnly,issue,warning,pending,recovering:page.recovering}
 }
 chrome.runtime.onMessage.addListener((message,sender,respond) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('popup.html'))) return

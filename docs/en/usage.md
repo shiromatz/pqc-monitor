@@ -61,6 +61,7 @@ A standalone ML-KEM group reported for TLS 1.3 or QUIC appears as **Post-quantum
 - **Path estimate from matching attributes** means two snapshots agreed in order, adjacent issuer and subject names matched, and the leaf attributes agreed with the response.
 - **High-confidence path estimate** additionally requires a matching SHA-256 fingerprint from the response. The fingerprint identifies the leaf only.
 - **Estimated server key** means two captures agree with the page's certificate attributes and handshake. A classical key can turn the cell red even if the root is missing or a matching resource overlaps the capture. The rest of the path stays unconfirmed. This check can never turn the cell green.
+- After a missed request start, a note below the cells identifies a certificate estimate recovered from **a later resource on the same connection** or **the same connection before disconnection**. Both can flag a classical key or path in red. Neither confirms the path Chrome used.
 - **Reference certificates** may belong to another connection. Expand the section to see why the comparison was inconclusive.
 
 An eligible estimate can turn the certificate cell green or red. Hover over the toolbar icon or expand the certificate section to see the evidence. An estimate alone cannot confirm or reject server authentication. See the [path checks](architecture.md#origin-based-estimate).

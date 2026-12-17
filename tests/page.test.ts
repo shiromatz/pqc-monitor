@@ -657,6 +657,60 @@ test('a previous assessment is single-use, short-lived and bound to an exact reu
   }
 })
 
+test('resource recovery requires both empty reads and one complete, uncontested top-frame request',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for (const mode of ['resource','ambiguous','redirect','child','cache','prefetch','worker','differentPeer',
+      'noReuse','wrongFrame','otherOrigin','failedRead','expired','cancelled','permission','navigation','conflict']) {
+    const p = new Page(()=>{})
+    try {
+      let calls = 0
+      p.readCertificates = async()=>{
+        calls++
+        if (mode==='failedRead') throw Error('CDP command failed')
+        return calls<=2 ? [] : path
+      }
+      p.resumeNavigation('root','a','original')
+      p.response('',matchingResponse())
+      p.commit(frame('b'))
+      await setImmediate()
+      assert.equal(p.recovering,mode!=='failedRead')
+      if (mode==='expired') t.mock.timers.tick(10000)
+      const req = request('b','sub','Fetch')
+      const event = {...matchingResponse(),requestId:'sub',type:'Fetch' as const}
+      const r = event.response
+      if (mode==='child') {
+        p.attachFrame('child','root')
+        req.frameId=event.frameId='child'
+      }
+      if (mode==='ambiguous') p.request('',request('b','other','Fetch'))
+      if (mode==='redirect') req.redirectResponse = {...r,status:302}
+      if (mode==='cache') r.fromDiskCache=true
+      if (mode==='prefetch') r.fromPrefetchCache=true
+      if (mode==='worker') r.fromServiceWorker=true
+      if (mode==='differentPeer') r.securityDetails!.serverSignatureAlgorithm=0x0804
+      if (mode==='noReuse') r.connectionReused=false
+      if (mode==='wrongFrame') event.frameId='child'
+      if (mode==='otherOrigin') req.request.url=r.url='https://other.example/'
+      p.request('',req)
+      p.response('',event)
+      p.loaded('unrelated')
+      const started = ['resource','cancelled','permission','navigation','conflict'].includes(mode)
+      assert.equal(calls,started?3:2,mode)
+      if (mode==='cancelled') p.failed('','sub')
+      if (mode==='permission') p.cancelRecovery()
+      if (mode==='navigation') p.start('c',Date.now())
+      if (mode==='conflict') otherConnection(p)
+      p.loaded('sub')
+      p.loaded('sub')
+      await setImmediate()
+      assert.equal(calls,mode==='resource'?4:started?3:2,mode)
+      // The synthetic leaf does not contain the declared SAN.
+      assert.equal(p.displayed.main?.axes.chain.status,'unknown',mode)
+      assert.equal(p.displayed.main?.recovery,undefined)
+    } finally { p.finish() }
+  }
+})
+
 test('only the securityInfo build waits 250 ms for response matching', async t => {
   t.mock.timers.enable({apis:['setTimeout']})
   for (const securityInfo of [false,true]) {

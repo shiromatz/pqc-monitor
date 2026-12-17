@@ -146,6 +146,7 @@ export class Page {
   }
   get missingReason() { return this.active.missingReason }
   get settled() { return this.active.settled }
+  get recovering() { return this.active.recovering }
   cancelRecovery() {
     this.active.cancelRecovery()
     this.previous?.cancelRecovery()
@@ -335,7 +336,9 @@ export class Page {
     this.update()
   }
 
-  loaded(id:string) { this.active.resourceDone(identify('',id),true) }
+  loaded(id:string) {
+    if (this.active.recovering) this.active.resourceDone(identify('',id),true)
+  }
 
   failed(session: string, id: string, canceled = true) {
     const key = identify(session,id)
@@ -466,6 +469,7 @@ class DocumentCapture {
   }
 
   get settled() { return !!this.snapshot.main && !this.probe }
+  get recovering() { return !!this.recovery?.ready }
 
   takeEstimate() {
     const recent = this.recent
@@ -663,12 +667,12 @@ class DocumentCapture {
     const req = this.pending.get(id)
     const r = p.response
     if (!req) {
+      if (this.recovery && site(r.url) === (this.snapshot.main ?? this.unmatched?.item)?.origin) this.cancelRecovery()
       if (!session && p.type === 'Document') this.recover(p)
-      else if (this.recovery && site(r.url) === this.snapshot.main?.origin) this.cancelRecovery()
       return
     }
     if (req.loader !== p.loaderId || req.origin !== site(r.url)) {
-      if (this.recovery && site(r.url) === this.snapshot.main?.origin) this.cancelRecovery()
+      if (this.recovery && site(r.url) === (this.snapshot.main ?? this.unmatched?.item)?.origin) this.cancelRecovery()
       if (req.main) this.missingReason = 'unmatchedResponse'
       return
     }
@@ -827,7 +831,7 @@ class DocumentCapture {
       if (state !== this.recovery || main !== this.snapshot.main) return
       this.cancelRecovery()
       const axis = chainAxis(main.chain,chain)
-      if (!axis.estimated || axis.status !== 'classical') return
+      if (!axis.estimated || axis.status !== 'classical' || chain.certs[0]?.mtc) return
       main.candidate = chain
       main.axes.chain = axis
       main.recovery = 'resource'

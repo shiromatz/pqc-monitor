@@ -6,7 +6,7 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 52 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 54 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
@@ -36,7 +36,7 @@ The [navigation tests](../../tests/chrome/navigation.ts) used the same Chrome ve
 - A frame and worker created while a main response was pending belonged to the old page. HTTP 204 kept them there. The HTTP 200 destination had an empty traffic list.
 - Back and Forward both produced a persisted `pageshow` and the original four results and observation time. Reloading the same URL produced a new result.
 - Two HTTP/1.1 connections to the same origin with matching attributes permitted a classical server-key estimate. Changing the second connection's certificate subject left the chain unconfirmed.
-- When an external frame interrupted a pending navigation, the monitor reattached once before the server released its response. HTTP 200 yielded the key exchange, cipher and handshake signature. The previous implementation skipped certificate comparison in this case. Both new lookups returned zero certificates, leaving the chain unconfirmed. HTTP 204 preserved the old result. The monitor counted a subsequent fetch in both cases.
+- An external frame interrupted a pending navigation. The monitor reattached once before the response. HTTP 204 preserved the old result. With HTTP 200, Chrome reported the TLS parameters but both main certificate lookups returned empty lists. A later fetch on the same connection returned two certificates at response and the same two at completion. The open popup updated from unconfirmed to an estimated classical result. In a separate run on a reused connection, the popup identified the pre-disconnect estimate before any resource loaded. A different socket with the same certificate left the cell unconfirmed and triggered no additional lookups.
 - Twenty external frames at 300 ms intervals stopped at three immediate retries. A new document reset the limit. Four frames at four-second intervals scheduled one alarm. Monitoring resumed with the original result and a successful manual retry reset the limit.
 - Back restored the retained observation and an earlier result after reconnection. Back also recovered two documents in succession after another extension’s iframe disconnected monitoring. An internal `chrome://version` page outlived the idle worker. Back restored the original time and four cells after worker restart, and closing the tab cleared its saved history. We checked `pageshow.persisted` for the restored documents.
 - With monitoring reconnected or detached, an active DNS error document cleared the previous summary and restored the four unconfirmed toolbar labels. A download and HTTP 204 kept the observation.
@@ -63,6 +63,21 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 ## Chrome observations
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
+
+### Certificate recovery and public sites on 2026-12-17
+
+We compared `4a750f0` with the recovery build in separate fresh profiles on headless Chrome for Testing 159.0.8154.107 for Windows. We opened the same 20 public homepages in the same order. The table counts main documents with a classical certificate estimate out of 20 per condition.
+
+| Condition | Before | After |
+| --- | ---: | ---: |
+| First visit in a new tab | 16 | 17 |
+| Ordinary reload | 19 | 18 |
+| Inspection with automatic monitoring on | 20 | 20 |
+| Inspection with automatic monitoring off | 20 | 20 |
+
+Both builds returned 75 estimates in 80 observations. Path estimates changed from 51 to 50 and server-key-only estimates from 24 to 25. All four checks matched in 78 observations. One first visit missed the main response before the change and produced a server-key estimate afterwards. One ordinary reload switched from a network response to a service worker response. Neither recovery method supplied a public-site result. These differences do not demonstrate a recovery benefit or regression. The loopback navigation tests above exercised both methods directly.
+
+We counted main-document results even when the tab was still busy at the sampling deadline (three observations before and seven after). We repeated the baseline sequence for two slow sites with a longer wait because the original inspection attempts had returned the preceding observation. No public page showed four green cells.
 
 ### Network buffer measurements on 2026-12-16
 

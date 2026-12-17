@@ -24,6 +24,8 @@ Read the reason below the four cells. Chrome may trust the site even if certific
 
 If the path stops short of the root, the monitor may still identify a classical server key from two matching readings and the handshake. It labels this red result **Estimated** and explains which evidence was available. The same rule can apply to overlapping connections with matching attributes. Conflicting attributes prevent this estimate.
 
+When Chrome returns two empty lists after an early reconnect, a recent estimate on the same connection can fill the gap. The monitor can also use a later resource on that connection if Chrome reports both its response and completion. It does not fetch a resource itself. If neither source qualifies, the cell stays yellow. Use the [inspection button](usage.md) for a fresh observation.
+
 Even a site icon can use a second connection to the same origin. If its response arrives during certificate capture, the popup may report a connection ID conflict. The [inspection button](usage.md) can briefly delay a request for `/favicon.ico` to reduce this risk. Other resources or a slow certificate lookup can still cause conflicts. The other three checks can still use TLS details from the main response. A conflict alone does not mean Chrome rejected the certificate.
 
 If no certificates appear, check the extension's site access in `chrome://extensions/`. Some Chrome builds restrict the response-specific certificate API even with permission. The [Chrome observations](measurements.md#chrome-observations) describe what was available in the tested build.

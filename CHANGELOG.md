@@ -6,6 +6,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Added
 
+- Recover a classical certificate estimate after two empty Chrome readings using a recent result or a later resource on the same TLS connection. Identify the source in the popup. Recovery sends no extra requests and cannot turn the cell green.
+
 - Recognize standalone ML-KEM in TLS 1.3 and QUIC and show its pending TLS specification status.
 
 - Keep up to three recent document summaries per tab in session storage. Match the original assessment by document ID across debugger disconnects, excluded pages and worker restarts.

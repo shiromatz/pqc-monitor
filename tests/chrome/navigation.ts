@@ -390,6 +390,14 @@ test('manual inspections pause while deciding and restore the result or idle sta
 })
 
 const externalFrame = "const f=document.createElement('iframe');f.src='pqctest-none://test';document.body.append(f)"
+async function recoveryPopup({control,attach}:Awaited<ReturnType<typeof start>>) {
+  await control("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(()=>true)")
+  const popup = await attach('page','/popup.html')
+  return (key:'noCapture'|'resourceEstimate'|'previousEstimate')=>until('popup showing '+key,()=>
+    popup(`document.readyState==='complete' && document.querySelector('.inspect')?.disabled===false &&
+      document.body.textContent.includes(chrome.i18n.getMessage('${key}'))`))
+}
+
 async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
   await worker(`globalThis.trace={attempts:0,reasons:[]}
     const originalAttach=chrome.debugger.attach
@@ -447,6 +455,8 @@ test('disconnect during a pending navigation reconnects before the first respons
       if (counts.some(n=>n<=0)) assert.equal(next.axes.chain.status,'unknown')
       t.diagnostic('Response-only certificate counts '+counts.join('/')+' · '+next.axes.chain.status)
     }
+    const visible = status===200 ? await recoveryPopup(fixture) : undefined
+    if (visible && await worker('reads.every(n=>n===0)')) await visible('noCapture')
     // Consume the body so Chrome reports loadingFinished for this request.
     await evaluate("fetch('/data').then(r=>r.text())")
     await until('monitoring resumed',async()=>!!(await read()).rows?.length)
@@ -463,6 +473,7 @@ test('disconnect during a pending navigation reconnects before the first respons
         const pairs = await worker<number[]>('reads')
         assert.equal(pairs.length,4)
         assert.ok(pairs[2]>0 && pairs[2]===pairs[3])
+        await visible!('resourceEstimate')
         t.diagnostic('Same connection · '+pairs.join('/')+' · '+result.axes.chain.status)
       } else assert.equal(counts.length,2)
     }
@@ -492,7 +503,42 @@ test('early reattachment can reuse a recent estimate before any resource loads',
   assert.deepEqual(main.axes.chain,before.main?.axes.chain)
   assert.equal(main.candidate,undefined)
   assert.equal(after.rows?.length,0)
+  await (await recoveryPopup(fixture))('previousEstimate')
   t.diagnostic('Same connection · '+main.recovery+' · '+main.axes.chain.status)
+})
+
+test('a later socket with the same certificate cannot fill empty readings',async t=>{
+  const fixture = await start(t)
+  const {id,worker,site,go,update,evaluate,attached,observed,read} = fixture
+  await traceReconnects(fixture)
+  const before = await go('/before-other-socket')
+  await worker(`globalThis.reads=0
+    globalThis.socket=0
+    const sendCommand=chrome.debugger.sendCommand
+    chrome.debugger.sendCommand=function(target,method,...args){
+      if (target.tabId===${id} && method==='Network.getCertificate') reads++
+      return sendCommand.call(this,target,method,...args)
+    }
+    chrome.debugger.onEvent.addListener((s,m,p)=>{
+      if (s.tabId===${id} && m==='Network.responseReceived' && p.type==='Fetch') socket=p.response.connectionId
+    })`)
+  site.closeConnections()
+  await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
+  await update('/held')
+  await until('navigation pending',async()=>site.waiting)
+  try {
+    await until('early reattachment',async()=>await worker('trace.attempts===1') && await attached())
+  } finally { site.release() }
+  const {main} = await observed(before.main?.at)
+  assert.ok(main?.connectionId && main.connectionId!==before.main?.connectionId)
+  assert.equal(main.candidate?.reason,'noCapture')
+  site.closeConnections()
+  await evaluate("fetch('/data').then(r=>r.text())")
+  await until('response on a different socket',()=>worker('socket>0 && socket!=='+main.connectionId))
+  const next = await read()
+  assert.equal(next.main?.axes.chain.status,'unknown')
+  assert.equal(next.main?.recovery,undefined)
+  assert.equal(await worker('reads'),2)
 })
 
 test('repeated external frames stop at three retries and the next commit cancels the alarm',async t=>{
