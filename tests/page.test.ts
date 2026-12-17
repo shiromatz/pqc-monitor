@@ -1175,7 +1175,64 @@ test('restoring a disconnected tab never reattaches on popup reads or after user
   await s.set(false)
 })
 
-test('switching back to automatic waits for the network listener and reinspection keeps both tabs attached', async () => {
+test('unknown children are not inherited by the first committed document',()=>{
+  const p = new Page(()=>{})
+  assert.equal(p.attachChild('old',''),undefined)
+  assert.equal(p.attachChild('old-frame','','sub'),undefined)
+  p.commit(frame('a'))
+  assert.equal(p.hasChild('old'),false)
+  assert.equal(p.hasChild('old-frame'),false)
+  assert.equal(p.attachChild('new',''),p.snapshot)
+  p.finish()
+})
+
+test('setup never holds the four attach permits, stop or a newer session hostage', async()=>{
+  const setup = Promise.withResolvers<void>()
+  const stored = new Set<number>()
+  const detached:number[]=[]
+  const s = new Sessions({
+    attach:async()=>{},detach:async id=>{detached.push(id);stored.delete(id)},
+    configure:()=>setup.promise,icon:async()=>{},save:async()=>{},
+    saveAttached:async id=>{stored.add(id)}
+  })
+  await s.set(true)
+  await Promise.all(Array.from({length:5},(_,i)=>s.watch(i)))
+  await setImmediate()
+  assert.equal(stored.size,5)
+  const check = s.inspect(0,async()=>assert.fail('cancelled inspection'))
+  await setImmediate()
+  await s.set(false)
+  await check
+  assert.equal(stored.size,0)
+  assert.equal(detached.length,5)
+  await s.set(true)
+  await s.watch(0)
+  await s.suspend(0)
+  assert.equal(stored.size,0)
+  setup.reject(Error('detached'))
+  await setImmediate()
+  assert.equal(s.slots.size,0)
+})
+
+test('a live setup error disconnects and records conflict after clearing ownership',async()=>{
+  const log:string[]=[]
+  const setup=Promise.withResolvers<void>()
+  const s=new Sessions({
+    attach:async()=>{},detach:async()=>{log.push('detach')},configure:()=>setup.promise,
+    saveAttached:async()=>{log.push('owned')},saveProblem:async(_,reason)=>{log.push(String(reason))},
+    icon:async()=>{},save:async()=>{}
+  })
+  await s.set(true)
+  await s.watch(1)
+  setup.reject(Error('Network.enable'))
+  await setImmediate()
+  assert.deepEqual(log,['owned','detach','conflict'])
+  assert.equal(s.slots.get(1)?.problem,'conflict')
+  assert.equal(s.slots.get(1)?.owned,false)
+  await s.set(false)
+})
+
+test('automatic mode returns after attach while explicit inspections wait for readiness', async () => {
   const configure = Promise.withResolvers<void>()
   const paint = Promise.withResolvers<void>()
   const calls:string[] = []
@@ -1191,11 +1248,14 @@ test('switching back to automatic waits for the network listener and reinspectio
   const second = s.watch(2)
   const waitForTab = s.watch(1).then(() => calls.push('modeReady'))
   await setImmediate()
-  assert.deepEqual(calls,['attach1','attach2'])
+  assert.deepEqual(calls,['attach1','attach2','modeReady'])
+  const inspect = s.inspect(2,async()=>{calls.push('reload')})
+  await setImmediate()
+  assert.ok(!calls.includes('reload'))
   configure.resolve()
   paint.resolve()
-  await Promise.all([first,second,waitForTab])
-  assert.ok(calls.indexOf('modeReady') > calls.indexOf('ready1'))
+  await Promise.all([first,second,waitForTab,inspect])
+  assert.ok(calls.indexOf('reload') > calls.indexOf('ready2'))
   const p = s.slots.get(1)!.page
   navigation(p)
   p.commit(frame('b'))

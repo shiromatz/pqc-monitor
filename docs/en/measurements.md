@@ -6,7 +6,7 @@ For the assessment rules, see [Architecture](architecture.md). The [Chrome obser
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 54 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 57 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
@@ -63,6 +63,14 @@ The serious-error icon has simulated coverage. The browser tests exercised a deb
 ## Chrome observations
 
 On 2026-12-15, the unpacked build ran in dedicated profiles on Windows NT 10.0.26300 with Chrome for Testing 159.0.8154.107 (win64) and Node.js 24.20.0. Observations included debugger events, extension messages, tab titles, and popup output. These are historical samples. Site configurations change and the extension never classifies a connection by hostname.
+
+### Attachment and setup on 2026-12-17
+
+In Chrome 159, `Network.enable`, `Page.enable` and `Page.getFrameTree` were still pending after three seconds on a held navigation. Both target commands finished in about 1 ms. Detach and reattach each took about 1 ms. The outstanding commands rejected on detach.
+
+With setup running separately, stopping and switching to manual mode both detached before the server replied and cleared ownership and alarms. Resuming captured the destination TLS response. Four simultaneous held reattachments left room for a fifth tab. A different-origin iframe and a worker continued sending on the old page during a restart. Neither appeared in the destination's traffic. The tests use server release as the boundary, independent of machine speed.
+
+Before implementation, four fresh profiles of 25 new tabs each on `5385cd4` yielded 2, 38 and 97 main TLS responses per 100 tabs at nominal server delays of 0, 12 and 20 ms. Certificate estimates numbered 0, 28 and 89 respectively. These loopback rates depend on scheduling.
 
 ### Certificate recovery and public sites on 2026-12-17
 

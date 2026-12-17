@@ -408,6 +408,92 @@ async function traceReconnects({id,worker}:Awaited<ReturnType<typeof start>>) {
     chrome.debugger.onDetach.addListener((s,r)=>{if(s.tabId===${id}) trace.reasons.push(r)})`)
 }
 
+test('stop and manual mode detach during a held reconnect and never restore stale ownership',async t=>{
+  const fixture = await start(t)
+  const {id,control,site,worker,read,attached,evaluate,go,update,observed} = fixture
+  await traceReconnects(fixture)
+  for (const manual of [false,true]) {
+    const before = await go('/interrupt-'+manual)
+    await evaluate('setTimeout(()=>{'+externalFrame+'},600);true')
+    await update('/held')
+    try {
+      await until('reattachment with response held',async()=>site.waiting && await attached() &&
+        await worker('trace.attempts==='+ (manual?3:1)))
+      await until('owned marker',()=>control(`chrome.storage.session.get('${id}').then(r=>r['${id}']===true)`))
+      const stopped = await read(manual?{manual:true}:{enabled:false})
+      assert.equal(stopped.issue,manual?undefined:'stopped')
+      assert.equal(await attached(),false)
+      assert.ok(site.waiting)
+      assert.deepEqual(await control(`chrome.storage.session.get(['${id}','retry.${id}'])`),{})
+      assert.equal(await control(`chrome.alarms.getAll().then(list=>list.length)`),0)
+      await read(manual?{manual:false}:{enabled:true})
+      await until('new attachment before server release',attached)
+      assert.ok(site.waiting)
+    } finally { site.release() }
+    const result = await observed(before.main?.at)
+    assert.equal(result.main?.context.secure,true)
+    assert.equal(result.main?.axes.group.status,'hybrid')
+    assert.equal(await attached(),true)
+  }
+})
+
+test('four early reattachments awaiting responses leave room for a fifth tab',async t=>{
+  const {id,site,control,worker,go} = await start(t)
+  await go('/first')
+  const create = (path:string)=>control<number>(`chrome.tabs.create({url:'${site.origin}${path}',active:false}).then(t=>t.id)`)
+  const ids = [id,...await Promise.all([1,2,3].map(i=>create('/before'+i)))]
+  const ready = (tab:number)=>control(`chrome.tabs.get(${tab}).then(t=>t.status==='complete'&&!t.pendingUrl)`)
+  const attached = (tab:number)=>control(`chrome.debugger.getTargets().then(ts=>ts.some(t=>t.tabId===${tab} && t.attached))`)
+  for (const tab of ids) await until('ready tab',async()=>await ready(tab) && await attached(tab))
+  await worker(`globalThis.lost=new Set()
+    chrome.debugger.onDetach.addListener((s,r)=>{if(r==='target_closed')lost.add(s.tabId)})`)
+  try {
+    // Chrome can serialize requests for one URL. Hold four distinct loads
+    // and observe each real disconnect before moving the next tab.
+    for (const [index,tab] of ids.entries()) {
+      await control(`chrome.tabs.update(${tab},{active:true}).then(()=>true)`)
+      await worker(`chrome.debugger.sendCommand({tabId:${tab}},'Runtime.evaluate',
+        {expression:"setTimeout(()=>{${externalFrame}},700);true",userGesture:true})`)
+      await control(`chrome.tabs.update(${tab},{url:'${site.origin}/held?tab=${tab}'}).then(()=>true)`)
+      await until('held request '+index,async()=>site.pendingCount===index+1)
+      await until('early reconnect '+index,async()=>await worker('lost.has('+tab+')') && await attached(tab))
+    }
+    const fifth = await create('/fifth')
+    await until('fifth tab monitored',async()=>await ready(fifth) && await attached(fifth))
+    assert.equal(site.pendingCount,4)
+  } finally { site.release() }
+})
+
+test('resuming without a frame tree never transfers old iframe and worker traffic',async t=>{
+  const {worker,site,go,read,evaluate,update,observed,attached} = await start(t)
+  const sibling = await site.sibling()
+  t.after(()=>sibling.close())
+  const before = await go('/old-owner')
+  await evaluate(`(()=>{
+    const f=document.createElement('iframe')
+    f.src='${sibling.origin}/frame'
+    document.body.append(f)
+    const job=new Worker('/post.js')
+    setInterval(()=>job.postMessage(1),150)
+  })()`)
+  await until('both old children sending',async()=>sibling.requests>0 && site.workerRequests>0)
+  await read({enabled:false})
+  await worker(`globalThis.oldWorker=false
+    chrome.debugger.onEvent.addListener((s,m,p)=>{
+      if (m==='Target.attachedToTarget' && p.targetInfo.type==='worker') oldWorker=true
+    })`)
+  await update('/held')
+  try {
+    await until('main held',async()=>site.waiting)
+    await read({enabled:true})
+    await until('old worker discovered',async()=>await attached() && await worker('oldWorker'))
+    const ticks = sibling.requests, posts = site.workerRequests
+    await until('old traffic after restart',async()=>sibling.requests>ticks && site.workerRequests>posts)
+  } finally { site.release() }
+  const after = await observed(before.main?.at)
+  assert.deepEqual(after.rows,[])
+})
+
 test('disconnect during a pending navigation reconnects before the first response or cancellation',async t=>{
   const fixture = await start(t)
   const {worker,site,go,update,evaluate,attached,read} = fixture

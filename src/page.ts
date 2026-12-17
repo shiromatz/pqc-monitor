@@ -364,6 +364,9 @@ export class Page {
     this.frameOwner(parent)?.frames.set(id,'')
   }
   attachChild(id:string, parentSession:string, frameId?:string) {
+    // Auto-attach can discover the old document's workers or frames before
+    // the first frame tree. Without a known owner, never adopt their traffic.
+    if (!this.displayedDocument.confirmed) return
     // The top-level session is shared while navigation is provisional.
     // Nested sessions and out-of-process frames already have an owner.
     const owner = parentSession ? this.previous?.children.has(parentSession) ? this.previous :

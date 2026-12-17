@@ -8,6 +8,7 @@ export interface Driver {
   attach(id: number): Promise<void>
   detach(id: number): Promise<void>
   configure(id: number, page: Page): Promise<void>
+  saveAttached?(id:number, attached:boolean):Promise<void>
   icon(id: number, value: Icon, estimated?: boolean, label?:string): Promise<void>
   save(enabled: boolean, manual: boolean): Promise<void>
   saveSummary?(id:number, summary?:Summary): Promise<void>
@@ -37,6 +38,9 @@ interface Slot {
   tab: TabState
   page: Page
   owned: boolean
+  preparing?: Promise<void>
+  cancelSetup?: () => void
+  cancelQueue?: () => void
   problem?: string
   icon?: Icon
   estimated?: boolean
@@ -269,6 +273,7 @@ export class Sessions {
   private finish(id:number, slot:Slot, issue?:string) {
     if (this.slots.get(id) !== slot || slot.once !== 'running') return
     slot.once = 'finished'
+    slot.cancelSetup?.()
     const prior = slot.priorCheck
     slot.priorCheck = undefined
     clearTimeout(slot.deadline)
@@ -332,6 +337,8 @@ export class Sessions {
     }
     if (once) this.startDeadline(id,slot)
     await pending
+    // Only an explicit reload needs the complete protocol setup.
+    await slot.preparing
     if (this.slots.get(id) !== slot || !slot.owned || slot.problem || slot.once === 'finished' ||
         once !== this.manual || !this.enabled) return
     // Both kinds of inspection start with a fresh navigation. Do not attribute
@@ -424,6 +431,34 @@ export class Sessions {
     if (save) void this.serial(id,() => save(id,problem,{documentId:active,attempts,resumed,due}))
   }
 
+  // Protocol replies can be deferred until a navigation commits. Never put
+  // them on the per-tab queue that owns attach, detach and storage writes.
+  private configure(id:number, slot:Slot) {
+    const current = () => this.slots.get(id) === slot && slot.owned && !slot.problem && slot.once !== 'finished'
+    const gate = Promise.withResolvers<void>()
+    slot.preparing = gate.promise
+    const done = () => {
+      slot.cancelSetup = slot.preparing = undefined
+      gate.resolve()
+    }
+    slot.cancelSetup = done
+    const setup = this.driver.configure(id,slot.page)
+    const save = this.driver.saveAttached
+    if (save) void this.serial(id,async()=>{ if (current()) await save(id,true) })
+    void setup.then(done,()=>{
+      if (current()) {
+        if (slot.once) this.finish(id,slot,'conflict')
+        else {
+          // Clear the attachment marker before writing the failure reason.
+          void this.serial(id,()=>this.release(id,slot))
+          this.connectionProblem(id,slot,'conflict')
+          void this.paint(id,slot)
+        }
+      }
+      done()
+    })
+  }
+
   watch(id: number, {recover = false, once = false, background = false, reconnected = false, retained, tab = newTab()}:WatchOptions = {}) {
     if (!this.enabled || this.manual !== once) return Promise.resolve()
     // A slot exists while attach and Network.enable are still pending.
@@ -440,8 +475,20 @@ export class Sessions {
       if (!current()) return
       // Live navigations take precedence over the backlog of already open tabs.
       const queue = background ? this.background : this.waiting
-      if (this.active >= 4) await new Promise<void>(resolve => queue.push(resolve))
-      else this.active++
+      if (this.active >= 4) {
+        const granted = await new Promise<boolean>(resolve=>{
+          const resume = () => resolve(true)
+          queue.push(resume)
+          slot.cancelQueue = () => {
+            const index = queue.indexOf(resume)
+            if (index < 0) return
+            queue.splice(index,1)
+            resolve(false)
+          }
+        })
+        slot.cancelQueue = undefined
+        if (!granted) return
+      } else this.active++
       try {
         if (!current()) return
         const attaching = slot.owned ? undefined : this.driver.attach(id)
@@ -450,7 +497,7 @@ export class Sessions {
           await attaching
           slot.owned = true
         }
-        if (current()) await this.driver.configure(id,page)
+        if (current()) this.configure(id,slot)
       } catch {
         if (current()) {
           if (once) this.finish(id,slot,'conflict')
@@ -475,6 +522,8 @@ export class Sessions {
     const slot = this.slots.get(id)
     if (!slot) return Promise.resolve()
     this.slots.delete(id)
+    slot.cancelQueue?.()
+    slot.cancelSetup?.()
     slot.priorFrame?.estimate?.clear()
     clearTimeout(slot.deadline)
     slot.page.cancelTimers()
@@ -494,6 +543,9 @@ export class Sessions {
     if (!slot) return Promise.resolve()
     if (slot.once === 'finished') return Promise.resolve()
     slot.owned = false
+    slot.cancelSetup?.()
+    const save = this.driver.saveAttached
+    if (save) void this.serial(id,()=>save(id,false))
     if (reason === 'canceled_by_user') return this.set(false)
     if (slot.once) this.finish(id,slot,'inspectionDisconnected')
     else if (!slot.problem) {

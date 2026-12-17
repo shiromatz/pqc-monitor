@@ -102,6 +102,8 @@ function saveSummary(id:number, summary?:Summary) {
 const sessions = new Sessions({
   securityInfo: ENABLE_SECURITY_INFO,
   attach: id => chrome.debugger.attach({tabId:id},'1.3'),
+  saveAttached: (id,attached) => attached ? chrome.storage.session.set({[String(id)]:true}) :
+    chrome.storage.session.remove(String(id)),
   detach: async id => {
     await chrome.debugger.detach({tabId:id})
     await chrome.storage.session.remove(String(id))
@@ -123,7 +125,8 @@ const sessions = new Sessions({
       enableNetwork(target),
       send(target,'Page.enable'),
       send<Protocol.Page.GetFrameTreeResponse>(target,'Page.getFrameTree'),
-      chrome.webNavigation.getFrame({tabId,frameId:0}).catch(()=>null)
+      chrome.webNavigation.getFrame({tabId,frameId:0}).catch(()=>null),
+      children(target,page.displayed)
     ])
     if (current(tabId) !== page) return
     if (tree && (!page.root || page.priorLoader)) {
@@ -140,8 +143,6 @@ const sessions = new Sessions({
           (!slot.tab.documentId || slot.tab.documentId===active.documentId))
         sessions.committed(tabId,active.documentId,site(active.url))
     }
-    await children(target,page.displayed)
-    await chrome.storage.session.set({[String(tabId)]:true})
   },
   icon: setAction,
   saveSummary,
@@ -387,7 +388,7 @@ async function reconnectExternal(id:number) {
 }
 chrome.debugger.onDetach.addListener(({tabId},reason) => {
   if (tabId === undefined) return
-  void chrome.storage.session.remove(String(tabId))
+  if (!sessions.slots.has(tabId)) void chrome.storage.session.remove(String(tabId))
   if (reason === 'canceled_by_user' && !sessions.slots.has(tabId)) {
     canceled = true
     void sessions.set(false)

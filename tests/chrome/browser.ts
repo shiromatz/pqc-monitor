@@ -11,7 +11,7 @@ import { startSite } from './site.ts'
 type Commands = ProtocolMapping.Commands
 type Reply = {id:number; result:unknown; error?:{message:string}}
 
-export async function startFixture(t:TestContext,executable:string) {
+export async function startFixture(t:TestContext,executable:string,extension='dist') {
   const dir = await mkdtemp(join(tmpdir(),'pqc-monitor-'))
   let site:Awaited<ReturnType<typeof startSite>>|undefined
   let browser:ReturnType<typeof launch>|undefined
@@ -23,7 +23,7 @@ export async function startFixture(t:TestContext,executable:string) {
     }
   })
   site = await startSite(dir)
-  browser = launch(executable,site.profile)
+  browser = launch(executable,site.profile,extension)
   const {send,attach} = browser
   const {product} = await send('Browser.getVersion')
   t.diagnostic(product)
@@ -43,12 +43,12 @@ export async function until<T>(description:string, read:()=>Promise<T>,timeout=1
 
 // Leave the inspected tab to chrome.debugger. The test attaches only to the
 // extension's worker and its own pages, over a private, null-delimited pipe.
-export function launch(executable:string,profile:string) {
+export function launch(executable:string,profile:string,extension='dist') {
   const child = spawn(executable,[
     '--headless=new','--remote-debugging-pipe','--no-first-run','--no-default-browser-check',
     '--disable-background-networking','--disable-background-timer-throttling','--no-proxy-server',
     '--host-resolver-rules=MAP fixture.invalid 127.0.0.1, MAP * ~NOTFOUND',
-    '--user-data-dir='+profile,'--load-extension='+[resolve('dist'),resolve('tests/chrome/iframe-extension')].join(','),
+    '--user-data-dir='+profile,'--load-extension='+[resolve(extension),resolve('tests/chrome/iframe-extension')].join(','),
     '--window-size=520,460','--lang=en','about:blank'
   ],{windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']})
   const input = child.stdio[3] as Writable
