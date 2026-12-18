@@ -35,7 +35,9 @@ The [project commands](../../CONTRIBUTING.md) passed type checking, 72 Node.js t
 
 ### Chrome integration tests
 
-The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and runs both browser tests in the required `test` job. Including the two distribution tests for optional access and consent, the suites contain 3 Chrome 144 tests and 43 Chrome 159 tests, counting the parent test as Node.js does. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
+The [CI workflow](../../.github/workflows/ci.yml) builds the extension once and runs both browser suites in the required `test` job. Including the three distribution tests for the Auto-monitor switch, optional access and consent, the suites contain 4 Chrome 144 tests and 44 Chrome 159 tests, counting the parent test as Node.js does. See [Contributing](../../CONTRIBUTING.md#run-the-chrome-tests) for local setup.
+
+In the [switch test](../../tests/chrome/access.ts), Chrome for Testing 144 and 159 each toggled Auto-monitor off and on with Space under two motion preferences. At `8d44b76`, focus left the switch in all eight cases and the thumb never animated. After the fix, focus stayed on the switch in all eight cases. Chrome reported a position transition in all four normal cases and none of the four reduced-motion cases.
 
 On Windows, the [minimum-version test](../../tests/chrome/minimum.ts) loaded the extension in headless Chrome for Testing 144.0.7559.133. A local TLS 1.3 page negotiated `X25519MLKEM768`, `AES_256_GCM` and an ECDSA P-256 SHA-256 handshake signature. The certificate chain was estimated classical. The popup showed two green cells above two red cells. This CI test covers startup and a basic assessment on Chrome 144. The additional Chrome 144 results below come from separate local runs.
 

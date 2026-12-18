@@ -3,6 +3,53 @@ import assert from 'node:assert/strict'
 import { startFixture, until } from './browser.ts'
 import type { Snapshot } from '../../src/page.ts'
 
+test('Auto-monitor switch keeps keyboard focus and respects reduced motion',async t=>{
+  const path = process.argv[1].endsWith('minimum.ts') ? process.env.CHROME_144_PATH : process.env.CHROME_PATH
+  assert.ok(path)
+  const {site,attach,send} = await startFixture(t,path)
+  const control = await attach('page','/popup.html?welcome')
+  await control("chrome.runtime.sendMessage({consent:'automatic'})")
+  const id = await control<number>(`chrome.tabs.create({url:'${site.origin}/'}).then(t=>t.id)`)
+  await until('test tab loaded',()=>control(`chrome.tabs.get(${id}).then(t=>t.status==='complete')`))
+  await control("chrome.tabs.create({url:chrome.runtime.getURL('popup.html'),active:false}).then(()=>true)")
+  const popup = await attach('page','/popup.html')
+  await until('switch ready',()=>popup("document.querySelector('.automatic')?.ariaChecked==='true'"))
+  const target = (await send('Target.getTargets')).targetInfos.find(t=>t.url.endsWith('/popup.html'))
+  assert.ok(target)
+  const {sessionId} = await send('Target.attachToTarget',{targetId:target.targetId,flatten:true})
+  await send('Page.bringToFront',undefined,sessionId)
+  await popup(`document.addEventListener('transitionrun',e=>{
+    if (e.target.matches('.automatic') && e.propertyName.startsWith('background-position')) window.moved=true
+  })`)
+  const results = []
+  for (const motion of ['no-preference','reduce']) {
+    await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:motion}]},sessionId)
+    for (const checked of ['false','true']) {
+      assert.ok(await popup(`(()=>{
+        window.moved=false
+        const button=document.querySelector('.automatic')
+        button.focus()
+        getComputedStyle(button,'::after').backgroundPosition
+        return document.activeElement===button
+      })()`))
+      for (const type of ['keyDown','keyUp'] as const)
+        await send('Input.dispatchKeyEvent',{type,key:' ',code:'Space',windowsVirtualKeyCode:32},sessionId)
+      await until('mode changed',()=>popup(`document.querySelector('.automatic')?.ariaChecked==='${checked}'`))
+      // Wait for the actual transition, including the switch's pseudo-element.
+      const result = await popup<{focus:boolean;moved:boolean}>(`(async()=>{
+        const button=document.querySelector('.automatic')
+        await Promise.all(button.getAnimations({subtree:true}).map(a=>a.finished))
+        await new Promise(requestAnimationFrame)
+        return {focus:document.activeElement===button,moved:window.moved}
+      })()`)
+      t.diagnostic(`${motion} checked=${checked} focus=${result.focus} moved=${result.moved}`)
+      results.push(result)
+    }
+  }
+  assert.deepEqual(results.map(r=>r.focus),[true,true,true,true])
+  assert.deepEqual(results.map(r=>r.moved),[true,true,false,false])
+})
+
 test('the distribution observes TLS without an HTTPS host grant',async t=>{
   const path = process.argv[1].endsWith('minimum.ts') ? process.env.CHROME_144_PATH : process.env.CHROME_PATH
   assert.ok(path)

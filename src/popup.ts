@@ -233,6 +233,29 @@ function siteControls(origin?:string) {
   return panel
 }
 
+// Keep the switch mounted across mode changes. Only its checked state and
+// action change, so the browser can retain focus and animate the thumb.
+function monitorControls({enabled,origin,manual,scope}: Model) {
+  if (welcome || !enabled) return
+  let row = main.querySelector<HTMLElement>('.controls')
+  if (!row) {
+    row = el('div','','line controls')
+    const button = el('button',msg('automatic'),'automatic')
+    button.setAttribute('role','switch')
+    row.append(el('div','','host'),button)
+  }
+  const host = row.querySelector<HTMLElement>('.host')!
+  host.hidden = !origin
+  host.textContent = origin ?? ''
+  const button = row.querySelector('button')!
+  button.setAttribute('aria-checked',String(!manual))
+  button.onclick = () => {
+    if (scope==='manual') choose(true)
+    else void refresh({manual:!manual})
+  }
+  return row
+}
+
 function draw(data: Model, main: DocumentFragment) {
   enabled = data.enabled
   if (welcome) {
@@ -245,19 +268,6 @@ function draw(data: Model, main: DocumentFragment) {
     else main.append(el('p',msg('stopped')),resumeButton())
     return
   }
-  const controls = el('div','','line controls')
-  if (data.origin) controls.append(el('div',data.origin,'host'))
-  if (enabled) {
-    const automatic = el('button',msg('automatic'),'automatic')
-    automatic.setAttribute('role','switch')
-    automatic.setAttribute('aria-checked',String(!data.manual))
-    automatic.addEventListener('click',() => {
-      if (data.scope==='manual') choose(true)
-      else void refresh({manual:!data.manual})
-    })
-    controls.append(automatic)
-  }
-  if (controls.childElementCount) main.append(controls)
   const item = data.main
   const inactive = !enabled || data.issue === 'outside'
   const busy = data.running || data.pending
@@ -395,13 +405,15 @@ function render(data:Model) {
 
   // Leave unchanged sections mounted. Each matrix owns its help buttons
   // and listeners, so replace it as a unit when its observation changes.
-  const old = Array.from(main.children)
+  const controls = monitorControls(data)
+  const old = Array.from(main.children).filter(item => item !== controls)
   const sections = Array.from(next.children,node => {
     const match = same ? old.find(item => item.isEqualNode(node)) : undefined
     if (!match) return node
     old.splice(old.indexOf(match),1)
     return match
   })
+  if (controls) sections.unshift(controls)
   for (const item of old) item.remove()
   for (const [index,node] of sections.entries()) {
     const current = main.children.item(index)

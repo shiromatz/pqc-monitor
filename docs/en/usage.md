@@ -100,6 +100,8 @@ Expand **Other observed traffic** for redirects, frames, and resources. Response
 
 ## Control monitoring and language
 
+Press **Space** or **Enter** on the **Auto-monitor** switch to change modes. Keyboard focus stays on the switch. If you prefer reduced motion, the switch changes position without animating.
+
 **Auto-monitor** watches eligible tabs and stays connected after a check. Once a result is available, the popup shows it first and moves **Reload and inspect without cache** below the four cells. If Chrome asks whether to leave the page and you cancel, the previous result stays visible. You can inspect again without navigating away.
 
 Turn **Auto-monitor** off to disconnect the debuggers. You can still check the current tab on demand. Until the first check, the four cells appear in gray as **Not checked yet**. The debugger disconnects after the main check, on failure or after 15 seconds of active time. The leave prompt pauses the timer. Cancelling disconnects the debugger and restores the previous result or the idle state. Reopen the popup if it closed during navigation. If a recheck fails while the same document remains open, the popup shows the error alongside the previous assessment and its original time. A later navigation clears that result. If you navigate to an error page after the check, the tab returns to **Ready to inspect**. A connection error during inspection still shows a failure.
