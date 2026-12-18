@@ -699,6 +699,12 @@
       }
     }
   },
+  "cellNone": {
+    "message": "未検査"
+  },
+  "cellChecking": {
+    "message": "検査中…"
+  },
   "cellg": {
     "message": "適合"
   },

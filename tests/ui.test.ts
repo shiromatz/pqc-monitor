@@ -68,7 +68,7 @@ test('locale choice, paired content keys, substitutions and visible classificati
     'classicFingerprint','logInvalid','logMismatch','logNoPolicy','caVerified','caNotRecorded',
     'mirrorAccepted','sameOperator','mirrorOther','mirrorUnchecked','mirrorSatisfied','mirrorBypassed','privateAnchor',
     'aboutGroup','aboutHandshake','aboutChain','aboutCipher','allEstimated','inspectTimeout','mtcPolicyMet',
-    'mtcPolicyUnknown','automatic','manualIdle','checking','inspected','manualHint',
+    'mtcPolicyUnknown','automatic','manualIdle','cellNone','cellChecking','checking','inspected','manualHint',
     'notCaptured','inspectFresh','freshHint','missedHint','lateStart','requestOnly','unmatchedResponse',
     'restored','responseOnly','noTlsDetails','prefetch','prefetchInspect','workerNetwork','workerCache','workerFallback','workerRetry',
     'leafEstimateTitle','partialLeaf','parallelLeaf','cachedLeaf','partialPath','invalidIssuer',

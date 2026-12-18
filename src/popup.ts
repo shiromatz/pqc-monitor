@@ -8,7 +8,6 @@ import { maxLogBytes, mtcTarget, readMtcLog, type Report } from './netlog.ts'
 const locale = language(chrome.i18n.getUILanguage())
 document.documentElement.lang = locale
 const main = document.querySelector('main')!
-const toggle = document.querySelector('button')!
 const welcome = location.search === '?welcome'
 const reportTab = /^#mtc-(\d+)$/.exec(location.hash)
 const date = new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'medium'})
@@ -73,14 +72,19 @@ function symbol(code: Mark) {
   return sign
 }
 
-function matrix(item?: Observation, example = false) {
+// Before a result exists the cells are neutral, not yellow: yellow means an
+// observation was expected but its evidence is missing or provisional.
+type Cells = 'result' | 'example' | 'idle' | 'checking'
+function matrix(item?: Observation, cells: Cells = 'result') {
+  const example = cells === 'example'
+  const neutral = cells === 'idle' || cells === 'checking'
   const grid = el('div','','matrix')
   const help = el('section','','help')
   help.hidden = true
   const current = item?.context.evidence === 'network'
   for (const k of positions) {
     const code = mark(item,k)
-    const tile = el('section','',example ? 'tile' : 'tile '+colors[code])
+    const tile = el('section','',example ? 'tile' : neutral ? 'tile neutral' : 'tile '+colors[code])
     const title = el('h2')
     const button = el('button',msg(k),'topic')
     button.dataset.axis = k
@@ -94,7 +98,13 @@ function matrix(item?: Observation, example = false) {
     })
     title.append(button)
     tile.append(title)
-    if (!example) {
+    if (neutral) {
+      const state = el('div','','line state')
+      const sign = el('span','','symbol')
+      sign.setAttribute('aria-hidden','true')
+      state.append(sign,msg(cells === 'idle' ? 'cellNone' : 'cellChecking'))
+      tile.append(state)
+    } else if (!example) {
       const state = el('div','','line state')
       const axis = item?.axes[k]
       state.append(symbol(code),current && axis && code !== 'y' ? status(axis) : msg('cell'+code))
@@ -226,16 +236,14 @@ function siteControls(origin?:string) {
 
 function draw(data: Model, main: DocumentFragment) {
   enabled = data.enabled
-  toggle.textContent = msg(enabled ? 'stop' : 'resume')
-  toggle.disabled = false
   if (welcome) {
     document.body.classList.add('welcome')
     main.append(el('h1',msg('intro')),el('p',msg(data.manual?'singleMode':'automatic'),'mode-label'),
       el('p',msg('welcomeText')),
-      el('h2',msg('mapTitle')),matrix(undefined,true),legend(),el('p',msg('layoutTip')),
+      el('h2',msg('mapTitle')),matrix(undefined,'example'),legend(),el('p',msg('layoutTip')),
       el('p',msg('warningBar'),'note alert'),el('p',msg('welcomePrivacy')))
     if (enabled) main.append(siteControls())
-    else main.append(el('p',msg('stopped')))
+    else main.append(el('p',msg('stopped')),resumeButton())
     return
   }
   const controls = el('div','','line controls')
@@ -254,22 +262,28 @@ function draw(data: Model, main: DocumentFragment) {
   const item = data.main
   const inactive = !enabled || data.issue === 'outside'
   const busy = data.running || data.pending
+  // With Auto-monitor on and a result to show, the result answers why the
+  // popup was opened, so the fresh inspection becomes a secondary action.
+  const later: HTMLElement[] = []
   if (!inactive && !data.manual && canReconnect(data.issue)) {
     const retry = el('button',msg('retryTab'),'inspect retry')
     retry.disabled = !!data.loading
     retry.addEventListener('click',() => void refresh({retry:true}))
     main.append(retry,el('p',msg('retryHint'),'manual-hint'))
   } else if (!inactive) {
-    const run = el('button',msg(busy ? 'checking' : 'inspectFresh'),'inspect')
+    const secondary = !data.manual && !!item
+    const run = el('button',msg(busy ? 'checking' : 'inspectFresh'),secondary ? 'inspect secondary' : 'inspect')
     run.disabled = !!(busy || data.loading)
     run.addEventListener('click',() => void refresh({inspect:true}))
-    main.append(run)
+    const block: HTMLElement[] = [run]
     if (!busy) {
       const missed = !item && !data.loading &&
         ['waiting','lateStart','requestOnly','unmatchedResponse'].includes(data.issue ?? '')
       const hint = data.manual ? 'manualHint' : missed ? 'missedHint' : 'freshHint'
-      main.append(el('p',msg(hint),'manual-hint'))
+      block.push(el('p',msg(hint),'manual-hint'))
     }
+    if (secondary) later.push(...block)
+    else main.append(...block)
   }
   const idle = data.manual && !item && !data.running && !data.issue
   const icon = inactive || idle ? 'neutral' : iconFor(item)
@@ -291,11 +305,13 @@ function draw(data: Model, main: DocumentFragment) {
   if (item) info.append(el('p',msg('observed',date.format(item.at))))
   hero.append(img,info)
   main.append(hero)
+  if (!enabled) main.append(resumeButton())
   if (inactive) return
   if (!data.running && !data.pending && ((!item && !idle) || data.issue))
     main.append(el('p',msg(data.issue ?? 'waiting'),'note'))
   if (item) main.append(lines(item,data.warning,data.pending))
-  else main.append(matrix())
+  else main.append(matrix(undefined,idle ? 'idle' : busy ? 'checking' : 'result'))
+  main.append(...later)
   if (enabled) main.append(siteControls(data.origin))
   if (data.restored) main.append(el('p',msg('restored'),'note compact'))
   if (!data.issue && mtcTarget(item)) {
@@ -327,12 +343,35 @@ function draw(data: Model, main: DocumentFragment) {
   main.append(data.summaryOnly ? el('p',msg('summaryOnly'),'note compact') : other,foot)
 }
 
+function resumeButton() {
+  const resume = el('button',msg('resume'),'primary')
+  resume.addEventListener('click',()=>void decide({enabled:true}))
+  return resume
+}
+
+// Pausing, reviewing and withdrawing change the extension rather than this
+// page's result, so they share the footer row instead of the header.
+function tools() {
+  const actions = el('div','','consent-tools')
+  if (enabled) {
+    const stop = el('button',msg('stop'),'power')
+    stop.addEventListener('click',()=>void decide({enabled:false}))
+    actions.append(stop)
+  }
+  const review = el('button',msg('viewChoice'),'review')
+  review.addEventListener('click',()=>choose(true))
+  const withdraw = el('button',msg('withdraw'),'withdraw')
+  withdraw.addEventListener('click',()=>void decide({revoke:true}))
+  actions.append(review,withdraw)
+  return actions
+}
+
 function controlSelector(node: Element) {
   const panel = node.closest('details')?.dataset.panel
   const prefix = panel ? 'details[data-panel="'+panel+'"] ' : ''
   if (node.matches('summary')) return prefix+'summary'
   if (node.matches('.topic')) return prefix+'.topic[data-axis="'+node.getAttribute('data-axis')+'"]'
-  return node.matches('.automatic,.inspect,.log-link') ? '.'+node.classList[0] : ''
+  return node.matches('.automatic,.inspect,.log-link,.power,.review,.withdraw') ? '.'+node.classList[0] : ''
 }
 
 function retainControls(next:DocumentFragment) {
@@ -349,13 +388,7 @@ function render(data:Model) {
   const same = change === 'update'
   const next = document.createDocumentFragment()
   draw(data,next)
-  const withdraw = el('button',msg('withdraw'),'withdraw')
-  withdraw.addEventListener('click',()=>void decide({revoke:true}))
-  const review = el('button',msg('viewChoice'),'review')
-  review.addEventListener('click',()=>choose(true))
-  const actions = el('div','','consent-tools')
-  actions.append(review,withdraw)
-  next.append(actions)
+  next.append(tools())
   const scroll = window.scrollY
   const active = document.activeElement
   const selector = same && active && main.contains(active) ? controlSelector(active) : ''
@@ -381,11 +414,11 @@ function render(data:Model) {
 }
 
 let acting = false
-async function refresh(change: {enabled?:boolean; manual?:boolean; inspect?:boolean; retry?:boolean} = {}) {
+async function refresh(change: {manual?:boolean; inspect?:boolean; retry?:boolean} = {}) {
   if (acting) return
   const request = updates.begin()
   clearTimeout(poll)
-  const action = change.enabled !== undefined ? toggle : change.manual !== undefined ?
+  const action = change.manual !== undefined ?
     main.querySelector<HTMLButtonElement>('.automatic') : change.inspect || change.retry ?
     main.querySelector<HTMLButtonElement>('.inspect') : null
   acting = !!action
@@ -403,8 +436,7 @@ async function refresh(change: {enabled?:boolean; manual?:boolean; inspect?:bool
   } catch {
     if (!updates.current(request)) return
     updates.reset()
-    toggle.disabled = false
-    main.replaceChildren(el('p',msg('failed'),'note'))
+    main.replaceChildren(el('p',msg('failed'),'note'),tools())
   } finally {
     action?.removeAttribute('aria-busy')
     if (updates.current(request)) acting = false
@@ -431,7 +463,6 @@ function showReport(out: HTMLElement, result: Report) {
 }
 
 async function logPage(tabId: number) {
-  toggle.hidden = true
   document.body.classList.add('welcome')
   document.title = msg('logTitle')+' · '+msg('appName')
   main.append(el('h1',msg('logTitle')))
@@ -487,7 +518,6 @@ function choose(review=false) {
   clearTimeout(poll)
   updates.reset()
   acting = watchTab = false
-  toggle.hidden = true
   document.body.classList.toggle('setup',welcome)
   document.body.classList.remove('welcome')
   main.className='choice'
@@ -538,7 +568,6 @@ async function start(state:Model) {
   document.body.classList.remove('setup')
   acting = false
   if (!state.scope) return choose()
-  toggle.hidden = false
   if (welcome || !state.enabled) {
     watchTab = false
     render(state)
@@ -550,7 +579,6 @@ async function start(state:Model) {
   await refresh()
 }
 
-toggle.addEventListener('click',()=>void decide({enabled:!enabled}))
 chrome.tabs.onUpdated.addListener((tabId,change) => {
   if (watchTab && tabId === id && change.status) {
     clearTimeout(poll)
