@@ -11,9 +11,12 @@ main { padding:9px 12px 12px }
 .automatic { display:flex; align-items:center; gap:6px; flex:none; padding:5px 0 5px 5px; border:0; border-radius:5px; font-size:13px }
 .automatic::after { content:''; width:32px; height:18px; border-radius:10px; background:radial-gradient(circle at 9px 50%,white 6px,transparent 7px) #66788a }
 .automatic[aria-checked=true]::after { background:radial-gradient(circle at 23px 50%,white 6px,transparent 7px) #14607c }
-.inspect { display:block; width:100%; margin-bottom:5px; color:white; background:#14607c; font-size:14px; border:0; border-radius:8px; padding:8px }
-.inspect:hover { background:#0d4a62 }
+.inspect, .primary { display:block; width:100%; margin-bottom:5px; color:white; background:#14607c; font-size:14px; border:0; border-radius:8px; padding:8px }
+.inspect:hover, .primary:hover { background:#0d4a62 }
 .inspect:disabled { cursor:default; background:#627989 }
+.inspect.secondary { margin-top:10px; color:#14607c; background:white; border:1px solid #9fb9c8 }
+.inspect.secondary:hover { background:#eef6fb }
+.inspect.secondary:disabled { color:#627989; background:#f1f4f8; border-color:#d7e1e9 }
 .manual-hint { margin:0 0 6px }
 h1,h2,p { margin:0 }
 h1 { font-size:17px; line-height:1.35; letter-spacing:-.35px }
@@ -26,6 +29,8 @@ p { color:#465871; font-size:12px; margin-top:4px }
 .green { --ink:#006444; --tint:#e2f7ed; --symbol:url('icons/gggg-32.png') }
 .yellow { --ink:#794900; --tint:#fff5d9; --symbol:url('icons/yyyy-32.png') }
 .red { --ink:#a61731; --tint:#fff0f0; --symbol:url('icons/rrrr-32.png') }
+.tile.neutral { --ink:#44596c; --tint:#f1f4f8 }
+.tile.neutral .symbol { width:18px; height:18px; margin:1px; background:none; border:2px dashed #708395; border-radius:5px }
 .matrix { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px }
 .tile { border-radius:7px; background:var(--tint,#f1f4f8); padding:8px 10px }
 .tile h2 { font-size:14px }
@@ -86,8 +91,10 @@ footer { margin-top:14px; padding-top:10px; border-top:1px solid #e4e9f1 }
 .setup .choice .about p { font-size:15px; margin-top:12px }
 .setup .choice .purpose { font-size:17px }
 .setup .choice .log-link { margin-top:8px }
-.consent-tools { display:flex; align-items:center; justify-content:space-between; margin-top:12px; border-top:1px solid #e4e9f1; padding-top:7px }
+.consent-tools { display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; margin-top:12px; border-top:1px solid #e4e9f1; padding-top:7px }
 .consent-tools button { margin:0; border:none; color:#405876 }
+.consent-tools .power { color:#215065 }
+.consent-tools .withdraw { margin-left:auto }
 .mode-label { color:#00654b; font-weight:650 }
 details[data-panel="site-access"] { margin:7px 0; border-radius:7px; background:#eff6fa; padding:0 10px }
 details[data-panel="site-access"] summary { color:#165470; padding:7px 0 }

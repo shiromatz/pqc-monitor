@@ -4,10 +4,6 @@
 
 The manifest and package currently use version `0.1.0`.
 
-### Changed
-
-- Describe classical methods on the observed connection separately from Chrome security warnings, plain HTTP and symmetric encryption results. Update the English and Japanese popup, toolbar text, guides and store screenshots.
-
 ### Added
 
 - Provide the privacy policy, localized publishing guide, store text and four screenshots per language. Document the permission and timing comparisons.
@@ -48,6 +44,11 @@ The manifest and package currently use version `0.1.0`.
 - Match an optional local Chrome NetLog to the observed MTC connection. Show the CA signature result, verified additional signers and Chrome’s independent mirror decision separately.
 
 ### Changed
+
+- Show the four cells in gray as Not checked yet before a one-time check and while the first check runs. Yellow now always means that expected evidence is missing or provisional.
+- With Auto-monitor on and a result available, show the result first and move the inspection button below the four cells as a secondary action.
+- Move Stop monitoring from the popup header to the footer beside the consent controls. Show Resume monitoring as the main action while monitoring is off.
+- Describe classical methods on the observed connection separately from Chrome security warnings, plain HTTP and symmetric encryption results. Update the English and Japanese popup, toolbar text, guides and store screenshots.
 
 - Separate reconnect decisions and time limits from debugger operations. Keep reservations synchronous and preserve the session storage format.
 

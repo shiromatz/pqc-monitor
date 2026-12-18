@@ -699,6 +699,12 @@
       }
     }
   },
+  "cellNone": {
+    "message": "Not checked yet"
+  },
+  "cellChecking": {
+    "message": "Checking…"
+  },
   "cellg": {
     "message": "Meets criteria"
   },
