@@ -48,6 +48,7 @@ The manifest and package currently use version `0.1.0`.
 - Show the four cells in gray as Not checked yet before a one-time check and while the first check runs. Yellow now always means that expected evidence is missing or provisional.
 - With Auto-monitor on and a result available, show the result first and move the inspection button below the four cells as a secondary action.
 - Move Stop monitoring from the popup header to the footer beside the consent controls. Show Resume monitoring as the main action while monitoring is off.
+- Recapture store screenshots 1 and 3 in English and Japanese on Chrome 159 with the new popup layout.
 - Describe classical methods on the observed connection separately from Chrome security warnings, plain HTTP and symmetric encryption results. Update the English and Japanese popup, toolbar text, guides and store screenshots.
 
 - Separate reconnect decisions and time limits from debugger operations. Keep reservations synchronous and preserve the session storage format.
