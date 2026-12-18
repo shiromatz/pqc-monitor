@@ -108,6 +108,8 @@ The manifest and package currently use version `0.1.0`.
 
 ### Fixed
 
+- Keep keyboard focus on the Auto-monitor switch when changing modes. The switch now animates in both directions unless reduced motion is enabled.
+
 - Restore existing nested frames on the top-level debugger session and match early resource summaries to the confirmed document.
 
 - Retry a failed automatic reconnection once at the next eligible document commit. Protect the replacement session from late attach replies. Synchronize the retry-limit test with actual debugger events.
