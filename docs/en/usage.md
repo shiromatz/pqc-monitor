@@ -12,7 +12,7 @@ For certificate estimates, open **Optional HTTPS checks** and choose **Allow thi
 
 Open an HTTPS page in a regular window. Hover over the pinned **PQC monitor** icon for a text summary. Click it to see the origin, the time of the main response, and the algorithms Chrome reported. Expand **Assessment details** to see why each cell received its result.
 
-The toolbar and popup show confidentiality in the top row and server authentication in the bottom row. The tooltip and assessment details follow the same order, from left to right across each row. Each cell has three possible states, giving 81 combinations. Select a name marked **?** to read what that check measures and why it matters.
+The toolbar and popup show confidentiality in the top row and server authentication in the bottom row. The tooltip and assessment details follow the same order, from left to right across each row. Each cell has three possible states, giving 81 combinations. Select a name marked **?** to read what that check measures and why it matters. The cells show the algorithm name. **Assessment details** adds the TLS code point for a handshake signature. The popup follows the light or dark appearance of your system or Chrome.
 
 | Cell | What it describes | Example that meets the criterion |
 | --- | --- | --- |

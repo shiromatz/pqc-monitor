@@ -670,9 +670,6 @@
   "omitted": {
     "message": "Some observations were omitted."
   },
-  "partialAuth": {
-    "message": "The key exchange is hybrid. Server authentication uses classical cryptography."
-  },
   "oldTls": {
     "message": "Legacy TLS protocol detected."
   },

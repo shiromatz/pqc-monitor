@@ -109,7 +109,8 @@ function matrix(item?: Observation, cells: Cells = 'result') {
       const axis = item?.axes[k]
       state.append(symbol(code),current && axis && code !== 'y' ? status(axis) : msg('cell'+code))
       tile.append(state)
-      if (current && axis?.name) tile.append(el('code',axis.name))
+      // The details list keeps the TLS SignatureScheme code point.
+      if (current && axis?.name) tile.append(el('code',axis.name.replace(/ · 0x[0-9a-f]{4}$/,'')))
       if (current && axis?.tlsSpec) tile.append(el('p',msg('tls'+label(axis.tlsSpec))))
       if (current && k === 'chain') {
         const c = item.candidate
@@ -173,8 +174,6 @@ function lines(item: Observation, warning?:string, pending = false, owner = 'mai
   if (current && fields.length) body.append(el('code',fields.join(' · ')))
   if (context.evidence !== 'prefetch' && item.protocol && ['TLS 1.0','TLS 1.1','SSL 3.0'].includes(item.protocol))
     body.append(el('p',msg('oldTls'),'note alert'))
-  if (axes.group.status === 'hybrid' && item.auth === 'red' && !context.broken)
-    body.append(el('p',msg('partialAuth'),'note'))
   const reasons = disclosure(msg(current ? 'explain' : 'saved'),owner+'-reasons')
   if (!current && fields.length) reasons.append(el('code',fields.join(' · ')))
   if (item.reused) reasons.append(el('p',msg('reused')))

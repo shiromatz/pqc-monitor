@@ -29,7 +29,7 @@ Counts include spaces and internal LF line breaks, excluding the final newline. 
 | --- | ---: | ---: | ---: |
 | Name | 11 | 11 | 75 |
 | Summary | 111 | 61 | 132 |
-| Store listing · Description | 3079 | 1557 | 16,000 |
+| Store listing · Description | 3316 | 1662 | 16,000 |
 | Single purpose | 195 | 86 | 1,000 |
 | debugger | 741 | 375 | 1,000 |
 | tabs | 421 | 169 | 1,000 |
@@ -60,13 +60,13 @@ Enter once per locale. · 言語を切り替えて各欄に入力します。
 **English**
 
 ```text
-PQC monitor shows which parts of the TLS connection that delivered the current page use post-quantum cryptography. It checks the main document. It cannot guarantee the safety of a site or change its encryption.
+See at a glance whether the page you are viewing uses post-quantum cryptography. PQC monitor turns the TLS details Chrome observed for the page into four checks: key exchange, symmetric encryption, certificate chain and handshake signature. Each check shows a color, the algorithm name and the reason for the result.
 
 Monitoring stays off until you agree to one-time checks or automatic monitoring. One-time checks inspect a selected tab on request. Auto-monitor covers eligible HTTP and HTTPS tabs in regular windows, including background tabs. The extension matches pages to responses using full URLs including queries, navigation times, resource requests, connection details and certificates in Chrome. It sends no browsing logs or results to the developer.
 
 Pin the icon and open an HTTPS page. Click the icon for the origin, observation time and algorithm names. Select a check marked ? for an explanation. Other observed traffic lists some redirects, frames and resources separately. These do not change the main icon.
 
-Read the four cells from left to right. The top row shows key exchange and symmetric encryption. The bottom row shows the certificate chain and handshake signature. A green check means the method meets that cell’s criterion. A yellow dot means information is missing, ambiguous or provisional. A red bar indicates a classical public-key method or a symmetric cipher that does not meet the encryption criteria. “Some methods are not post-quantum” describes this connection. The site may also support other methods. Plain HTTP and Chrome security warnings have separate icons.
+Read the four cells from left to right. The top row shows key exchange and symmetric encryption. The bottom row shows the certificate chain and handshake signature. A green check means the method meets that cell’s criterion. A yellow dot means information is missing, ambiguous or provisional. A red bar indicates a classical public-key method or a symmetric cipher that does not meet the encryption criteria. “Some methods are not post-quantum” describes this connection. The site may also support other methods. Plain HTTP and Chrome security warnings have separate icons. The checks cover the connection that delivered the main page. They cannot guarantee the safety of a site or change its encryption.
 
 Chrome may return certificates for the same origin without identifying the exact path it verified. The popup labels inferences Estimated. Even four green cells do not confirm the verified path. Cache hits, prefetches, service workers or a response that arrived before monitoring began can leave checks unconfirmed.
 
@@ -84,13 +84,13 @@ https://github.com/shiromatz/pqc-monitor/security/policy
 **日本語**
 
 ```text
-PQC monitor は、現在のページ本体を取得した TLS 通信のどの部分が耐量子暗号に対応しているかを表示します。サイト全体の安全性を保証したり、暗号方式を変更したりする機能はありません。
+表示中のページが耐量子暗号に対応しているかを、ひと目で確認できます。PQC monitor は、Chrome がそのページについて観測した TLS 情報をもとに、鍵交換、共通鍵暗号、証明書チェーン、ハンドシェイク署名の 4 項目を判定します。各項目には色、方式名、判定の理由を表示します。
 
 単発検査か常時監視に同意するまで監視は始まりません。単発検査では、検査を指示したタブを調べます。常時監視では、通常ウィンドウの対象 HTTP・HTTPS タブを背面も含めて調べます。ページと応答を照合するため、検索条件を含む URL、移動時刻、関連リソースの通信、接続情報、証明書を Chrome 内で処理します。閲覧ログや判定結果を開発者に送りません。
 
 アイコンを固定して HTTPS ページを開いてください。アイコンをクリックすると、接続先のオリジン、観測時刻、方式名が表示されます。「?」の付いた項目名を選ぶと解説を読めます。「その他の観測した通信」には、リダイレクト、フレーム、リソースなど、観測できた通信を別に表示します。これらの通信はアイコンの判定に影響しません。
 
-4 マスは、上段左から鍵交換、共通鍵暗号、下段左から証明書チェーン、ハンドシェイク署名です。緑のチェックはその項目の基準に適合、黄の点は情報不足・判別不能・暫定、赤の横線は PQC に未対応の従来方式か、共通鍵暗号の基準を満たさない方式を示します。「PQC に未対応の項目あり」は今回の接続についての判定です。サイトがほかの方式にも対応している場合があります。平文 HTTP と Chrome のセキュリティ警告には、それぞれ専用のアイコンが出ます。
+4 マスは、上段左から鍵交換、共通鍵暗号、下段左から証明書チェーン、ハンドシェイク署名です。緑のチェックはその項目の基準に適合、黄の点は情報不足・判別不能・暫定、赤の横線は PQC に未対応の従来方式か、共通鍵暗号の基準を満たさない方式を示します。「PQC に未対応の項目あり」は今回の接続についての判定です。サイトがほかの方式にも対応している場合があります。平文 HTTP と Chrome のセキュリティ警告には、それぞれ専用のアイコンが出ます。判定の対象はページ本体を取得した通信です。サイト全体の安全性を保証したり、暗号方式を変更したりする機能はありません。
 
 Chrome から同じ接続先の証明書を取得できても、実際に検証した経路は特定できない場合があります。照合結果から判断した場合は「推定」と表示します。4 マスがすべて緑でも検証済み経路の確定を意味しません。キャッシュ、先読み、Service Worker、監視開始前の応答などで未確認になる場合もあります。
 
