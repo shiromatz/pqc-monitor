@@ -1,8 +1,8 @@
 import {readFileSync,existsSync} from 'node:fs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {iconFor,icons,language,otherTrafficWarning,PopupUpdates} from '../src/presentation.ts'
-import type {Axis,Context,Status} from '../src/assessment.ts'
+import {authTitle,iconFor,icons,language,otherTrafficWarning,PopupUpdates,resultTitle} from '../src/presentation.ts'
+import {authentication,verdict,type Axes,type Axis,type Context,type Status} from '../src/assessment.ts'
 
 function messages(locale:string) {
   return JSON.parse(readFileSync(`public/_locales/${locale}/messages.json`,'utf8'))
@@ -61,7 +61,7 @@ test('locale choice, paired content keys, substitutions and visible classificati
       assert.ok(en[key],key)
   }
   for (const k of ['green','yellow','red','neutral','statusPqc','statusDraft','authGreen','authYellow','authRed',
-    'cellg','cellr','celly','gridTitle','brokenTitle','plainTitle','tlsDraft','tlsRfcQueue','tlsPublished',
+    'cellg','cellr','celly','cellClassical','weakTitle','clearTitle','gridTitle','brokenTitle','plainTitle','tlsDraft','tlsRfcQueue','tlsPublished',
     'estimate','lateCapture','connectionConflict','chainChanged','incompleteChain','leafMismatch',
     'mtcProof','mtcLegacy','mtcStats','mtcMalformed','mtcUnverified','mtcMatched','mtcObserved','mtcReference',
     'fingerprintMatch','attributeMatch','attributeEstimate','attributeStatus','issuerMismatch','estimatedPath','pqLeafOnly',
@@ -87,11 +87,18 @@ test('four independent toolbar cells in reading order, with dedicated warnings a
   const context: Context = {evidence:'network',secure:true,verifiedPath:true,plain:false,broken:false}
   const axis = (status:Status):Axis => ({status,reason:'fixture'})
   const states = ['g','y','r'] as const
+  const titles = (item:{axes:Axes;context:Context}) => {
+    const {axes,context} = item
+    return [resultTitle({...item,overall:verdict(axes,context)}),authTitle({context,auth:authentication(axes,context)})]
+  }
   const status = {g:'pqc',y:'unknown',r:'classical'} as const
   const cipher = {g:'strong',y:'unknown',r:'weak'} as const
   for (const a of states) for (const b of states) for (const c of states) for (const d of states) {
     const axes = {group:axis(status[a]),cipher:axis(cipher[b]),chain:axis(status[c]),handshake:axis(status[d])}
     assert.equal(iconFor({axes,context}),a+b+c+d)
+    const [title,auth] = titles({axes,context})
+    assert.equal(title,b==='r' ? 'weakTitle' : [a,c,d].includes('r') ? 'red' : 'yellow')
+    assert.equal(auth,[c,d].includes('r') ? 'authRed' : 'authYellow')
   }
   const axes = {group:axis('hybrid'),handshake:axis('classical'),chain:axis('pqc'),cipher:axis('adequate')}
   assert.equal(iconFor({axes,context:{...context,verifiedPath:false}}),'ggyr')
@@ -99,6 +106,13 @@ test('four independent toolbar cells in reading order, with dedicated warnings a
   assert.equal(iconFor({axes:estimated,context:{...context,verifiedPath:false}}),'gggg')
   assert.equal(iconFor({axes:estimated,context:{...context,secure:false}}),'ggyg')
   assert.equal(iconFor({axes:{...axes,handshake:axis('draft'),cipher:axis('clear')},context}),'grgy')
+  assert.deepEqual(titles({axes:{...axes,cipher:axis('clear')},context}),['clearTitle','authRed'])
+  assert.deepEqual(titles({axes:{...estimated,chain:{...axis('classical'),estimated:true}},context}),['yellow','authYellow'])
+  const plain = {group:axis('unknown'),handshake:axis('unknown'),chain:axis('unknown'),cipher:axis('clear')}
+  assert.deepEqual(titles({axes:plain,context:{...context,secure:false,plain:true}}),['plainTitle','authYellow'])
+  const approved: Axes = {...axes,handshake:{...axis('pqc'),tlsSpec:'published'}}
+  assert.deepEqual(titles({axes:approved,context}),['green','authGreen'])
+  assert.deepEqual(titles({axes,context:{...context,broken:true}}),['brokenTitle','brokenTitle'])
   assert.equal(iconFor({axes,context:{...context,plain:true}}),'plain')
   assert.equal(iconFor({axes,context:{...context,broken:true}}),'broken')
   assert.equal(iconFor(),'yyyy')

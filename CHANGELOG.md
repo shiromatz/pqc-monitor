@@ -4,6 +4,10 @@
 
 The manifest and package currently use version `0.1.0`.
 
+### Changed
+
+- Describe classical methods on the observed connection separately from Chrome security warnings, plain HTTP and symmetric encryption results. Update the English and Japanese popup, toolbar text, guides and store screenshots.
+
 ### Added
 
 - Provide the privacy policy, localized publishing guide, store text and four screenshots per language. Document the permission and timing comparisons.

@@ -42,7 +42,7 @@
     "message": "All four meet criteria · Estimated path"
   },
   "estimateCaution": {
-    "message": "The certificate color uses a matching path estimate. Server authentication remains unconfirmed without the verified path."
+    "message": "The certificate result is an estimate based on a matching path. The exact path Chrome verified is unknown."
   },
   "mtcClassicEstimate": {
     "message": "The observed MTC has a classical server key matching the handshake. The mirror decision is separate."
@@ -72,7 +72,7 @@
     "message": "Post-quantum readiness confirmed"
   },
   "red": {
-    "message": "One or more checks failed"
+    "message": "Some methods are not post-quantum"
   },
   "intro": {
     "message": "Your connection checks are ready"
@@ -247,7 +247,7 @@
     "message": "This response was received over unencrypted HTTP."
   },
   "broken": {
-    "message": "Chrome reported a connection security problem. This is separate from quantum resistance."
+    "message": "Chrome reported a security warning for this connection. Check the connection details in Chrome. This warning is independent of PQC support."
   },
   "reused": {
     "message": "Chrome reused a connection. The signature may relate to an earlier handshake."
@@ -271,7 +271,7 @@
     "message": "Confirmed"
   },
   "authRed": {
-    "message": "Issue found"
+    "message": "Includes classical methods"
   },
   "authYellow": {
     "message": "Incomplete"
@@ -283,7 +283,7 @@
     "message": "Earlier Kyber draft. Standard compliance unconfirmed."
   },
   "classical": {
-    "message": "This scheme uses classical public-key cryptography."
+    "message": "This connection uses a classical public-key algorithm. The site may also support other methods."
   },
   "staticRsa": {
     "message": "TLS 1.2 used static RSA key exchange. It is a classical method without forward secrecy."
@@ -316,7 +316,7 @@
     "message": "No encryption."
   },
   "weak": {
-    "message": "This obsolete cipher fails the assessment."
+    "message": "This legacy cipher falls below the symmetric encryption criteria."
   },
   "aesCbc": {
     "message": "AES-CBC uses a separate message authentication code. Chrome does not show whether encrypt-then-MAC was negotiated, so this check stays unconfirmed."
@@ -610,7 +610,7 @@
     "message": "Provisional"
   },
   "statusWeak": {
-    "message": "Weak"
+    "message": "Legacy cipher"
   },
   "statusClear": {
     "message": "Unencrypted"
@@ -659,19 +659,19 @@
     }
   },
   "mixed": {
-    "message": "Other traffic failed at least one check. This does not change the four cells for the main page."
+    "message": "Some other connections have a red result. See Other observed traffic for details. The four cells cover only the main page."
   },
   "lostTraffic": {
-    "message": "The previous traffic list and its warnings were cleared when monitoring disconnected."
+    "message": "The list of traffic observed before disconnection and its results are no longer available."
   },
   "trafficSinceReconnect": {
-    "message": "Only traffic observed since reconnection is shown. The earlier list and its warnings were cleared."
+    "message": "Only traffic observed since reconnection is shown. The earlier list and its results are no longer available."
   },
   "omitted": {
     "message": "Some observations were omitted."
   },
   "partialAuth": {
-    "message": "Key exchange is hybrid, but server authentication has a known issue."
+    "message": "The key exchange is hybrid. Server authentication uses classical cryptography."
   },
   "oldTls": {
     "message": "Legacy TLS protocol detected."
@@ -680,7 +680,7 @@
     "message": "Unencrypted HTTP"
   },
   "brokenTitle": {
-    "message": "Connection security issue"
+    "message": "Chrome security warning"
   },
   "gridTitle": {
     "message": "Key exchange · $GROUP$\nSymmetric encryption · $CIPHER$\nCertificate chain · $CHAIN$\nHandshake signature · $SIGNATURE$",
@@ -715,7 +715,7 @@
     "message": "Assessment details"
   },
   "layoutTip": {
-    "message": "The top row shows how the connection keeps data private. The bottom row shows how the server proves its identity. An open lock means unencrypted HTTP. A shield with an exclamation point means Chrome reported a serious connection problem."
+    "message": "The top row covers confidentiality and the bottom row covers server authentication. A red bar indicates a classical public-key method or a symmetric cipher below the criteria. An open lock means unencrypted HTTP. A shield with an exclamation mark indicates a Chrome security warning."
   },
   "saved": {
     "message": "Details from the earlier response"
@@ -800,5 +800,14 @@
   },
   "decisionFailed": {
     "message": "Could not save the change. Reopen the popup to check your settings."
+  },
+  "weakTitle": {
+    "message": "Legacy symmetric cipher"
+  },
+  "clearTitle": {
+    "message": "No data encryption"
+  },
+  "cellClassical": {
+    "message": "Not post-quantum"
   }
 }

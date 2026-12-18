@@ -39,7 +39,7 @@ AES-128-CBC and AES-256-CBC have a dedicated explanation. The [TLS recommendatio
 
 [The certificate parser](../../src/certificates.ts) evaluates the public key and certificate signature separately. It handles RSA-PSS parameters and the pure [ML-DSA](https://www.rfc-editor.org/rfc/rfc9881.html) and [SLH-DSA](https://www.rfc-editor.org/rfc/rfc9909.html) object identifiers. Unsupported composite schemes remain unknown.
 
-A matched classical server public key fails the chain criterion. A green certificate cell requires an eligible estimated or verified path, post-quantum public keys through the trust anchor, and matching post-quantum signatures for every certificate below it. The [trust anchor's own signature](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1) does not affect this check. Chrome performs trust validation. Neither current adapter can supply a verified path bound to the main response.
+A matched classical server public key turns the certificate cell red. A green certificate cell requires an eligible estimated or verified path, post-quantum public keys through the trust anchor, and matching post-quantum signatures for every certificate below it. The [trust anchor's own signature](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1) does not affect this check. Chrome performs trust validation. Neither current adapter can supply a verified path bound to the main response.
 
 ### Handshake signature
 
@@ -54,7 +54,7 @@ Both families qualify for a green handshake cell. The extension leaves a missing
 
 ### Combined results
 
-A cached, service worker, or unobserved response stays unconfirmed. On a network response, a known failure takes precedence over missing evidence. Server authentication requires a secure connection, a post-quantum handshake with a published TLS specification, and a verified post-quantum path. A green overall result additionally requires qualifying key exchange and symmetric encryption.
+A cached, service worker, or unobserved response stays unconfirmed. For a network response, a confirmed reason for red takes precedence over missing evidence. For the main heading and each traffic group, Chrome security warnings take priority over plain HTTP, followed by missing or weak symmetric encryption and then classical public-key methods. A certificate estimate alone can turn its cell red without changing the authentication verdict. Server authentication requires a secure connection, a post-quantum handshake with a published TLS specification, and a verified post-quantum path. A green overall result additionally requires qualifying key exchange and symmetric encryption.
 
 The monitor labels a response as prefetched only when Chrome sets [`Network.Response.fromPrefetchCache`](https://chromedevtools.github.io/devtools-protocol/tot/Network/#type-Response). This flag takes precedence over ordinary cache indicators. Service worker handling still takes priority. Earlier TLS details can appear in the disclosure, but the response supplies no current connection ID or certificate estimate. Only the main page gets the inspection prompt.
 
@@ -68,7 +68,7 @@ The extension prefers DER certificate bytes from [webRequest.SecurityInfo](https
 
 Only the test build waits 250 ms for a corresponding event. The standard build aggregates other responses immediately and finishes a main certificate comparison as soon as both CDP reads return and the evidence is processed. It skips the match if data is missing or requests are ambiguous. A redirect to the same URL advances the existing request’s step. A distinct request for that URL can still cause an ambiguous match, and competing connections still restrict the estimate. Certificate matching excludes child frames and workers.
 
-If `webRequest` supplies a fingerprint without the leaf DER, two consistent captures can recover the missing public key. The first certificate must match the response attributes and its SHA-256 fingerprint exactly. A confirmed classical key fails the chain criterion, even with a single certificate. A post-quantum key alone leaves the path unconfirmed. A mismatch, timeout, or connection conflict prevents recovery.
+If `webRequest` supplies a fingerprint without the leaf DER, two consistent captures can recover the missing public key. The first certificate must match the response attributes and its SHA-256 fingerprint exactly. A confirmed classical key turns the cell red even with a single certificate. A post-quantum key alone leaves the path unconfirmed. A mismatch, timeout, or connection conflict prevents recovery.
 
 ### Origin-based estimate
 
@@ -147,7 +147,7 @@ For tabs and attached child targets, the monitor sets both [CDP network buffer l
 
 The parser checks the issuer ID, serial number, subtree bounds, expected inclusion proof length, ordered extensions and cosigner IDs, and complete consumption of the proof. It retains the format and counts. Duplicate or out-of-order IDs and unsupported encodings get a separate diagnostic. An empty cosignature list can occur with a landmark-relative proof. Counting entries cannot establish which cosigners were trusted.
 
-An MTC may have no conventional issuer chain. We skip the ordinary path estimate. A CA ID can leave the reported issuer name empty. For a classical MTC leaf, two matching captures with matching attributes, a nonempty SAN list and a compatible handshake support an estimated red cell. A directly matched classical key also fails. A post-quantum leaf alone stays yellow. The NetLog report needs both a valid CA signature and an explicit independent mirror decision to show that these requirements were met. This does not establish all signer algorithms.
+An MTC may have no conventional issuer chain. We skip the ordinary path estimate. A CA ID can leave the reported issuer name empty. For a classical MTC leaf, two matching captures with matching attributes, a nonempty SAN list and a compatible handshake support an estimated red cell. A directly matched classical key also turns the cell red. A post-quantum leaf alone stays yellow. The NetLog report needs both a valid CA signature and an explicit independent mirror decision to show that these requirements were met. This does not establish all signer algorithms.
 
 The reviewed Chrome 159 [Network definition](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/third_party/blink/public/devtools_protocol/domains/Network.pdl) and [webRequest schema](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/extensions/common/api/web_request.json) expose no dedicated response-specific MTC verification result or accepted cosignatures. The extension neither verifies the Merkle proof nor assigns a post-quantum verdict to its presence.
 

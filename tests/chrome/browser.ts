@@ -116,6 +116,12 @@ export function launch(executable:string,profile:string,extension='dist') {
         throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text)
       return result.result.value as T
     }
+    // CDP can report the target URL while the initial blank document still
+    // has readyState "complete" and no extension APIs.
+    if (type === 'page') {
+      await until('extension document '+suffix,()=>evaluate<boolean>(
+        `location.href === ${JSON.stringify(target.url)} && typeof globalThis.chrome?.i18n?.getMessage === 'function'`))
+    }
     return Object.assign(evaluate,{detach:()=>send('Target.detachFromTarget',{sessionId})})
   }
   async function close() {

@@ -99,7 +99,7 @@ With the optional security-info build and the WebRequestSecurityInfo feature ena
 
 ### Traffic notices on 2026-12-17
 
-In headless Chrome 144 and 159 on Windows, a local resource triggered the warning for a failed check. At `0612702` a disconnect and automatic reconnection cleared that warning and left an empty list with no explanation. With the update, both browsers displayed the new notice, retained the main observation time and showed a separate warning when another resource failed a check. Moving to a new document cleared the notice. A frame from another extension triggered the disconnected notice. We checked both notices in the popup in English and Japanese.
+In headless Chrome 144 and 159 on Windows, a local resource triggered the notice for a red result. At `0612702` a disconnect and automatic reconnection cleared that notice and left an empty list with no explanation. With the update, both browsers displayed the new notice, retained the main observation time and showed a separate notice when another resource had a red result. Moving to a new document cleared the notice. A frame from another extension triggered the disconnected notice. We checked both notices in the popup in English and Japanese.
 
 ### Frames sharing a session on 2026-12-17
 
