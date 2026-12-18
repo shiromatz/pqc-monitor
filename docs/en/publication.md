@@ -70,7 +70,7 @@ Each row separates the information Chrome can supply from what the implementatio
 | --- | --- | --- |
 | Store icon | A 128 × 128 PNG in the ZIP | [Padded icon](../../public/icons/store-128.png) with a 96 × 96 visible area and 16 transparent pixels on each side. Toolbar grids are unchanged. |
 | Screenshots | 1–5 per set, 1280 × 800 preferred or 640 × 400, JPEG or 24-bit PNG without alpha, square corners | Four 1280 × 800 RGB PNGs per language. |
-| Small / marquee promo | Optional, one each, 440 × 280 and 1400 × 560, PNG or JPEG. Shared across languages. | None found. Use a text-free brand image and a four-cell motif. A localized YouTube video is also optional. |
+| Small / marquee promo | Optional, one each, 440 × 280 and 1400 × 560, PNG or JPEG. Shared across languages. | [Small tile](../promo/small-tile.png): a 440 × 280 RGB PNG with no text, showing the toolbar's four-cell motif in green, yellow and red. Rendered from its [SVG source](../promo/small-tile.svg) with `@resvg/resvg-js`. No marquee image yet. A localized YouTube video is also optional. |
 
 The first three images pair captions with real Chrome 159 extension views on the local TLS fixture. The fixture grants site access for certificate checks. The fourth shows setup. No real browsing history, private keys or NetLog files are included. Keep the screenshots outside the extension ZIP.
 
