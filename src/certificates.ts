@@ -4,6 +4,7 @@ import type { Protocol } from 'devtools-protocol'
 import { RsaSaPssParams, id_RSASSA_PSS, id_mgf1 } from '@peculiar/asn1-rsa'
 import { absent, ml, slh, signature, type Axis } from './assessment.ts'
 import { inspectMtc, mtcIssuerId, type Mtc } from './mtc.ts'
+import { verifyMtc, type Signers } from './mtc-verify.ts'
 
 export interface Cert {
   role: 'leaf' | 'intermediate' | 'anchor' | 'unspecified'
@@ -175,7 +176,7 @@ function validIssuers(parsed: ReturnType<typeof readReference>) {
 // Evaluate a possible leaf-to-anchor ordering separately. Even an exact leaf
 // fingerprint cannot identify which of two cross-signed paths Chrome selected.
 export async function candidateChain(encoded: string[], details: LeafDetails, web: Chain, reason?: string,
-    overlap?: 'parallelLeaf' | 'cachedLeaf'): Promise<Chain> {
+    overlap?: 'parallelLeaf' | 'cachedLeaf', signers?: Signers): Promise<Chain> {
   const parsed = readReference(encoded)
   const chain: Chain = {source:'reference',scope:'partial',certs:parsed.map(c => c.summary)}
   const reject = (reason: string) => ({...chain,match:undefined,reason})
@@ -213,11 +214,19 @@ export async function candidateChain(encoded: string[], details: LeafDetails, we
     // A competing response can disqualify the entire path, even when every
     // observed response agrees on the attributes of a classical server key.
     if (overlap && (mtc || !attributes || first.key.status !== 'classical')) return reject('connectionConflict')
-    // Even a well-formed MTC cannot attest the algorithms used by its cosigners.
+    // A well-formed MTC does not attest the algorithms used by its cosigners.
+    // A post-quantum leaf also needs a listed CA and the checks in verifyMtc.
     if (mtc) {
       if (first.mtc && attributes && first.key.status === 'classical') {
         chain.estimate = 'classical'
         chain.eligible = true
+      } else if (first.mtc?.format === 'current' && attributes && first.key.status === 'pqc') {
+        const evidence = await verifyMtc(decode(encoded[0]),signers)
+        if (evidence) {
+          chain.certs[0] = {...first,mtc:{...first.mtc,evidence}}
+          chain.estimate = 'pqc'
+          chain.eligible = true
+        }
       }
       return chain
     }
@@ -245,6 +254,8 @@ export async function candidateChain(encoded: string[], details: LeafDetails, we
   return chain
 }
 
+export const mtcReasons = {cosigned:'mtcCosigned',landmark:'mtcLandmark'} as const
+
 // Only a provider that attests the actual ordered path may set "verified".
 // Neither Chrome adapter currently supplies this guarantee.
 export function chainAxis(chain: Chain, candidate?: Chain): Axis {
@@ -256,8 +267,12 @@ export function chainAxis(chain: Chain, candidate?: Chain): Axis {
   if (candidate.leafEstimate && candidate.scope === 'leafOnly' && !leaf?.mtc && leaf?.key.status === 'classical')
     return {status:'classical',estimated:true,name:leaf.key.name,reason:candidate.leafEstimate}
   if (!candidate.eligible) return direct
-  if (leaf?.mtc) return leaf.mtc.format !== 'unrecognized' && leaf.key.status === 'classical'
-    ? {status:'classical',estimated:true,reason:'mtcClassicEstimate'} : direct
+  if (leaf?.mtc) {
+    if (leaf.mtc.format === 'unrecognized') return direct
+    if (leaf.key.status === 'classical') return {status:'classical',estimated:true,reason:'mtcClassicEstimate'}
+    return leaf.key.status === 'pqc' && leaf.mtc.evidence
+      ? {status:'pqc',estimated:true,reason:mtcReasons[leaf.mtc.evidence]} : direct
+  }
   if (candidate.estimate === 'pqc' || candidate.estimate === 'classical')
     return {status:candidate.estimate,estimated:true,reason:'estimatedPath'}
   return direct

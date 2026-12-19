@@ -63,7 +63,7 @@ test('locale choice, paired content keys, substitutions and visible classificati
   for (const k of ['green','yellow','red','neutral','statusPqc','statusDraft','authGreen','authYellow','authRed',
     'cellg','cellr','celly','cellClassical','weakTitle','clearTitle','gridTitle','brokenTitle','plainTitle','tlsDraft','tlsRfcQueue','tlsPublished',
     'estimate','lateCapture','connectionConflict','chainChanged','incompleteChain','leafMismatch',
-    'mtcProof','mtcLegacy','mtcStats','mtcMalformed','mtcUnverified','mtcMatched','mtcObserved','mtcReference',
+    'mtcProof','mtcLegacy','mtcStats','mtcMalformed','mtcUnverified','mtcMatched','mtcObserved','mtcReference','mtcCosigned','mtcLandmark',
     'fingerprintMatch','attributeMatch','attributeEstimate','attributeStatus','issuerMismatch','estimatedPath','pqLeafOnly',
     'classicFingerprint','logInvalid','logMismatch','logNoPolicy','caVerified','caNotRecorded',
     'mirrorAccepted','sameOperator','mirrorOther','mirrorUnchecked','mirrorSatisfied','mirrorBypassed','privateAnchor',

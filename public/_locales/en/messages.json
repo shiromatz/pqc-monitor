@@ -30,7 +30,7 @@
     "message": "The server signs the TLS handshake to prove it controls the private key for this connection. A post-quantum signature helps prevent impersonation. This signature is separate from the issuer’s signature on the certificate."
   },
   "aboutChain": {
-    "message": "The chain links the site’s key to an authority Chrome trusts. We check the public keys and issuer signatures along the path. A classical site key alone can give an estimated red result. Green requires a complete path."
+    "message": "The chain links the site’s key to an authority Chrome trusts. We check the public keys and issuer signatures along the path. A classical site key alone can give an estimated red result. Green requires a complete path or a Merkle Tree Certificate from a listed post-quantum CA."
   },
   "aboutCipher": {
     "message": "Once keys are established, this cipher protects the data you send and receive against reading and tampering. Green means it meets the data encryption criteria. Key exchange and identity are assessed separately."
@@ -46,6 +46,12 @@
   },
   "mtcClassicEstimate": {
     "message": "The observed MTC has a classical server key matching the handshake. The mirror decision is separate."
+  },
+  "mtcCosigned": {
+    "message": "The server key, CA signature and an independent mirror’s signature all use post-quantum algorithms. The extension verified both signatures. Chrome’s own decision for this response is unknown."
+  },
+  "mtcLandmark": {
+    "message": "The server key uses a post-quantum algorithm. This MTC carries no signatures. The estimate relies on Chrome’s acceptance and on its published list, which gives this CA a post-quantum signing key."
   },
   "mtcPolicyMet": {
     "message": "CA and independent mirror confirmed in this log"
