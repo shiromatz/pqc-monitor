@@ -2,7 +2,11 @@
 
 [English listing and Japanese copy](../chrome-web-store.md) · [日本語](../ja/publication.md) · [Privacy policy](../../PRIVACY.md)
 
-**December 17, 2026 · Standard build 0.1.0.** The [package](../../package.json), [source manifest](../../public/manifest.json) and local build agree. Before submission, compare the final ZIP and both localized previews to the [store copy](../chrome-web-store.md). No ZIP, submission or publisher certification is included here.
+**For maintainers.** This guide covers the Chrome Web Store listing and future updates. To install the extension, see [Installation](installation.md).
+
+**Version 0.1.0 is [published in the Chrome Web Store](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp).** On December 19, 2026, the public page showed version 0.1.0 in the Developer Tools category. Its English and Japanese descriptions matched the [store copy](../chrome-web-store.md). It disclosed **Web history** and **User activity** and identified the publisher as a non-trader. Settings visible only in the dashboard were not checked.
+
+For each update, raise the version in the [package](../../package.json) and [manifest](../../public/manifest.json). Compare the final ZIP and both localized previews to the store copy before submitting.
 
 The [standard build](../../build.mjs) targets desktop Chrome 144+ and Manifest V3. It requires five API permissions and offers one optional HTTPS host pattern. Only the experimental `--security-info` build requires HTTPS access and `webRequest`. Exclude that build from submission. See the [changelog](../../CHANGELOG.md), [architecture](architecture.md), [usage](usage.md) and [measurements](measurements.md).
 
@@ -14,10 +18,12 @@ The [standard build](../../build.mjs) targets desktop Chrome 144+ and Manifest V
 | Store listing | [Copy](../chrome-web-store.md#copy--転記用原稿) and [URLs](../chrome-web-store.md#urls--リンク) | Enter the two descriptions under en and ja. Choose **Developer Tools** for inspection of browser TLS behavior. English is the fallback. No mature content is proposed. |
 | Graphic assets | [Asset inventory](#asset-inventory) | Upload real UI captures. Do not use prepared captions as evidence of an observed result. |
 | Privacy | [Single purpose, permissions and explanations](../chrome-web-store.md#copy--転記用原稿), [decisions below](#privacy-decisions) | Select the actual options in the live form. The explanations for checkbox-only questions are for review. |
-| Distribution | Free, public, all supported regions, deferred publication proposed | Confirm rights, regional availability, pricing and timing. Consider unlisted or private testing first. All visibility modes require review. |
+| Distribution | The 0.1.0 listing is public. Free, all supported regions and deferred publication were proposed | For an update, confirm rights, regional availability, pricing and timing. All visibility modes require review. |
 | Test instructions | [English steps and translation](../chrome-web-store.md#test-instructions--審査手順) | Optional. No account, payment, developer flags, test CA or uploaded log required. Leave both credential fields blank. |
 
 ## Before submission
+
+Repeat these checks for each update.
 
 - **Consent.** Confirm that a fresh installation remains idle until the user chooses a mode. Test **Not now**, a manual check, automatic monitoring, stopping and withdrawal. [The worker](../../src/monitor.ts) checks [saved consent](../../src/consent.ts) before startup. [The first screen](../../src/popup.ts) explains the two scopes. Keep the installer disclosure in the listing.
 - **HTTPS access.** [Debugger access is separate](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions#host-permissions). In a visual Chrome session, verify the native allow, deny and remove flows for the current host and all HTTPS sites. A refusal leaves basic TLS observation available. Reload helpers and certificate reads require a site grant.
@@ -46,7 +52,7 @@ The [dashboard copy](../chrome-web-store.md#copy--転記用原稿) is a proposal
 - If the question covers **data handled locally**, propose **Web history** for URLs and times and **User activity** for network monitoring. Review **Website content** for resource URLs and a user-selected NetLog before answering. No DOM, page text or response bodies are extracted. Check whether links and imported logs count under the displayed definition.
 - If the field is explicitly about **collection off the device**, no inspection data upload was identified. Propose no categories under that definition only after confirming the final package and treating user-requested page reloads separately. A [December 16 announcement](https://developer.chrome.com/blog/cws-updates-dec-2026) describes a January change with an explicit no-collection option, an Other user data category and a four-week transition. The announcement also calls for a valid policy URL for all new submissions and updates after the transition, even with no collection selected. Check the rollout dates. Do not claim that the extension never accesses data.
 - Propose leaving **Personally identifiable information, Health information, Financial and payment information, Authentication information, Personal communications** and **Location** unchecked as independent collection purposes. No profile, login, payment, message or geolocation feature exists. The remote address signal concerns a server. URLs, raw events and complete imported files can incidentally contain sensitive data. Resolve any broader definition, including IP addresses or file contents, before certifying.
-- **Publisher only.** Check each declaration against the final product and all third parties. The proposed position is no sale or prohibited transfers, no use or transfer outside the single purpose, and no creditworthiness or lending use. No routine human access to observations, ads or profiling. Apply Limited Use to derived data as well. If any answer is uncertain, resolve it before submission. No declaration has been made.
+- **Publisher only.** Check each declaration against the final product and all third parties. The proposed position is no sale or prohibited transfers, no use or transfer outside the single purpose, and no creditworthiness or lending use. No routine human access to observations, ads or profiling. Apply Limited Use to derived data as well. If any answer is uncertain, resolve it before submission. The 0.1.0 listing shows all three declarations. Review them again for each update.
 
 ## Data evidence
 
@@ -83,7 +89,7 @@ The first three images pair captions with real Chrome 159 extension views on the
 
 ## Release checklist
 
-**Checked** means source or public endpoint review on December 17, 2026. **Confirm** requires the publisher or final artifact. **N/A** depends on the proposed free distribution. Agreement numbers below refer to the [Developer Agreement](https://developer.chrome.com/docs/webstore/program-policies/terms).
+Use this list again for each update. The statuses were recorded before 0.1.0 was published and do not show what the publisher has since confirmed. **Checked** means source or public endpoint review on December 17, 2026. **Confirm** requires the publisher or final artifact. **N/A** depends on the proposed free distribution. Agreement numbers below refer to the [Developer Agreement](https://developer.chrome.com/docs/webstore/program-policies/terms).
 
 | Status | Action |
 | --- | --- |
@@ -94,7 +100,7 @@ The first three images pair captions with real Chrome 159 extension views on the
 | Confirm | Under §§4.3 and 4.8 reconcile access, consent, secure handling, retention and permissions with the actual UI, package, listing and policy. Verify safe handling of any sensitive information at rest and in transit. Do not infer encryption from local storage. Review HTTP reloads and user-created logs separately. |
 | Confirm | Review rights for the software, icon, screenshots and logo, including distribution and promotion under §§5–6. The build includes [LICENSE](../../LICENSE) and `THIRD_PARTY_NOTICES.txt` for the four MIT-licensed `@peculiar` packages and BSD-3-Clause `asn1js`. Check both files in the final ZIP. |
 | Confirm | Understand removal, rejection and continuing obligations for distributed copies (§7), Google's usage statistics (§9), termination including 30 days’ prior notice and ceasing credential use if the developer terminates (§10), and potential defense and indemnity for violations, rights issues or third-party claims (§13.1). The publisher decides whether to accept these terms. Confirm the public Limited Use commitment before publishing the policy. |
-| Confirm | Inspect the final ZIP root for `manifest.json`, version 0.1.0, correct locales, standard permissions, scripts, icons and notices. Exclude tests, build tools, credentials, signing keys, profiles, logs and unrelated files. Reconcile the [existing test history](measurements.md) with a clean-profile check of the actual candidate and record its version, environment and results. |
+| Confirm | Inspect the final ZIP root for `manifest.json`, the new version number, correct locales, standard permissions, scripts, icons and notices. Exclude tests, build tools, credentials, signing keys, profiles, logs and unrelated files. Reconcile the [existing test history](measurements.md) with a clean-profile check of the actual candidate and record its version, environment and results. |
 | Confirm | Recheck signed-out links, two language previews, screenshots, category, price, territories, visibility and timing. For deferred publication, release within 30 days of approval or expect a return to draft. Record reviewer feedback, affected version, remediating change and resubmission status privately. For updates, compare permissions, data flows, notices and both languages, increase the package version for a new ZIP and disclose changed practices. |
 
 ## Sources

@@ -2,7 +2,21 @@
 
 ## Unreleased
 
-The manifest and package currently use version `0.1.0`.
+### Changed
+
+- Reorganize the English and Japanese README, usage guide, FAQ and installation guide. Link the Chrome Web Store listing and clarify that the standard build cannot confirm server authentication.
+- Update the changelog and publication guide for the published 0.1.0 release.
+
+## 0.1.0 - 2026-12-19
+
+First release on the [Chrome Web Store](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp). The date is the one shown on the store listing.
+
+- Check key exchange, symmetric encryption, the certificate chain and the handshake signature for the page you are viewing.
+- Choose one-time checks or automatic monitoring. Nothing is monitored until you agree.
+- Allow optional HTTPS access to estimate certificates. The standard build cannot identify the exact path Chrome verified.
+- Use the extension in English or Japanese on desktop Chrome 144 or later.
+
+The entries below record the development history that led to this release.
 
 ### Added
 
