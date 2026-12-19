@@ -102,7 +102,7 @@ Client authentication, delegated credentials, the origin of pre-shared keys, and
 
 ## Does PQC monitor recognize Merkle Tree Certificates?
 
-**Yes, when the extension receives a supported proof in the certificate bytes.** It reports malformed or unsupported proofs separately. An MTC can contain a classical server key, and the proof alone cannot identify which cosignatures Chrome accepted. See [MTC recognition and limits](architecture.md#merkle-tree-certificates).
+**Yes, when the extension receives a supported proof in the certificate bytes.** It reports malformed or unsupported proofs separately. An MTC with a classical server key is red. With a post-quantum key, it can be an estimated green if its CA is in the bundled list and the [required checks](architecture.md#checking-a-post-quantum-mtc) pass. That list currently contains only test CAs. The proof alone cannot identify which cosignatures Chrome accepted. See [MTC recognition and limits](architecture.md#merkle-tree-certificates).
 
 For the main page, use the [NetLog report](usage.md#netlog) to identify the mirror Chrome accepted. A valid cosignature can come from the same operator as the CA and fail the independence requirement. The report needs a log of the original verification. Simply reloading an existing connection may reuse a cached result.
 

@@ -5,8 +5,22 @@ import type { Certificate } from '@peculiar/asn1-x509'
 // algorithm OID and a shorter length field for the cosignature list.
 const current = '1.3.6.1.5.5.7.6.67'
 const experimental = '1.3.6.1.4.1.44363.47.0'
-export type Mtc = { format: 'current' | 'experimental'; nodes: number; cosignatures: number }
+export type Mtc = { format: 'current' | 'experimental'; nodes: number; cosignatures: number; evidence?: MtcEvidence }
   | { format: 'unrecognized' }
+
+// Set only after the checks in mtc-verify.ts, never by decoding the proof.
+export type MtcEvidence = 'cosigned' | 'landmark'
+export interface Proof {
+  format: 'current' | 'experimental'
+  issuer: string
+  log: number
+  index: number
+  start: number
+  end: number
+  extensions: Uint8Array
+  path: Uint8Array
+  entries: { id: string; signature: Uint8Array }[]
+}
 
 // TLS vectors embedded in the X.509 signatureValue BIT STRING.
 class Reader {
@@ -72,13 +86,17 @@ export function mtcIssuerId(cert: Certificate) {
     return decimalId(oid.subarray(2))
 }
 
-// Count the siblings on the path in a possibly unbalanced subtree (section 4.3).
-// The 48-bit values must not go through JavaScript's 32-bit bitwise operators.
-function proofNodes(serialNumber: ArrayBuffer, start: number, end: number) {
+// The serial number holds a nonzero 16-bit log number and a 48-bit entry index.
+function readSerial(serialNumber: ArrayBuffer) {
   const serial = new Uint8Array(serialNumber)
   if (serial.length < 7 || serial.length > 9 || serial[0] >= 128 || (serial.length === 7 && !serial[0]) ||
       (serial[0] === 0 && serial[1] < 128) || (serial.length === 9 && serial[0] !== 0)) throw Error()
-  const index = new Reader(serial.subarray(-6)).uint(6)
+  return {log:new Reader(serial).uint(serial.length-6),index:new Reader(serial.subarray(-6)).uint(6)}
+}
+
+// Count the siblings on the path in a possibly unbalanced subtree (section 4.3).
+// The 48-bit values must not go through JavaScript's 32-bit bitwise operators.
+function proofNodes(index: number, start: number, end: number) {
   if (index < start || index >= end) throw Error()
   let size = end - start
   let alignment = 1
@@ -96,43 +114,51 @@ function proofNodes(serialNumber: ArrayBuffer, start: number, end: number) {
 
 // This recognizes the encoding only. It does not authenticate a subtree,
 // validate a cosigner, or infer the signature scheme from the proof size.
-export function inspectMtc(cert: Certificate, der: ArrayBuffer, signedBy?: Set<string>): Mtc | undefined {
+export function readProof(cert: Certificate, der: ArrayBuffer): Proof {
   const inner = cert.tbsCertificate.signature
   const outer = cert.signatureAlgorithm
+  const issuer = mtcIssuerId(cert)
+  if (inner.algorithm !== outer.algorithm || inner.parameters !== undefined ||
+      outer.parameters !== undefined || !issuer) throw Error()
+  // Re-encoding also catches unused BIT STRING bits discarded by the X.509 converter.
+  const encoded = new Uint8Array(AsnSerializer.serialize(cert))
+  const original = new Uint8Array(der)
+  if (encoded.length !== original.length || encoded.some((v,i) => v !== original[i])) throw Error()
+  const proof = new Reader(new Uint8Array(cert.signatureValue))
+  const extensions = proof.vector(2)
+  const list = new Reader(extensions)
+  let lastType = -1
+  while (list.remaining) {
+    const type = list.uint(2)
+    if (type <= lastType) throw Error()
+    lastType = type
+    list.vector(2)
+  }
+  const {log,index} = readSerial(cert.tbsCertificate.serialNumber)
+  const start = proof.uint(6), end = proof.uint(6)
+  const path = proof.vector(2)
+  if (path.length !== proofNodes(index,start,end) * 32) throw Error() // SHA-256 profile
+  const format = outer.algorithm === current ? 'current' : 'experimental'
+  const signatures = new Reader(proof.vector(format === 'current' ? 3 : 2))
+  if (proof.remaining) throw Error()
+  let previous: Uint8Array = new Uint8Array()
+  const entries: Proof['entries'] = []
+  while (signatures.remaining) {
+    const id = signatures.vector(1)
+    if (!validId(id) || !follows(id,previous)) throw Error()
+    previous = id
+    entries.push({id:decimalId(id),signature:signatures.vector(2)})
+  }
+  return {format,issuer,log,index,start,end,extensions,path,entries}
+}
+
+export function inspectMtc(cert: Certificate, der: ArrayBuffer, signedBy?: Set<string>): Mtc | undefined {
   const known = (oid: string) => oid === current || oid === experimental
-  if (!known(inner.algorithm) && !known(outer.algorithm)) return
+  if (!known(cert.tbsCertificate.signature.algorithm) && !known(cert.signatureAlgorithm.algorithm)) return
   try {
-    if (inner.algorithm !== outer.algorithm || inner.parameters !== undefined ||
-        outer.parameters !== undefined || !mtcIssuerId(cert)) throw Error()
-    // Re-encoding also catches unused BIT STRING bits discarded by the X.509 converter.
-    const encoded = new Uint8Array(AsnSerializer.serialize(cert))
-    const original = new Uint8Array(der)
-    if (encoded.length !== original.length || encoded.some((v,i) => v !== original[i])) throw Error()
-    const proof = new Reader(new Uint8Array(cert.signatureValue))
-    const extensions = new Reader(proof.vector(2))
-    let lastType = -1
-    while (extensions.remaining) {
-      const type = extensions.uint(2)
-      if (type <= lastType) throw Error()
-      lastType = type
-      extensions.vector(2)
-    }
-    const nodes = proofNodes(cert.tbsCertificate.serialNumber,proof.uint(6),proof.uint(6))
-    if (proof.vector(2).length !== nodes * 32) throw Error() // SHA-256 profile
-    const format = outer.algorithm === current ? 'current' : 'experimental'
-    const entries = new Reader(proof.vector(format === 'current' ? 3 : 2))
-    if (proof.remaining) throw Error()
-    let previous: Uint8Array = new Uint8Array()
-    let cosignatures = 0
-    while (entries.remaining) {
-      const id = entries.vector(1)
-      if (!validId(id) || !follows(id,previous)) throw Error()
-      previous = id
-      const signature = entries.vector(2)
-      if (signedBy && signature.length) signedBy.add(decimalId(id))
-      cosignatures++
-    }
-    return {format,nodes,cosignatures}
+    const {format,path,entries} = readProof(cert,der)
+    for (const {id,signature} of entries) if (signature.length) signedBy?.add(id)
+    return {format,nodes:path.length / 32,cosignatures:entries.length}
   } catch {
     return {format:'unrecognized'}
   }

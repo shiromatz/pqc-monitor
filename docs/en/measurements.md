@@ -31,7 +31,7 @@ Chrome for Testing 144 and 159 loaded the standard build without host access. A 
 
 ## Automated tests and remaining gaps
 
-The [project commands](../../CONTRIBUTING.md) passed type checking, 72 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) are self-signed test certificates generated with OpenSSL 3.6.0. The repository contains no matching private keys.
+The [project commands](../../CONTRIBUTING.md) passed type checking, 78 Node.js tests, and the build. Tests cover 192 combined assessments, 15 post-quantum TLS signature codes, the three standalone ML-KEM groups using simulated TLS 1.3 and QUIC inputs, history restoration in either event order, key and signature parsing, MTC inclusion proofs and cosignatures, malformed input, synthetic paths, NetLog matching and signer decisions, event ordering, aborted navigations, same-URL redirects, favicon timers, popup updates, automatic mode readiness, connection conflicts, changed intermediates, timeouts, on-demand detachment, cancellation, failed reconnects, sliding retry limits, response-only certificate matches, expiry and rejection of unsafe certificate recovery, delayed and superseded requests, prefetch and cache signals, package and manifest version equality, localization, and icons. The [fixtures](../../tests/fixtures) include self-signed test certificates generated with OpenSSL 3.6.0 and public MTCs from the NAVER Cloud and DigiCert test sites. The repository contains no matching private keys.
 
 ### Chrome integration tests
 
@@ -284,6 +284,19 @@ Both new tabs initially loaded before attachment. In Automatic, the explicit rel
 On Windows, Chrome for Testing 159.0.8154.107 loaded the standard build in a fresh profile with a test root scoped to the local fixture. OpenSSL 3.6.0 served TLS 1.3 on loopback. We used no certificate validation override. Automatic and on-demand inspections both showed four green cells for `X25519MLKEM768`, `ML-DSA-44` in the handshake and the two-certificate chain, and `AES_256_GCM`. Chrome’s verified leaf and root in the test NetLog and the independent CDP capture matched both fixture DERs. Only the test harness had that independent evidence. The extension correctly labeled the chain **Estimated** and kept authentication and the overall verdict incomplete.
 
 The Japanese popup displayed all four explanations. The debugger was attached in automatic mode and detached while idle and after the on-demand check. Navigation cleared the result. The browser log contained no restricted `securityInfo` registration errors.
+
+### Live post-quantum MTC connection on 2026-12-19
+
+Temporary Windows profiles ran a development build after 0.1.0 in Chrome for Testing 159.0.8154.107. `VerifyMTCs` and `TestRootStore` were enabled, and HTTPS host access was granted in the test copy’s manifest. Chrome for Testing did not download the current PKI Metadata component, so we copied version 1868 from a temporary profile of Chrome 159.0.8154.113. These are experimental trust settings.
+
+| Site | Observed connection | Toolbar cells |
+| --- | --- | --- |
+| [NAVER Cloud test site](https://mtc-test.automation.navercloudtrust.com:4443/) | TLS 1.3, `X25519MLKEM768`, AES-128-GCM and an ML-DSA-44 handshake. ML-DSA-44 server key, no inclusion nodes, two cosignatures | Four green, certificate marked **Estimated** |
+| [TrustAsia demo](https://mtcdemo.trustasia.cn/) | TLS 1.3, `X25519MLKEM768`, AES-128-GCM and an ECDSA P-256 handshake. EC server key, three cosignatures | Top row green, bottom row red |
+
+On the NAVER site the extension verified the CA signature and TrustAsia’s mirror signature. Server authentication and the overall verdict stayed incomplete. The English and Japanese popups both gave the basis for the estimate.
+
+Automated tests cover certificates from the NAVER and DigiCert test sites, including a seven-node inclusion proof, and synthetic certificates with altered contents, signatures or signers. The landmark-relative case used synthetic certificates only. A separate probe found no ML-DSA support in Web Crypto in Chrome 144. Default trust settings and publicly trusted MTCs remain untested.
 
 ### Live MTC connection on 2026-12-16
 

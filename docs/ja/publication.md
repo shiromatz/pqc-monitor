@@ -6,7 +6,9 @@
 
 **0.1.0 は [Chrome ウェブストアで公開済み](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp)です。** 2026年12月19日の公開ページでは、版番号は 0.1.0、カテゴリは「デベロッパー ツール」で、日英の説明文は[掲載原稿](../chrome-web-store.md)と一致していました。データの取り扱いは「ウェブ履歴」と「ユーザーのアクティビティ」、提供者は非事業者と表示されていました。ダッシュボードでしか見られない設定は確認していません。
 
-更新するときは、[パッケージ](../../package.json)と[マニフェスト](../../public/manifest.json)の版番号を上げ、申請前に最終 ZIP と日英のプレビューを掲載原稿と照合してください。
+**0.2.0 を更新版として用意しました。** [ZIP](../../pqc-monitor-0.2.0.zip) では Merkle Tree Certificate の署名検証を追加しました。権限、データの送信先、保存するデータは 0.1.0 と同じです。ストアの詳細説明は日英とも改訂版を転記してください。リモートコードの補足文も変わりました。スクリーンショットはそのまま使えます。申請は公開担当者が行います。
+
+更新するときは、[MTC の署名者一覧](architecture.md#耐量子の-mtc-の確認)を更新し、[パッケージ](../../package.json)と[マニフェスト](../../public/manifest.json)の版番号を上げ、申請前に最終 ZIP と日英のプレビューを掲載原稿と照合してください。
 
 [通常版](../../build.mjs)はデスクトップ版 Chrome 144 以降の Manifest V3 です。必須の API 権限は 5 種で、HTTPS のホストパターン 1 件は任意です。HTTPS と `webRequest` の両方を要求する実験用の `--security-info` ビルドは申請対象外です。[変更履歴](../../CHANGELOG.md)、[判定条件](architecture.md)、[使い方](usage.md)、[測定記録](measurements.md)を参照してください。
 
@@ -62,7 +64,7 @@ API が渡し得る情報と実際の用途を区別します。根拠は[ワー
 | --- | --- | --- | --- | --- | --- | --- |
 | URL・ホスト・時刻 | タブ、移動、要求、転送、フレーム。クエリも含む | 対象判定、文書と応答の照合、オリジン表示。外部形式の URL では時刻を記録 | 照合中のメモリ。待機中のページ本体は 30 秒を超える場合あり。置き換え、中止、終了で破棄。要約には URL なし | 観測結果の送信なし | `site`、`targetTab`、`Page.request`、`DocumentCapture.scheduleExpiry`、`externalScheme` | Web history |
 | 通信イベントと内容 | Network、Fetch の通知にヘッダー、Cookie、本文の一部が含まれ得る | 応答状態、時刻、キャッシュ、取得元、アイコン要求のメソッドと URL を確認。本文要求・認証情報の抽出なし | バッファ設定は 0/0、POST の上限設定は 1。接続直前の文書応答の保留時はヘッダーを除外。一時照合用 | 通知の送信なし | `networkOptions`、`onEvent`、`observe`、`FaviconHold.pause` | User activity、Website content 要確認 |
-| TLS と証明書 | `responseReceived.securityDetails`、接続 ID、接続先アドレスの有無、サイトアクセス時の `getCertificate` | 方式の分類とサーバー証明書、経路、接続の比較。鍵種、署名、名称、期間、指紋、MTC 証明を解析 | 詳細は観測中のメモリ。再接続用の推定情報は最長 30 秒。要約には判定項目だけ | 別の試験接続・解析サーバーなし | `observe`、`ChainProbe`、`RecentEstimate`、[parseDer](../../src/certificates.ts) | User activity、アドレスの定義を確認 |
+| TLS と証明書 | `responseReceived.securityDetails`、接続 ID、接続先アドレスの有無、サイトアクセス時の `getCertificate` | 方式の分類とサーバー証明書、経路、接続の比較。鍵種、署名、名称、期間、指紋、MTC 証明を解析。MTC の署名は同梱の公開鍵で検証 | 詳細は観測中のメモリ。再接続用の推定情報は最長 30 秒。要約には判定項目だけ | 別の試験接続・解析サーバーなし | `observe`、`ChainProbe`、`RecentEstimate`、[parseDer](../../src/certificates.ts) | User activity、アドレスの定義を確認 |
 | ID と操作イベント | タブ、対象、子セッション、フレーム、ローダー、要求、文書、接続の ID。離脱確認と失敗通知 | 子の通信の帰属、取消・復元、古い結果の誤表示防止 | 実行時 ID は観測中。初期フレーム保留は件数制限と 30 秒の期限あり。タブ・文書 ID はセッションに残る場合あり | なし | `FrameTracker`、`onEvent`、`Sessions.committed` | User activity |
 | 設定 | 初回画面とポップアップ | 同意した版と範囲、監視の状態、手動モード | `storage.local` に取り消し・削除まで保存。サイト許可は Chrome が別に管理。同期なし | なし | `preferences`、`changeSettings`、`Sessions.set` | 端末内処理 |
 | セッションと再試行 | 現在の検査、切断、履歴移動、回数制限 | 判定、接続の所有や失敗、再試行の回数と予定時刻を復元 | `storage.session` と単発アラーム。履歴はタブごと最大 3 件で、必要に応じて現在の要約も保持。タブ終了・停止・モード変更で関連記録を消去。Chrome 再起動でセッション消去 | なし | `summarize`、`DocumentHistory`、`saveRetry`、`clearProblem`、`Sessions.remove` | Web history、User activity |

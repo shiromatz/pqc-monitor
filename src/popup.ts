@@ -1,5 +1,5 @@
 import type { Axis } from './assessment.ts'
-import type { Cert, Chain } from './certificates.ts'
+import { mtcReasons, type Cert, type Chain } from './certificates.ts'
 import type { Observation, Snapshot } from './page.ts'
 import { canReconnect } from './retry-policy.ts'
 import { authTitle, colors, iconFor, icons, language, mark, msg, otherTrafficWarning, positions, PopupUpdates, resultTitle, type Mark } from './presentation.ts'
@@ -37,10 +37,13 @@ function certificates(c: Chain, owner:string) {
   const title = c.estimate && !c.reason ? (c.match === 'fingerprint' ? 'estimate' : 'attributeEstimate') : c.source
   const d = disclosure(c.leafEstimate ? msg('leafEstimateTitle') : msg(title,number.format(c.certs.length)),owner+'-'+c.source)
   if (c.source === 'reference') {
+    const proof = c.certs[0]?.mtc
+    const evidence = proof && proof.format !== 'unrecognized' ? proof.evidence : undefined
     if (c.match) d.append(el('p',msg(c.match === 'fingerprint' ? 'fingerprintMatch' : 'attributeMatch')))
     if (c.leafEstimate) d.append(el('p',msg(c.leafEstimate),'note'))
     else if (c.estimate || c.match !== 'fingerprint')
-      d.append(el('p',msg(c.eligible ? (c.certs[0]?.mtc ? 'mtcClassicEstimate' : 'estimateOnly') : 'referenceOnly'),'note'))
+      d.append(el('p',msg(!c.eligible ? 'referenceOnly' : !proof ? 'estimateOnly' :
+        evidence ? mtcReasons[evidence] : 'mtcClassicEstimate'),'note'))
     if (c.reason && c.reason !== 'mtcMalformed') d.append(el('p',msg(c.reason)))
   } else d.append(el('p',msg(c.scope)))
   c.certs.forEach((cert,i) => {
@@ -52,8 +55,8 @@ function certificates(c: Chain, owner:string) {
         if (proof.format === 'unrecognized') group.append(el('p',msg('mtcMalformed'),'note'))
         else {
           group.append(el('code',msg(proof.format === 'current' ? 'mtcProof' : 'mtcLegacy')),
-            el('p',msg('mtcStats',number.format(proof.nodes),number.format(proof.cosignatures))),
-            el('p',msg('mtcUnverified'),'note'))
+            el('p',msg('mtcStats',number.format(proof.nodes),number.format(proof.cosignatures))))
+          if (!proof.evidence) group.append(el('p',msg('mtcUnverified'),'note'))
         }
         continue
       }

@@ -2,7 +2,7 @@
 
 [English publication guide](en/publication.md) · [公開ガイド](ja/publication.md) · [Privacy](../PRIVACY.md) · [プライバシー](../PRIVACY.ja.md)
 
-**0.1.0 · Standard build · 通常版**
+**0.2.0 · Standard build · 通常版**
 
 English is the source. Copy only the text inside the relevant block. The publisher must review the privacy choices and certifications.
 
@@ -29,7 +29,7 @@ Counts include spaces and internal LF line breaks, excluding the final newline. 
 | --- | ---: | ---: | ---: |
 | Name | 11 | 11 | 75 |
 | Summary | 111 | 61 | 132 |
-| Store listing · Description | 3316 | 1662 | 16,000 |
+| Store listing · Description | 3586 | 1777 | 16,000 |
 | Single purpose | 195 | 86 | 1,000 |
 | debugger | 741 | 375 | 1,000 |
 | tabs | 421 | 169 | 1,000 |
@@ -38,7 +38,7 @@ Counts include spaces and internal LF line breaks, excluding the final newline. 
 | alarms | 293 | 120 | 1,000 |
 | Host permissions | 467 | 210 | 1,000 |
 | Test instructions | 445 | 275 | 500 |
-| Remote code · optional explanation | 175 | 88 | 1,000 |
+| Remote code · optional explanation | 238 | 127 | 1,000 |
 | Data use · supporting text | 383 | 160 | — |
 | Credentials · Username / Password | 0 / 0 | 0 / 0 | 100 / 100 |
 
@@ -72,7 +72,7 @@ Chrome may return certificates for the same origin without identifying the exact
 
 Chrome’s debugger supplies TLS information and displays a warning banner while connected. For certificate estimates, open Optional HTTPS checks, allow this host or all HTTPS sites and inspect again. Without access, the debugger can still observe TLS. Save edits before selecting Reload and inspect without cache. Chrome may resubmit a form. With site access, a check can temporarily bypass the service worker and briefly delay a favicon request. Stop monitoring disconnects all tabs. Withdraw consent also removes settings and optional grants.
 
-Preferences stay on the device. Chrome keeps limited assessment summaries for the session. For supported Merkle Tree Certificates, you can choose a Chrome NetLog file to examine cosigner decisions locally. Keep that file private. The extension does not upload it.
+Preferences stay on the device. Chrome keeps limited assessment summaries for the session. For Merkle Tree Certificates, the extension checks the certificate authority and mirror signatures on your device against a packaged signer list. A matching post-quantum certificate is marked Estimated. The list in this version contains only test signers, so ordinary sites are not affected yet. You can also choose a Chrome NetLog file to examine Chrome’s cosigner decisions locally. Keep that file private. The extension does not upload it.
 
 For questions, bug reports, and feature requests, search GitHub Issues or open an issue in English or Japanese. Posting requires a GitHub account. We do not provide individual support by email.
 https://github.com/shiromatz/pqc-monitor/issues
@@ -96,7 +96,7 @@ Chrome から同じ接続先の証明書を取得できても、実際に検証�
 
 TLS 情報の取得には Chrome のデバッガーを使い、接続中は警告バーが表示されます。証明書を推定するには「HTTPS の追加検査（任意）」でこのホストか全 HTTPS サイトを許可し、再検査してください。未許可でも TLS は観測できます。「キャッシュを使わずに再読み込みして検査」の前に編集内容を保存してください。フォームが再送される場合があります。サイトを許可すると、検査時に Service Worker を一時的に迂回したり、アイコンの要求を短時間保留したりすることがあります。「監視を停止」で全タブから切断します。「同意を取り消す」で設定と任意の許可も解除します。
 
-設定は端末に保存し、判定の要約は Chrome のセッション内に限って保持します。対応する Merkle Tree Certificate では、ご自身で Chrome NetLog を選んで共同署名の判定を端末内で確認できます。ファイルは公開しないでください。拡張機能はアップロードしません。
+設定は端末に保存し、判定の要約は Chrome のセッション内に限って保持します。Merkle Tree Certificate では、認証局とミラーの署名を、同梱の署名者一覧を使って端末内で検証します。条件を満たした耐量子の証明書は「推定」と表示します。この版の一覧にあるのは試験用の署名者だけなので、一般のサイトの判定にはまだ影響しません。ご自身で Chrome NetLog を選んで、Chrome による共同署名の判定を端末内で確認することもできます。ファイルは公開しないでください。拡張機能はアップロードしません。
 
 質問・不具合報告・機能要望は GitHub Issues で受け付けています。既存の投稿を検索し、解決しない場合は日本語または英語でご投稿ください。投稿には GitHub アカウントが必要です。メールでの個別サポートは行っていません。
 https://github.com/shiromatz/pqc-monitor/issues
@@ -216,13 +216,13 @@ Proposed choice **No**. Use the explanation only if requested. · 選択案は�
 **English**
 
 ```text
-No. The extension packages its scripts and certificate parsing libraries. It treats certificates and optional NetLog JSON as data and does not download or execute remote code.
+No. The extension packages its scripts, certificate parsing libraries and the public signer list used to check Merkle Tree Certificates. It treats certificates and optional NetLog JSON as data and does not download or execute remote code.
 ```
 
 **日本語**
 
 ```text
-いいえ。スクリプトと証明書解析ライブラリは拡張機能に同梱します。証明書と任意で選択した NetLog の JSON はデータとして扱い、リモートコードの取得や実行は行いません。
+いいえ。スクリプト、証明書解析ライブラリ、Merkle Tree Certificate の検証に使う公開の署名者一覧は拡張機能に同梱します。証明書と任意で選択した NetLog の JSON はデータとして扱い、リモートコードの取得や実行は行いません。
 ```
 
 ### Data use · データの用途

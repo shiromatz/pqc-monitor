@@ -39,7 +39,7 @@ AES-128-CBC and AES-256-CBC have a dedicated explanation. The [TLS recommendatio
 
 [The certificate parser](../../src/certificates.ts) evaluates the public key and certificate signature separately. It handles RSA-PSS parameters and the pure [ML-DSA](https://www.rfc-editor.org/rfc/rfc9881.html) and [SLH-DSA](https://www.rfc-editor.org/rfc/rfc9909.html) object identifiers. Unsupported composite schemes remain unknown.
 
-A matched classical server public key turns the certificate cell red. A green certificate cell requires an eligible estimated or verified path, post-quantum public keys through the trust anchor, and matching post-quantum signatures for every certificate below it. The [trust anchor's own signature](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1) does not affect this check. Chrome performs trust validation. Neither current adapter can supply a verified path bound to the main response.
+A matched classical server public key turns the certificate cell red. A green certificate cell requires an eligible estimated or verified path, post-quantum public keys through the trust anchor, and matching post-quantum signatures for every certificate below it. The [trust anchor's own signature](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1) does not affect this check. Merkle Tree Certificates have [separate conditions](#checking-a-post-quantum-mtc). Chrome performs trust validation. Neither current adapter can supply a verified path bound to the main response.
 
 ### Handshake signature
 
@@ -147,9 +147,24 @@ For tabs and attached child targets, the monitor sets both [CDP network buffer l
 
 The parser checks the issuer ID, serial number, subtree bounds, expected inclusion proof length, ordered extensions and cosigner IDs, and complete consumption of the proof. It retains the format and counts. Duplicate or out-of-order IDs and unsupported encodings get a separate diagnostic. An empty cosignature list can occur with a landmark-relative proof. Counting entries cannot establish which cosigners were trusted.
 
-An MTC may have no conventional issuer chain. We skip the ordinary path estimate. A CA ID can leave the reported issuer name empty. For a classical MTC leaf, two matching captures with matching attributes, a nonempty SAN list and a compatible handshake support an estimated red cell. A directly matched classical key also turns the cell red. A post-quantum leaf alone stays yellow. The NetLog report needs both a valid CA signature and an explicit independent mirror decision to show that these requirements were met. This does not establish all signer algorithms.
+An MTC may have no conventional issuer chain. We skip the ordinary path estimate. A CA ID can leave the reported issuer name empty. For a classical MTC leaf, two matching captures with matching attributes, a nonempty SAN list and a compatible handshake support an estimated red cell. A directly matched classical key also turns the cell red. A post-quantum leaf alone stays yellow unless it passes the [checks below](#checking-a-post-quantum-mtc). The NetLog report needs both a valid CA signature and an explicit independent mirror decision to show that these requirements were met. This does not establish all signer algorithms.
 
-The reviewed Chrome 159 [Network definition](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/third_party/blink/public/devtools_protocol/domains/Network.pdl) and [webRequest schema](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/extensions/common/api/web_request.json) expose no dedicated response-specific MTC verification result or accepted cosignatures. The extension neither verifies the Merkle proof nor assigns a post-quantum verdict to its presence.
+The reviewed Chrome 159 [Network definition](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/third_party/blink/public/devtools_protocol/domains/Network.pdl) and [webRequest schema](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/extensions/common/api/web_request.json) expose no dedicated response-specific MTC verification result or accepted cosignatures. The presence of an MTC alone never produces a post-quantum verdict.
+
+### Checking a post-quantum MTC
+
+[The verifier](../../src/mtc-verify.ts) applies only to the current encoding with a post-quantum server key. The two origin captures and the response must first match as described above, including a compatible handshake signature. The CA must appear in the [bundled signer list](../../src/mtc-signers.json), taken from [Chrome's published root store](https://googlechrome.github.io/chromerootprogram/cqrp/root-store). [Chrome's policy](https://googlechrome.github.io/chromerootprogram/cqrp/policy) limits CA signing keys to ML-DSA-44.
+
+| Certificate | Evidence for an estimated green cell |
+| --- | --- |
+| **Standalone**, with cosignatures | The extension rebuilds the log entry, evaluates the inclusion proof and verifies two ML-DSA-44 signatures over the subtree ([draft -09 section 7.2](https://datatracker.ietf.org/doc/html/draft-ietf-plants-merkle-tree-certs-09#section-7.2)). One must be from the CA. The other must be from a listed mirror that was usable when the certificate was issued and has no operator in common with the CA. |
+| **Landmark-relative**, without signatures | The certificate contains nothing the extension can verify against a key. The estimate relies on Chrome reporting the connection as secure and on the list giving this CA a post-quantum key. This evidence is weaker. |
+
+The cell stays yellow if the CA is not listed, a signature fails, no independent mirror qualifies, or the browser lacks ML-DSA in [Web Crypto](https://wicg.github.io/webcrypto-modern-algos/). Chrome 144 lacks it. A classical server key stays red even when the CA and mirror signatures are valid.
+
+The result remains **Estimated**. It does not show which signatures or landmark Chrome accepted, and it cannot make server authentication or the overall verdict green.
+
+The list ships with the extension and is never downloaded at run time. Maintainers refresh it with `npm run update:signers` and review the difference. Frozen and removed signers are left out. Version 10.0.0, from 2026-12-19, contains only signers for Chrome's test root store. Chrome does not trust them by default, so sites need a publicly trusted CA in an updated list before this check can affect ordinary browsing.
 
 ### NetLog
 
@@ -157,6 +172,6 @@ The optional [local report](usage.md#netlog) reads a user-selected NetLog in the
 
 [The importer](../../src/netlog.ts) matches one main-frame response by origin, header time within 150 ms of CDP `responseTime` and a stream job linked to the socket with the observed `connectionId`. It follows that socket’s verifier job to one verification task. The host, successful result, single valid path and leaf bytes must agree across the relevant events. The SHA-256 fingerprint must match the observed MTC. When response-specific DER is unavailable, the CDP leaf can supply the fingerprint for this comparison. The report requires the logged CA signature and additional signer IDs it attributes to the leaf to have matching entries in its proof.
 
-[Chrome 159’s policy implementation](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/net/cert/internal/trust_store_chrome.cc#807) logs `CERT_MTC_COSIGNER_POLICY_CHECKED`. The extension distinguishes a verified signature from an explicit `satisfies policy` decision. A local trust anchor, disabled enforcement or outdated signer data can yield a positive policy result without a qualifying mirror. Missing links, multiple verification paths or ambiguous events leave the decision unconfirmed. This diagnostic trusts the selected file and does not independently validate the proof, establish all key algorithms or change a verdict.
+[Chrome 159’s policy implementation](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/net/cert/internal/trust_store_chrome.cc#807) logs `CERT_MTC_COSIGNER_POLICY_CHECKED`. The extension distinguishes a verified signature from an explicit `satisfies policy` decision. A local trust anchor, disabled enforcement or outdated signer data can yield a positive policy result without a qualifying mirror. Missing links, multiple verification paths or ambiguous events leave the decision unconfirmed. This diagnostic trusts the selected file. It is separate from the signature check above and does not change a verdict.
 
 [Installation](installation.md) · [Usage](usage.md) · [Measurements and test coverage](measurements.md) · [Frequently asked questions](faq.md)
