@@ -285,6 +285,19 @@ On Windows, Chrome for Testing 159.0.8154.107 loaded the standard build in a fre
 
 The Japanese popup displayed all four explanations. The debugger was attached in automatic mode and detached while idle and after the on-demand check. Navigation cleared the result. The browser log contained no restricted `securityInfo` registration errors.
 
+### Live post-quantum MTC connection on 2026-12-19
+
+Temporary Windows profiles ran a development build after 0.1.0 in Chrome for Testing 159.0.8154.107. `VerifyMTCs` and `TestRootStore` were enabled, and HTTPS host access was granted in the test copy’s manifest. Chrome for Testing did not download the current PKI Metadata component, so we copied version 1868 from a temporary profile of Chrome 159.0.8154.113. These are experimental trust settings.
+
+| Site | Observed connection | Toolbar cells |
+| --- | --- | --- |
+| [NAVER Cloud test site](https://mtc-test.automation.navercloudtrust.com:4443/) | TLS 1.3, `X25519MLKEM768`, AES-128-GCM and an ML-DSA-44 handshake. ML-DSA-44 server key, no inclusion nodes, two cosignatures | Four green, certificate marked **Estimated** |
+| [TrustAsia demo](https://mtcdemo.trustasia.cn/) | TLS 1.3, `X25519MLKEM768`, AES-128-GCM and an ECDSA P-256 handshake. EC server key, three cosignatures | Top row green, bottom row red |
+
+On the NAVER site the extension verified the CA signature and TrustAsia’s mirror signature. Server authentication and the overall verdict stayed incomplete. The English and Japanese popups both gave the basis for the estimate.
+
+Automated tests cover certificates from the NAVER and DigiCert test sites, including a seven-node inclusion proof, and synthetic certificates with altered contents, signatures or signers. The landmark-relative case used synthetic certificates only. A separate probe found no ML-DSA support in Web Crypto in Chrome 144. Default trust settings and publicly trusted MTCs remain untested.
+
 ### Live MTC connection on 2026-12-16
 
 Two isolated Windows profiles ran the final build in Chrome for Testing 159.0.8154.107 with `VerifyMTCs` and `TestRootStore` enabled. These are experimental trust settings. The Japanese profile also enabled `WebRequestSecurityInfo`. The English profile relied on the CDP leaf. Both connections to [TrustAsia’s public demo](https://mtcdemo.trustasia.cn/) used HTTP/1.1 over TLS 1.3 with `X25519MLKEM768`, ECDSA P-256 SHA-256 and AES-128-GCM. Each MTC contained zero inclusion nodes and three cosignatures.

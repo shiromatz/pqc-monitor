@@ -124,7 +124,7 @@ A Merkle Tree Certificate (MTC) carries a proof that the certificate is included
 
 - **The counts do not show which signatures Chrome accepted.** Zero entries are possible when the browser already has trusted subtree information.
 - **The server key and handshake signature retain their own assessments.** A classical server key can make the certificate cell red.
-- **A post-quantum server key stays yellow** if the trusted cosigners’ algorithms are unknown.
+- **A post-quantum server key can make the cell green, marked Estimated,** if the CA is in the bundled list. With signatures present, the extension must also verify those of the CA and an independent mirror. Otherwise the cell stays yellow. See [how this is checked](architecture.md#checking-a-post-quantum-mtc).
 
 A matching NetLog report shows whether Chrome recorded a valid CA signature and a qualifying independent mirror.
 

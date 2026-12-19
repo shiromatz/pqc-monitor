@@ -2,14 +2,14 @@
 
 **English** · [日本語](PRIVACY.ja.md) · [PQC monitor](README.md)
 
-Updated December 17, 2026 · Standard Chrome extension, version 0.1.0 · Published by shiromatz
+Updated December 19, 2026 · Standard Chrome extension, version 0.2.0 · Published by shiromatz
 
 **Monitoring starts only after you agree.** Choose one-time checks or automatic monitoring. Closing the first screen or choosing **Not now** leaves monitoring off. PQC monitor processes browsing and connection information in Chrome to explain how the page’s connection is protected. The developer receives no browsing logs or inspection results.
 
 ## What the extension reads and why
 
 - **Tabs and navigation.** One-time mode uses the selected tab and tabs with inspection results to keep each result tied to its document. Auto-monitor checks existing and new tabs, including background tabs, in regular windows. It reads current and pending URLs, navigation events, timestamps and tab, frame and document identifiers to find eligible pages, match responses and avoid showing a result for the wrong page. Full URLs can contain private paths or query values. The popup usually shows only the origin (scheme, host and port). Internal Chrome pages, the Chrome Web Store, discarded tabs and Incognito windows are outside monitoring.
-- **Connections.** Through Chrome's debugger, the extension receives request and response events, including redirects and some frame, worker and resource traffic. It uses URLs, timing, status, cache and service worker signals, connection identifiers, the presence of a remote address, TLS parameters, security state and certificate information. These support the four checks and the separate traffic list. Certificate data can include domain names, issuers, validity dates, keys, signatures, fingerprints and proof information.
+- **Connections.** Through Chrome's debugger, the extension receives request and response events, including redirects and some frame, worker and resource traffic. It uses URLs, timing, status, cache and service worker signals, connection identifiers, the presence of a remote address, TLS parameters, security state and certificate information. These support the four checks and the separate traffic list. Certificate data can include domain names, issuers, validity dates, keys, signatures, fingerprints and proof information. For Merkle Tree Certificates, the extension verifies signatures locally with public keys included in the package. It does not contact the signers.
 - **Data present in events.** Debugger access is broad. Events may carry headers, cookies or request data. The checks do not extract passwords, cookies, form values or page text. The extension does not request response bodies or execute scripts in pages. It uses the type and outcome of a leave-page prompt to handle cancellation.
 - **Optional file.** For an eligible Merkle Tree Certificate (MTC), you can select a Chrome NetLog JSON file up to 32 MiB. The extension parses the file locally and matches events, timestamps, URLs, connection and certificate data to explain Chrome's cosigner decision. The file may contain sensitive activity from other tabs. Use a log you recorded yourself and keep it private.
 

@@ -285,6 +285,19 @@ Windows 版 Chrome for Testing 159.0.8154.107 の新しいプロファイルに�
 
 日本語のポップアップで 4 項目の解説を表示しました。デバッガーは常時監視中に接続され、オンデマンドの待機中と検査後は切断されました。ページ移動で結果が消え、ブラウザーのログに `securityInfo` の登録エラーはありませんでした。
 
+### 2026-12-19 の耐量子 MTC 実通信
+
+Windows 版 Chrome for Testing 159.0.8154.107 の一時プロファイルで、0.1.0 より後の開発版を試験しました。`VerifyMTCs` と `TestRootStore` を有効にし、試験用コピーのマニフェストで HTTPS サイトへのアクセスを許可しました。Chrome for Testing では最新の PKI Metadata コンポーネントを取得できなかったため、Chrome 159.0.8154.113 の一時プロファイルからバージョン 1868 を複写しました。いずれも試験用の信頼設定です。
+
+| 接続先 | 観測した接続 | 4 マス |
+| --- | --- | --- |
+| [NAVER Cloud の試験サイト](https://mtc-test.automation.navercloudtrust.com:4443/) | TLS 1.3、`X25519MLKEM768`、AES-128-GCM、ML-DSA-44 のハンドシェイク署名。サーバーの公開鍵は ML-DSA-44、包含証明のノードは 0 件、共同署名は 2 件 | すべて緑。証明書は「推定」 |
+| [TrustAsia のデモ](https://mtcdemo.trustasia.cn/) | TLS 1.3、`X25519MLKEM768`、AES-128-GCM、ECDSA P-256 のハンドシェイク署名。サーバーの公開鍵は EC、共同署名は 3 件 | 上段は緑、下段は赤 |
+
+NAVER のサイトでは、拡張機能が CA の署名と TrustAsia のミラーの署名を検証しました。サーバー認証と総合判定は未確認のままでした。日英どちらのポップアップにも推定の根拠が表示されました。
+
+自動テストでは、NAVER と DigiCert の試験サイトの証明書（包含証明のノードが 7 件のものを含む）と、内容、署名、署名者を変えた合成証明書を使いました。Landmark-relative の試験は合成証明書だけです。別の確認で、Chrome 144 の Web Crypto は ML-DSA に対応していませんでした。既定の信頼設定と、公開の信頼を得た MTC は未確認です。
+
 ### 2026-12-16 の MTC 実通信
 
 Windows 版 Chrome for Testing 159.0.8154.107 の専用プロファイル 2 つで、試験用の信頼設定 `VerifyMTCs` と `TestRootStore` を有効にし、最終ビルドを読み込みました。日本語環境では `WebRequestSecurityInfo` も有効にし、英語環境では CDP のリーフを使いました。[TrustAsia の公開デモ](https://mtcdemo.trustasia.cn/)への接続はいずれも TLS 1.3 上の HTTP/1.1 で、`X25519MLKEM768`、ECDSA P-256 SHA-256、AES-128-GCM を使っていました。どちらの MTC も包含証明のノードは 0 件、共同署名は 3 件でした。

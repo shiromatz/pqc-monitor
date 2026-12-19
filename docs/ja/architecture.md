@@ -39,7 +39,7 @@ AES-128-CBC と AES-256-CBC には専用の説明を表示します。[TLS の�
 
 [証明書の解析処理](../../src/certificates.ts)は、公開鍵と証明書の署名を区別します。RSA-PSS のパラメーター、[ML-DSA](https://www.rfc-editor.org/rfc/rfc9881.html) と [SLH-DSA](https://www.rfc-editor.org/rfc/rfc9909.html) の純粋方式のオブジェクト識別子に対応しています。未対応の複合方式は不明とします。
 
-応答に対応するサーバー証明書の公開鍵が従来方式なら、証明書のマスを赤で示します。証明書のマスが緑になるには、照合条件を満たした推定経路または検証済み経路、信頼アンカーまでの全公開鍵の耐量子性、アンカーを除く各証明書の耐量子署名と発行者の鍵の方式の一致が必要です。[信頼アンカー自身の署名](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1)は判定に含めません。信頼性の検証は Chrome が行います。現在の 2 つの取得方法では、ページ本体の応答に対応する検証済みの経路を確定できません。
+応答に対応するサーバー証明書の公開鍵が従来方式なら、証明書のマスを赤で示します。証明書のマスが緑になるには、照合条件を満たした推定経路または検証済み経路、信頼アンカーまでの全公開鍵の耐量子性、アンカーを除く各証明書の耐量子署名と発行者の鍵の方式の一致が必要です。[信頼アンカー自身の署名](https://www.rfc-editor.org/rfc/rfc5280.html#section-6.1)は判定に含めません。Merkle Tree Certificate には[別の条件](#耐量子の-mtc-の確認)があります。信頼性の検証は Chrome が行います。現在の 2 つの取得方法では、ページ本体の応答に対応する検証済みの経路を確定できません。
 
 ### ハンドシェイク署名
 
@@ -147,9 +147,24 @@ Chrome が [`Network.Response.fromPrefetchCache`](https://chromedevtools.github.
 
 発行者 ID、シリアル番号、部分木の範囲、包含証明の長さ、拡張と共同署名者 ID の並び順、末尾の余分なデータの有無を調べ、形式と件数を保持します。ID の重複や順序違反、未対応の符号化は別に表示します。信頼済みの部分木を利用する場合は共同署名が 0 件でも成立し得ます。件数から信頼された共同署名者は特定できません。
 
-MTC は通常の発行者チェーンを持たない場合があり、一般の経路推定から除外します。発行者が CA ID の場合は発行者名が空になることがあります。MTC のリーフが従来方式で、2 回の取得結果と応答の属性が一致し、空でない SAN とハンドシェイク署名の整合も確認できた場合は赤の推定とします。従来方式の公開鍵を直接照合できた場合も赤で示します。耐量子リーフだけでは黄のままです。NetLog で CA 署名が有効であり、独立したミラーの採用も明記された場合に限り、その要件を満たしたと表示します。これだけで署名者すべての方式は特定できません。
+MTC は通常の発行者チェーンを持たない場合があり、一般の経路推定から除外します。発行者が CA ID の場合は発行者名が空になることがあります。MTC のリーフが従来方式で、2 回の取得結果と応答の属性が一致し、空でない SAN とハンドシェイク署名の整合も確認できた場合は赤の推定とします。従来方式の公開鍵を直接照合できた場合も赤で示します。耐量子リーフは、[後述の確認](#耐量子の-mtc-の確認)を満たさなければ黄のままです。NetLog で CA 署名が有効であり、独立したミラーの採用も明記された場合に限り、その要件を満たしたと表示します。これだけで署名者すべての方式は特定できません。
 
-Chrome 159 の [Network 定義](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/third_party/blink/public/devtools_protocol/domains/Network.pdl) と [webRequest スキーマ](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/extensions/common/api/web_request.json)に、当該応答の MTC 検証結果や採用された共同署名を直接返す項目は見当たりません。拡張独自の包含証明の検証は行わず、MTC の検出だけで耐量子対応とは判定しません。
+Chrome 159 の [Network 定義](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/third_party/blink/public/devtools_protocol/domains/Network.pdl) と [webRequest スキーマ](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/extensions/common/api/web_request.json)に、当該応答の MTC 検証結果や採用された共同署名を直接返す項目は見当たりません。MTC の検出だけで耐量子対応とは判定しません。
+
+### 耐量子の MTC の確認
+
+[検証処理](../../src/mtc-verify.ts)の対象は、サーバーの公開鍵が耐量子方式で、現行形式の MTC だけです。前提として、2 回の取得結果と応答が前述の条件で一致し、ハンドシェイク署名とも整合する必要があります。さらに、CA が[同梱の署名者一覧](../../src/mtc-signers.json)に載っていることが条件です。一覧は [Chrome が公開するルートストア](https://googlechrome.github.io/chromerootprogram/cqrp/root-store)から作成しています。[Chrome の方針](https://googlechrome.github.io/chromerootprogram/cqrp/policy)では、CA の署名鍵は ML-DSA-44 に限られます。
+
+| 証明書の種類 | 緑（推定）とする根拠 |
+| --- | --- |
+| **Standalone**（共同署名あり） | 拡張機能がログの項目を再構成し、包含証明を計算して、部分木に対する 2 つの ML-DSA-44 署名を検証します（[草案 -09 の 7.2 節](https://datatracker.ietf.org/doc/html/draft-ietf-plants-merkle-tree-certs-09#section-7.2)）。1 つは CA の署名です。もう 1 つは、証明書の発行時に利用可能で、CA と運営者が重ならない、一覧にあるミラーの署名です。 |
+| **Landmark-relative**（署名なし） | 拡張機能が鍵で検証できる情報は証明書にありません。Chrome が安全な接続と報告したことと、一覧でこの CA の鍵が耐量子方式であることに頼ります。根拠は Standalone より弱くなります。 |
+
+CA が一覧にない場合、署名を検証できない場合、独立したミラーが条件を満たさない場合、ブラウザーの [Web Crypto](https://wicg.github.io/webcrypto-modern-algos/) が ML-DSA に対応していない場合は黄のままです。Chrome 144 は未対応です。CA とミラーの署名が有効でも、サーバーの公開鍵が従来方式なら赤です。
+
+結果の表示は「推定」です。Chrome がどの署名や landmark を採用したかは分からず、サーバー認証と総合判定は緑になりません。
+
+一覧は拡張機能に同梱し、実行中にはダウンロードしません。更新時は開発者が `npm run update:signers` を実行し、差分を確認します。凍結または削除された署名者は含めません。2026-12-19 付のバージョン 10.0.0 にあるのは、Chrome の試験用ルートストアの署名者だけです。Chrome は既定ではこれらを信頼しません。一般のサイトの判定に影響するのは、公開の信頼を得た CA が一覧に載り、拡張機能を更新した後です。
 
 ### NetLog
 
@@ -157,6 +172,6 @@ Chrome 159 の [Network 定義](https://chromium.googlesource.com/chromium/src/+
 
 [照合処理](../../src/netlog.ts)では、オリジンが一致し、ヘッダーの時刻が CDP の `responseTime` から 150 ミリ秒以内で、ストリームの処理を介して観測した `connectionId` のソケットにたどり着くページ本体の応答を 1 件に絞ります。ソケットから証明書検証のジョブとタスクをたどり、ホスト名、検証の成功、有効な経路が 1 件であること、各段階のリーフ証明書のバイト列の一致を確認します。観測した MTC の SHA-256 指紋との一致も必要です。応答ごとの DER がない場合は、CDP のリーフから得た指紋をこの照合に使えます。CA 署名の検証成功や追加の署名者を表示するには、該当する ID の署名が実際の証明に含まれている必要があります。
 
-[Chrome 159 のポリシー実装](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/net/cert/internal/trust_store_chrome.cc#807)は `CERT_MTC_COSIGNER_POLICY_CHECKED` を記録します。拡張は署名自体が有効な場合と、`satisfies policy` と明示された場合を区別します。ローカルの信頼アンカーの使用、要件の適用停止、署名者情報の期限切れにより、要件を満たすミラーがなくてもポリシー判定が成功することがあります。記録の欠落や複数の検証経路などで対応が曖昧な場合は未確認とします。表示は選択したファイルの内容に基づきます。拡張独自の包含証明の検証や、すべての鍵の方式の特定は行わず、判定も変更しません。
+[Chrome 159 のポリシー実装](https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.107/net/cert/internal/trust_store_chrome.cc#807)は `CERT_MTC_COSIGNER_POLICY_CHECKED` を記録します。拡張は署名自体が有効な場合と、`satisfies policy` と明示された場合を区別します。ローカルの信頼アンカーの使用、要件の適用停止、署名者情報の期限切れにより、要件を満たすミラーがなくてもポリシー判定が成功することがあります。記録の欠落や複数の検証経路などで対応が曖昧な場合は未確認とします。表示は選択したファイルの内容に基づきます。前述の署名の検証とは別の機能で、判定は変更しません。
 
 [導入方法](installation.md) · [使い方](usage.md) · [実測とテスト結果](measurements.md) · [よくある質問](faq.md)

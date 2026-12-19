@@ -1,11 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - Unreleased
+
+Prepared for the Chrome Web Store. Not yet submitted.
+
+### Added
+
+- Verify the CA and independent mirror signatures of Merkle Tree Certificates against a bundled copy of Chrome's signer list. A certificate with a post-quantum server key that passes can turn the certificate cell green, marked **Estimated**. For certificates without signatures the estimate relies on Chrome's acceptance and the listed CA key. The list currently contains only test signers.
+- Add `npm run update:signers` to refresh that list.
 
 ### Changed
 
 - Reorganize the English and Japanese README, usage guide, FAQ and installation guide. Link the Chrome Web Store listing and clarify that the standard build cannot confirm server authentication.
 - Update the changelog and publication guide for the published 0.1.0 release.
+- Revise the store description, remote code explanation and privacy policy for the new certificate checks. Permissions and stored data are unchanged.
 
 ## 0.1.0 - 2026-12-19
 
