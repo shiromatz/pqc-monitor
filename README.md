@@ -2,47 +2,60 @@
 
 **English** · [日本語](README.ja.md)
 
-PQC monitor is a Manifest V3 extension for desktop Chrome. It shows which parts of the TLS connection that delivered the current page use post-quantum cryptography. It reads Chrome's observations locally, without opening a second connection to the site.
+See whether the connection that delivered the current page uses post-quantum cryptography (PQC). PQC monitor is an extension for desktop Chrome that shows four checks in the toolbar and explains each result in a popup.
 
-**Before you install.** Choose one-time checks or **Auto-monitor** before monitoring begins. Auto-monitor covers eligible background tabs as well. The extension processes URLs (including query strings), timing, TLS and certificate information locally. Chrome shows a debugging banner while connected. Review the [permissions](docs/en/installation.md#review-permissions) and [privacy policy](PRIVACY.md).
+It analyzes the TLS details Chrome observed, without opening a second connection to the site. It sends no browsing logs or results to the developer.
 
-The icon covers the connection that delivered the main page. Other traffic appears separately. The icon cannot guarantee the safety of the entire site. See [what the result covers](docs/en/faq.md#does-the-result-cover-the-entire-website).
+**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp)** · [Usage](docs/en/usage.md) · [FAQ](docs/en/faq.md) · [Privacy policy](PRIVACY.md)
+
+**Before you install**
+
+- Monitoring stays off until you agree to one-time checks or **Auto-monitor**. Auto-monitor includes eligible background tabs.
+- Chrome shows a debugging banner while the extension is connected to a tab.
+- The extension processes URLs (including query strings), timing, TLS and certificate information on your device. See the [permissions](docs/en/installation.md#review-permissions).
 
 ## Read the toolbar icon
 
-Each cell answers a different question about the main document. Hover over the icon to read the four results, or open the popup to see algorithm names and the time of the observation.
+The icon has four cells. Each one answers a different question about the connection that delivered the main page.
 
 | Position | Left | Right |
 | --- | --- | --- |
 | Top · Confidentiality | Key exchange | Symmetric encryption |
 | Bottom · Server authentication | Certificate chain | Handshake signature |
 
-A **green check** means the algorithm meets the criterion for that cell. A **yellow dot** means the result is unconfirmed or provisional. A **red bar** indicates a classical public-key method or a symmetric cipher that does not meet the encryption criteria.
+| Mark | Meaning |
+| --- | --- |
+| Green check | The method meets the criterion for this cell. |
+| Yellow dot | The result is unconfirmed or provisional. |
+| Red bar | The method is a classical public-key method or a symmetric cipher that does not meet the encryption criteria. |
 
-**Some methods are not post-quantum** describes the algorithms used on this connection. The site may also support other methods. A separate shield icon indicates a Chrome security warning.
+Hover over the icon to read the four results. Click it to see the algorithm names, the observation time and the reasons. Plain HTTP, Chrome security warnings and inactive tabs have [separate icons](docs/en/usage.md#interpret-the-symbols).
 
-In a private TLS 1.3 test on Chrome 159, all four cells turned green with `X25519MLKEM768`, `ML-DSA-44` for the handshake and certificate chain, and `AES_256_GCM`.
+**Red does not mean the site is broken.** **Some methods are not post-quantum** describes the algorithms used on this connection. The site may also support other methods.
 
-**What four green checks mean.** The observed algorithms meet the four criteria. When two consistent certificate captures pass the [path checks](docs/en/architecture.md#origin-based-estimate), the tooltip and popup label the result **Estimated**. Chrome validates the connection. The extension keeps the server authentication and overall verdicts incomplete when it cannot confirm the exact verified path.
+**Four green checks do not confirm everything.** The observed algorithms meet the four criteria, but the certificate result is **Estimated**. The standard build cannot identify the exact certificate path Chrome verified, so the separate server authentication and overall verdicts stay incomplete. See [how paths are estimated](docs/en/architecture.md#origin-based-estimate).
 
-PQC monitor recognizes [Merkle Tree Certificate (MTC) proof formats](docs/en/architecture.md#merkle-tree-certificates). The popup shows the proof structure separately from the server key and the TLS handshake signature. Recognizing an MTC alone cannot turn the certificate cell green. On supported connections, [open a local NetLog report](docs/en/usage.md#netlog) to see which cosigner met Chrome’s independent mirror requirement.
+The icon does not cover other traffic or guarantee the safety of the entire site. See [what the result covers](docs/en/faq.md#does-the-result-cover-the-entire-website).
 
-When a root is missing or several connections share certificate attributes, the monitor can still flag a classical server key in red. The popup distinguishes this **Estimated server key** from a path estimate and explains why a certificate check stays yellow.
+## Check your first page
+
+1. Install the extension and pin **PQC monitor** from Chrome's Extensions menu.
+2. On the first screen, choose one-time checks or automatic monitoring. **Not now** leaves monitoring off.
+3. Open an HTTPS page and click the icon. For a one-time check, save any edits and select **Reload and inspect without cache**.
+4. To get a certificate estimate, expand **Optional HTTPS checks**, allow this host or all HTTPS sites, and inspect again.
+
+**Stop monitoring** pauses all checks. **Withdraw consent** also clears your choice and the optional site access. The [usage guide](docs/en/usage.md) explains each control.
 
 ## Install from source
 
-Use desktop Chrome 144 or later, Node.js 24 or later, and npm. From the repository root, run the following commands.
+You need desktop Chrome 144 or later, Node.js 24 or later, and npm. From the repository root, run the following commands.
 
 ```sh
 npm ci
 npm run build
 ```
 
-Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**, and choose `dist/`. Pin **PQC monitor** and reload an HTTPS page.
-
-Choose a mode on the welcome page or from the toolbar. **Not now** leaves monitoring off. For certificate estimates, expand **Optional HTTPS checks**, allow this host or all HTTPS sites, and inspect again. Save edits before **Reload and inspect without cache**. **Stop monitoring** pauses checks. **Withdraw consent** also removes the choice and optional site grants.
-
-After a one-time check, the four results remain available for that document even if Chrome stops the extension worker. See [data handling](docs/en/architecture.md#data-handling) for what the session summary contains and when it is cleared.
+Open `chrome://extensions/`, enable **Developer mode**, select **Load unpacked**, and choose `dist/`. See [Installation](docs/en/installation.md) for permissions, updates and removal.
 
 ## Documentation
 
@@ -50,11 +63,13 @@ English is the authoritative version. Each guide links to its Japanese translati
 
 | Guide | What it covers |
 | --- | --- |
-| [Installation](docs/en/installation.md) | Build, permissions, updates, and removal |
+| [Installation](docs/en/installation.md) | Store and source installation, permissions, updates, and removal |
 | [Usage](docs/en/usage.md) | Icon states, certificate evidence, and controls |
-| [Architecture](docs/en/architecture.md) | Event matching, assessment rules, and data handling |
-| [Measurements and test coverage](docs/en/measurements.md) | Chrome 144 and 159 results, past measurements, and remaining gaps |
 | [FAQ](docs/en/faq.md) | Missing data, certificate estimates, and troubleshooting |
+| [Architecture](docs/en/architecture.md) | Event matching, assessment rules, and [data handling](docs/en/architecture.md#data-handling) |
+| [Measurements and test coverage](docs/en/measurements.md) | Chrome 144 and 159 results, past measurements, and remaining gaps |
+
+For sites that use experimental Merkle Tree Certificates (MTCs), see [MTC recognition](docs/en/architecture.md#merkle-tree-certificates) and the [local NetLog report](docs/en/usage.md#netlog).
 
 ## Support
 

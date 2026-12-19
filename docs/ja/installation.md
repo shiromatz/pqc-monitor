@@ -4,12 +4,17 @@
 
 ## 必要な環境
 
-- デスクトップ版 Chrome 144 以降。[マニフェスト](../../public/manifest.json)の最低バージョンは、Chrome の [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo) の記載に基づいています。利用できる情報は Chrome のビルドや設定によって異なります。Windows 版 Chrome for Testing 144.0.7559.133 で起動と基本的な TLS 判定を、159.0.8154.107 で[ブラウザー試験の全項目](measurements.md#chrome-の結合テスト)を確認しました。
-- ソースからビルドする場合は Node.js 24 以降と npm が必要です。信頼できるビルド済みの拡張があれば、Chrome への読み込みに進めます。
+- デスクトップ版 Chrome 144 以降。Windows 版 Chrome for Testing 144.0.7559.133 で起動と基本的な TLS 判定を、159.0.8154.107 で[ブラウザー試験の全項目](measurements.md#chrome-の結合テスト)を確認しました。Chrome から取得できる情報は、ビルドや設定によって異なります。
+- ソースからビルドする場合のみ、Node.js 24 以降と npm が必要です。
 
 ## ストア版を使う場合
 
-公開後に Chrome ウェブストアから導入する場合は、提供者と下記の権限、[プライバシーポリシー](../../PRIVACY.ja.md)を確認してください。初回画面で検査方法を選びます。同意するまで監視は始まりません。拡張機能メニューからアイコンを固定し、[使い方](usage.md)へ進んでください。Node.js、デベロッパー モード、手動ビルドは不要です。以下のビルドと読み込みの手順はソースから導入する場合に使います。
+1. 下記の権限と[プライバシーポリシー](../../PRIVACY.ja.md)を確認します。
+2. [Chrome ウェブストアの PQC monitor](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp) を開き、提供元が **shiromatz** であることを確認して「Chrome に追加」を押します。
+3. 初回画面で検査方法を選びます。同意するまで監視は始まりません。
+4. 拡張機能メニューからアイコンを固定し、[使い方](usage.md)へ進みます。
+
+以下のビルドと読み込みの手順は、ソースから導入する場合だけ必要です。
 
 ## ビルド
 
@@ -31,7 +36,7 @@ npm run build
 | `debugger` | 通信と画面遷移の観測、対応する子ターゲットへの接続、証明書情報の取得。HTTPS ページで検査ボタンを押したときは、サイトの Service Worker の一時的な迂回とサイトアイコン取得の短時間の保留にも使用 |
 | `tabs` | 既存タブと新規タブの監視対象の判別、ポップアップで表示するタブの特定 |
 | `webNavigation` | トップページの遷移、確定した文書 ID、読み込み失敗の検知 |
-| `https://*/*`（任意） | HTTPS の証明書照会と、検査ボタンによる Service Worker の迂回・アイコン取得の一時保留の前に、対象ホストへのアクセス権を確認します。 |
+| `https://*/*`（任意） | 許可した HTTPS ホストの証明書を推定します。検査ボタンを押したときの Service Worker の迂回と、サイトアイコン取得の一時保留にも使います。 |
 | `storage` | 同意内容と監視設定をローカルに保存します。デバッガーの状態、再試行時刻、単発検査や監視切断時の判定要約と、タブごとに直近 3 文書までの判定要約をセッション内に保存します。 |
 | `alarms` | 回数制限の解除後に再接続を試みるため、ワーカーを 1 回起動します。 |
 

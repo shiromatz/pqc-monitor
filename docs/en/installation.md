@@ -4,12 +4,17 @@
 
 ## Requirements
 
-- Desktop Chrome 144 or later. The [manifest](../../public/manifest.json) sets 144 as the minimum based on Chrome's documentation for [webRequest.SecurityInfo](https://developer.chrome.com/docs/extensions/reference/api/webRequest#type-SecurityInfo). Availability depends on the Chrome build and settings. On Windows, we tested startup and a basic TLS assessment in Chrome for Testing 144.0.7559.133 and ran the full [browser suite](measurements.md#chrome-integration-tests) in 159.0.8154.107.
-- Node.js 24 or later and npm to build from source. If you already have a trusted build, skip to the Chrome steps.
+- Desktop Chrome 144 or later. On Windows, we tested startup and a basic TLS assessment in Chrome for Testing 144.0.7559.133 and ran the full [browser suite](measurements.md#chrome-integration-tests) in 159.0.8154.107. The details Chrome supplies depend on its build and settings.
+- Node.js 24 or later and npm, only to build from source.
 
 ## Installing from the store
 
-When the Chrome Web Store version is available, check the publisher, the permissions below and the [privacy policy](../../PRIVACY.md) before installing. Choose a mode on the first screen. Monitoring stays off until you agree. Pin the icon from the Extensions menu and follow the [usage guide](usage.md). Only source installations require Node.js, Developer mode and the build and loading steps below.
+1. Review the permissions below and the [privacy policy](../../PRIVACY.md).
+2. Open [PQC monitor in the Chrome Web Store](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp), check that the publisher is **shiromatz**, and select **Add to Chrome**.
+3. Choose a mode on the first screen. Monitoring stays off until you agree.
+4. Pin the icon from the Extensions menu and follow the [usage guide](usage.md).
+
+The build and loading steps below are only for source installations.
 
 ## Build the extension
 
@@ -31,7 +36,7 @@ Agree to one-time checks or start automatic monitoring in regular windows. You c
 | `debugger` | Observe network and navigation events, attach to supported child targets and request certificate data. During explicit HTTPS checks it can temporarily bypass the site's service worker and briefly pause a site icon request. |
 | `tabs` | Identify eligible existing and new tabs and the active tab for the popup. |
 | `webNavigation` | Track top-level navigation, committed document IDs, and load failures. |
-| `https://*/*` (optional) | Check access to the HTTPS host before a certificate lookup and before bypassing a service worker or briefly pausing a favicon request during an explicit check. |
+| `https://*/*` (optional) | Estimate certificates for the HTTPS hosts you allow. During an explicit check, this access also permits bypassing a service worker and briefly pausing a favicon request. |
 | `storage` | Save consent and monitoring preferences locally. Keep debugger state, retry times, one-time and disconnected assessments, and up to three recent document summaries per tab in session storage. |
 | `alarms` | Wake the worker once to retry after the rate limit expires. |
 
