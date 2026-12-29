@@ -14,16 +14,32 @@ export interface Cert {
   mtc?: Mtc
   fingerprint?: string
 }
-export interface Chain {
-  source: 'web' | 'reference' | 'none'
-  scope: 'verified' | 'partial' | 'leafOnly' | 'unavailable'
-  certs: Cert[]
-  reason?: string
-  match?: 'attributes' | 'fingerprint'
-  estimate?: Axis['status']
-  eligible?: boolean
-  leafEstimate?: 'partialLeaf' | 'parallelLeaf' | 'cachedLeaf'
+
+type Overlap = 'parallelLeaf' | 'cachedLeaf'
+type PathStatus = 'classical' | 'pqc' | 'unknown'
+type NoEstimate = {estimate?:never; eligible?:never; leafEstimate?:never}
+type Unmatched = NoEstimate & {match?:never; reason?:string}
+type Reference = {source:'reference'; scope:'partial' | 'leafOnly'; certs:Cert[]}
+type Matched = Reference & {match:'attributes' | 'fingerprint'}
+
+// A match can identify just the leaf. A rejected path keeps its classification
+// for diagnostics, but only an eligible path may supply a cell result.
+type LeafEstimate = Matched & {
+  scope:'leafOnly'; leafEstimate:'partialLeaf' | Overlap; estimate?:never; eligible?:never; reason?:never
 }
+type PathEstimate = Matched & {estimate:PathStatus; leafEstimate?:never} & (
+  | {eligible:true; reason?:never}
+  | {eligible:false; reason:string}
+)
+type Candidate = Readonly<
+  | (Reference & Unmatched)
+  | (Matched & NoEstimate & {reason?:never})
+  | LeafEstimate
+  | PathEstimate
+>
+export type Chain = Candidate
+  | Readonly<{source:'none'; scope:'unavailable'; certs:Cert[]; reason:string} & Unmatched>
+  | Readonly<{source:'web'; scope:'verified' | 'partial' | 'leafOnly'; certs:Cert[]} & Unmatched>
 export function noChain(reason = 'noInfo'): Chain {
   return { source: 'none', scope: 'unavailable', certs: [], reason }
 }
@@ -174,15 +190,14 @@ function validIssuers(parsed: ReturnType<typeof readReference>) {
   })
 }
 
-type Overlap = 'parallelLeaf' | 'cachedLeaf'
 type AttributeIssue = 'missingNames' | 'noSignature'
 
-function rejectCandidate(chain: Chain, reason: string): Chain {
-  return {...chain,match:undefined,reason}
+function rejectCandidate(chain: Reference, reason: string): Candidate {
+  return {source:'reference',scope:chain.scope,certs:chain.certs,match:undefined,reason}
 }
 
 // A well-formed proof alone does not attest the algorithms used by its cosigners.
-async function mtcCandidate(chain: Chain, encodedLeaf: string, signers?: Signers): Promise<Chain> {
+async function mtcCandidate(chain: Matched, encodedLeaf: string, signers?: Signers): Promise<Candidate> {
   const first = chain.certs[0]
   if (!first.mtc) return chain
   if (first.key.status === 'classical') return {...chain,estimate:'classical',eligible:true}
@@ -195,32 +210,32 @@ async function mtcCandidate(chain: Chain, encodedLeaf: string, signers?: Signers
 
 // Even an exact leaf fingerprint cannot identify which of two cross-signed
 // paths Chrome selected. Keep the path classification separate from eligibility.
-function x509Candidate(chain: Chain, parsed: ReturnType<typeof readReference>,
-    issue?: AttributeIssue, overlap?: Overlap): Chain {
+function x509Candidate(chain: Matched, parsed: ReturnType<typeof readReference>,
+    issue?: AttributeIssue, overlap?: Overlap): Candidate {
   const first = chain.certs[0]
   const last = parsed.at(-1)!.tbs!
   const complete = parsed.length > 1 && sameName(last.issuer,last.subject)
   const issuers = validIssuers(parsed)
-  if ((overlap || !complete) && issuers && !issue && first.key.status === 'classical')
-    return {...chain,certs:[{...first,role:'leaf'}],scope:'leafOnly',leafEstimate:overlap ?? 'partialLeaf'}
+  if ((overlap || !complete) && issuers && !issue && first.key.status === 'classical') {
+    const leafEstimate = overlap ?? 'partialLeaf'
+    return {...chain,certs:[{...first,role:'leaf'}],scope:'leafOnly',leafEstimate}
+  }
   if (overlap) return rejectCandidate(chain,'connectionConflict')
   if (parsed.length < 2)
     return chain.match === 'fingerprint' ? chain : rejectCandidate(chain,'partialPath')
 
-  if (!issuers) chain.reason = 'invalidIssuer'
-  else if (!complete) chain.reason = 'partialPath'
-  else if (issue && chain.match !== 'fingerprint') chain.reason = issue
-  chain.eligible = !chain.reason
+  const reason = !issuers ? 'invalidIssuer' : !complete ? 'partialPath' :
+    chain.match === 'fingerprint' ? undefined : issue
   const path = chain.certs.map((c,i): Cert => ({...c,
     role: i === 0 ? 'leaf' : i === parsed.length-1 ? 'anchor' : 'intermediate'}))
-  chain.estimate = evaluatePath(path).status
-  return chain
+  const estimate = evaluatePath(path).status
+  return reason ? {...chain,reason,eligible:false,estimate} : {...chain,eligible:true,estimate}
 }
 
 export async function candidateChain(encoded: string[], details: LeafDetails, web: Chain, reason?: string,
-    overlap?: Overlap, signers?: Signers): Promise<Chain> {
+    overlap?: Overlap, signers?: Signers): Promise<Candidate> {
   const parsed = readReference(encoded)
-  const chain: Chain = {source:'reference',scope:'partial',certs:parsed.map(c => c.summary)}
+  const chain: Reference = {source:'reference',scope:'partial',certs:parsed.map(c => c.summary)}
   const reject = (reason: string) => rejectCandidate(chain,reason)
   if (reason) return reject(reason)
   const leaf = parsed[0]?.tbs
@@ -252,12 +267,12 @@ export async function candidateChain(encoded: string[], details: LeafDetails, we
     if (!mtc && !orderedNames(parsed)) return reject('issuerMismatch')
     if (details.serverSignatureAlgorithm && !compatible) return reject('leafMismatch')
     if (web.reason === 'ambiguous') return reject('ambiguous')
-    chain.match = web.source === 'web' ? 'fingerprint' : 'attributes'
+    const matched: Matched = {...chain,match:web.source === 'web' ? 'fingerprint' : 'attributes'}
     // A competing response can disqualify the entire path, even when every
     // observed response agrees on the attributes of a classical server key.
     if (overlap && (mtc || issue || first.key.status !== 'classical')) return reject('connectionConflict')
-    if (mtc) return issue ? chain : await mtcCandidate(chain,encoded[0],signers)
-    return x509Candidate(chain,parsed,issue,overlap)
+    if (mtc) return issue ? matched : await mtcCandidate(matched,encoded[0],signers)
+    return x509Candidate(matched,parsed,issue,overlap)
   } catch { return reject('leafMismatch') }
 }
 
@@ -333,7 +348,7 @@ function unconfirmedReason(chain: Chain, response?: ResponseLeaf, candidate?: Ch
   return cert.key.status === 'pqc' ? 'pqLeafOnly' : 'pathUnknown'
 }
 
-function evaluatePath(certs: Cert[]): Axis {
+function evaluatePath(certs: Cert[]): Axis & {status:PathStatus} {
   const issuers = certs.slice(1)
   if (issuers.at(-1)?.role !== 'anchor' || issuers.slice(0,-1).some(c => c.role !== 'intermediate'))
     return absent(undefined,'pathUnknown')

@@ -230,10 +230,13 @@ test('MTC proof formats are independent of the leaf algorithm, verified path and
   assert.equal(matched.estimate,undefined)
   assert.equal(chainAxis(matched).status,'unknown')
   const classic = {...leaf,key:old}
-  const mtc = {...matched,certs:[classic],estimate:'classical' as const,eligible:true}
+  const mtc: Chain = {source:matched.source,scope:matched.scope,match:matched.match,
+    certs:[classic],estimate:'classical',eligible:true}
   assert.equal(chainAxis(noChain(),mtc).reason,'mtcClassicEstimate')
+  // @ts-expect-error Deliberately omit the rejection reason to exercise the runtime guard.
   assert.equal(chainAxis(noChain(),{...mtc,eligible:false}).status,'unknown')
   assert.equal(chainAxis(noChain('ambiguous'),mtc).status,'unknown')
+  // @ts-expect-error A rejection must override a contradictory eligibility flag at runtime.
   assert.equal(chainAxis(noChain(),{...mtc,reason:'chainChanged'}).status,'unknown')
 })
 

@@ -9,7 +9,7 @@ export interface Axis {
 }
 export type Verdict = 'red' | 'yellow' | 'green'
 type Evidence = 'network' | 'cache' | 'prefetch' | 'worker' | 'unobserved'
-export const absent = (name?: string, reason = name ? 'unlisted' : 'missing'): Axis =>
+export const absent = (name?: string, reason = name ? 'unlisted' : 'missing'): Axis & {status:'unknown'} =>
   ({ status: 'unknown', name, reason })
 
 export function exchange(name?: string, keyExchange?: string, protocol?: string): Axis {
