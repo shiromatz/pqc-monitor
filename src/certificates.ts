@@ -2,14 +2,15 @@ import { AsnParser, AsnSerializer } from '@peculiar/asn1-schema'
 import { BasicConstraints, Certificate, AlgorithmIdentifier, SubjectAlternativeName, id_ce_basicConstraints } from '@peculiar/asn1-x509'
 import type { Protocol } from 'devtools-protocol'
 import { RsaSaPssParams, id_RSASSA_PSS, id_mgf1 } from '@peculiar/asn1-rsa'
-import { absent, ml, slh, signature, type Axis } from './assessment.ts'
+import { absent, pqByOid, signingKey, type Axis, type SigningKey } from './assessment.ts'
 import { inspectMtc, mtcIssuerId, type Mtc } from './mtc.ts'
 import { verifyMtc, type Signers } from './mtc-verify.ts'
 
+interface CertificateAlgorithm extends Axis { keyType?: SigningKey }
 export interface Cert {
   role: 'leaf' | 'intermediate' | 'anchor' | 'unspecified'
-  key: Axis
-  signature: Axis
+  key: CertificateAlgorithm
+  signature: CertificateAlgorithm
   mtc?: Mtc
   fingerprint?: string
 }
@@ -27,14 +28,16 @@ export function noChain(reason = 'noInfo'): Chain {
   return { source: 'none', scope: 'unavailable', certs: [], reason }
 }
 
-const pq = new Map([...ml, ...slh].map((name, i) => [`2.16.840.1.101.3.4.3.${17+i}`, name]))
-const ed = [['1.3.101.112', 'Ed25519'], ['1.3.101.113', 'Ed448']] as const
-const keys = new Map<string, string>([...ed, ['1.2.840.113549.1.1.1', 'RSA'], ['1.2.840.10045.2.1', 'EC']])
-const signatures = new Map<string, string>([...ed,
-  ['1.2.840.113549.1.1.5', 'RSA SHA-1'], ['1.2.840.113549.1.1.11', 'RSA SHA-256'],
-  ['1.2.840.113549.1.1.12', 'RSA SHA-384'], ['1.2.840.113549.1.1.13', 'RSA SHA-512'],
-  ['1.2.840.10045.4.1', 'ECDSA SHA-1'], ['1.2.840.10045.4.3.2', 'ECDSA SHA-256'],
-  ['1.2.840.10045.4.3.3', 'ECDSA SHA-384'], ['1.2.840.10045.4.3.4', 'ECDSA SHA-512']
+const ed = [['1.3.101.112', 'ed25519', 'Ed25519'], ['1.3.101.113', 'ed448', 'Ed448']] as const
+function classical(entries: readonly (readonly [string, SigningKey, string])[]) {
+  return new Map(entries.map(([oid,keyType,name]) => [oid,{keyType,name}]))
+}
+const keys = classical([...ed, ['1.2.840.113549.1.1.1', 'rsa', 'RSA'], ['1.2.840.10045.2.1', 'ec', 'EC']])
+const signatures = classical([...ed,
+  ['1.2.840.113549.1.1.5', 'rsa', 'RSA SHA-1'], ['1.2.840.113549.1.1.11', 'rsa', 'RSA SHA-256'],
+  ['1.2.840.113549.1.1.12', 'rsa', 'RSA SHA-384'], ['1.2.840.113549.1.1.13', 'rsa', 'RSA SHA-512'],
+  ['1.2.840.10045.4.1', 'ec', 'ECDSA SHA-1'], ['1.2.840.10045.4.3.2', 'ec', 'ECDSA SHA-256'],
+  ['1.2.840.10045.4.3.3', 'ec', 'ECDSA SHA-384'], ['1.2.840.10045.4.3.4', 'ec', 'ECDSA SHA-512']
 ])
 const hashes = new Map([['1.3.14.3.2.26','SHA-1'], ['2.16.840.1.101.3.4.2.1','SHA-256'],
   ['2.16.840.1.101.3.4.2.2','SHA-384'], ['2.16.840.1.101.3.4.2.3','SHA-512']])
@@ -49,16 +52,19 @@ function pss(params: AlgorithmIdentifier['parameters'], key: boolean): string | 
   const mask = hashes.get(AsnParser.parse(mgf.parameters, AlgorithmIdentifier).algorithm)
   if (digest && mask) return `RSA-PSS ${digest} · MGF1 ${mask} · salt ${p.saltLength}`
 }
-export function algorithm(id: AlgorithmIdentifier, key: boolean): Axis {
+export function algorithm(id: AlgorithmIdentifier, key: boolean): CertificateAlgorithm {
   const oid = id.algorithm
   try {
-    const name = pq.get(oid)
-    if (name) return id.parameters === undefined
-      ? { status: 'pqc', name, reason: 'pqAlgorithm' } : absent(oid, 'badParams')
+    const scheme = pqByOid.get(oid)
+    if (scheme) return id.parameters === undefined
+      ? {status:'pqc', keyType:scheme.keyType, name:scheme.name, reason:'pqAlgorithm'} : absent(oid, 'badParams')
     if (ed.some(([o]) => o === oid) && id.parameters !== undefined) return absent(oid, 'badParams')
-    const label = oid === id_RSASSA_PSS ? pss(id.parameters, key) : (key ? keys : signatures).get(oid)
-    if (label) return { status: 'classical', name: label, reason: 'classical' }
-    return absent(oid, oid === id_RSASSA_PSS ? 'badParams' : 'unlisted')
+    if (oid === id_RSASSA_PSS) {
+      const name = pss(id.parameters,key)
+      return name ? {status:'classical', keyType:'rsa', name, reason:'classical'} : absent(oid,'badParams')
+    }
+    const entry = (key ? keys : signatures).get(oid)
+    return entry ? {status:'classical', ...entry, reason:'classical'} : absent(oid,'unlisted')
   } catch { return absent(oid, 'badParams') }
 }
 
@@ -154,20 +160,15 @@ function orderedNames(parsed: ReturnType<typeof readReference>) {
   return true
 }
 
-function fitsKey(key: Axis, signing: Axis) {
-  if (!key.name || !signing.name || signing.status === 'unknown') return false
-  const scheme = signing.name.split(' · ')[0]
-  if (key.status === 'pqc') return signing.status === 'pqc' && key.name === scheme
-  if (key.name === 'EC') return scheme.startsWith('ECDSA ')
-  if (key.name.startsWith('RSA')) return scheme.startsWith('RSA')
-  return key.status === 'classical' && key.name === scheme
+function fitsKey(key: CertificateAlgorithm, expected?: SigningKey) {
+  return expected !== undefined && key.keyType === expected
 }
 
 // Validate every available issuer even when the root is absent.
 function validIssuers(parsed: ReturnType<typeof readReference>) {
   return parsed.slice(1).every(({tbs,summary},i) => {
     const bc = tbs?.extensions?.find(e => e.extnID === id_ce_basicConstraints)
-    if (!bc || !fitsKey(summary.key,parsed[i].summary.signature)) return false
+    if (!bc || !fitsKey(summary.key,parsed[i].summary.signature.keyType)) return false
     const constraints = AsnParser.parse(bc.extnValue.buffer,BasicConstraints)
     return constraints.cA && (constraints.pathLenConstraint === undefined || constraints.pathLenConstraint >= i)
   })
@@ -197,7 +198,7 @@ export async function candidateChain(encoded: string[], details: LeafDetails, we
       }
     }
     // MTC issuers use CA IDs. The browser may report an empty issuer name.
-    const compatible = fitsKey(first.key,signature(details.serverSignatureAlgorithm))
+    const compatible = fitsKey(first.key,signingKey(details.serverSignatureAlgorithm))
     const attributes = !!details.sanList?.length && compatible
     if (!matchesLeaf(leaf,details,!!first.mtc && (web.source === 'web' || attributes))) return reject('leafMismatch')
     if (web.source === 'web') {
@@ -320,7 +321,7 @@ function evaluatePath(certs: Cert[]): Axis {
   const required = certs.flatMap(c => c.role === 'anchor' ? [c.key] : [c.key, c.signature])
   if (required.some(a => a.status === 'classical')) return { status: 'classical', reason: 'classicPath' }
   if (required.some(a => a.status !== 'pqc')
-    || issuers.some((ca,i) => !ca.key.name || ca.key.name !== certs[i].signature.name))
+    || issuers.some((ca,i) => !fitsKey(ca.key,certs[i].signature.keyType)))
     return absent(undefined, 'pathUnknown')
   return { status: 'pqc', reason: 'verified' }
 }

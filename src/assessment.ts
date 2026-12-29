@@ -26,30 +26,45 @@ export function exchange(name?: string, keyExchange?: string, protocol?: string)
   return absent(name)
 }
 
-const classic = new Map([
-  [0x0201, 'RSA PKCS#1 SHA-1'], [0x0203, 'ECDSA SHA-1'],
-  [0x0401, 'RSA PKCS#1 SHA-256'], [0x0501, 'RSA PKCS#1 SHA-384'], [0x0601, 'RSA PKCS#1 SHA-512'],
-  [0x0403, 'ECDSA P-256 SHA-256'], [0x0503, 'ECDSA P-384 SHA-384'], [0x0603, 'ECDSA P-521 SHA-512'],
-  [0x0804, 'RSA-PSS RSAE SHA-256'], [0x0805, 'RSA-PSS RSAE SHA-384'], [0x0806, 'RSA-PSS RSAE SHA-512'],
-  [0x0807, 'Ed25519'], [0x0808, 'Ed448'],
-  [0x0809, 'RSA-PSS PSS SHA-256'], [0x080a, 'RSA-PSS PSS SHA-384'], [0x080b, 'RSA-PSS PSS SHA-512']
-])
-export const ml = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
-export const slh = ['SHA2', 'SHAKE'].flatMap(hash =>
+// Match RSA and EC by family, EdDSA by variant and PQ keys by exact algorithm OID.
+const classic = [
+  [0x0201,'rsa','RSA PKCS#1 SHA-1'], [0x0203,'ec','ECDSA SHA-1'],
+  [0x0401,'rsa','RSA PKCS#1 SHA-256'], [0x0501,'rsa','RSA PKCS#1 SHA-384'], [0x0601,'rsa','RSA PKCS#1 SHA-512'],
+  [0x0403,'ec','ECDSA P-256 SHA-256'], [0x0503,'ec','ECDSA P-384 SHA-384'], [0x0603,'ec','ECDSA P-521 SHA-512'],
+  [0x0804,'rsa','RSA-PSS RSAE SHA-256'], [0x0805,'rsa','RSA-PSS RSAE SHA-384'], [0x0806,'rsa','RSA-PSS RSAE SHA-512'],
+  [0x0807,'ed25519','Ed25519'], [0x0808,'ed448','Ed448'],
+  [0x0809,'rsa','RSA-PSS PSS SHA-256'], [0x080a,'rsa','RSA-PSS PSS SHA-384'], [0x080b,'rsa','RSA-PSS PSS SHA-512']
+] as const
+const ml = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']
+const slh = ['SHA2', 'SHAKE'].flatMap(hash =>
   ['128s', '128f', '192s', '192f', '256s', '256f'].map(size => `SLH-DSA-${hash}-${size}`))
+
+function pqSchemes(names: string[], code: number, oid: number, tlsSpec: NonNullable<Axis['tlsSpec']>) {
+  return names.map((name,i) => ({
+    code:code+i, keyType:`2.16.840.1.101.3.4.3.${oid+i}` as const, name, tlsSpec
+  }))
+}
+const pq = [...pqSchemes(ml,0x0904,17,'rfcQueue'), ...pqSchemes(slh,0x0911,20,'draft')]
+export type SigningKey = typeof classic[number][1] | typeof pq[number]['keyType']
+export const pqByOid = new Map<string,typeof pq[number]>(pq.map(a => [a.keyType,a]))
+type Scheme = {status:'classical'; keyType:SigningKey; name:string} | ({status:'pqc'} & typeof pq[number])
+const schemes = new Map<number,Scheme>()
+for (const [code,keyType,name] of classic) schemes.set(code,{status:'classical',keyType,name})
+for (const scheme of pq) schemes.set(scheme.code,{status:'pqc',...scheme})
+
+export function signingKey(code?: number) {
+  return code ? schemes.get(code)?.keyType : undefined
+}
 
 export function signature(code?: number): Axis {
   if (!code || !Number.isInteger(code) || code < 0 || code > 65535) return absent(undefined, 'noSignature')
   const hex = `0x${code.toString(16).padStart(4, '0')}`
-  const label = classic.get(code)
-  if (label) return { status: 'classical', name: `${label} · ${hex}`, reason: 'classical' }
+  const scheme = schemes.get(code)
+  if (!scheme) return absent(hex)
+  const name = `${scheme.name} · ${hex}`
   // Registered SignatureScheme values do not imply a final TLS specification.
-  const candidate = ml[code - 0x0904] ?? slh[code - 0x0911]
-  if (candidate) return {
-    status: 'pqc', name: `${candidate} · ${hex}`, reason: 'pqAlgorithm',
-    tlsSpec: ml[code - 0x0904] ? 'rfcQueue' : 'draft'
-  }
-  return absent(hex)
+  if (scheme.status === 'pqc') return {status:'pqc',name,reason:'pqAlgorithm',tlsSpec:scheme.tlsSpec}
+  return {status:'classical',name,reason:'classical'}
 }
 
 export function symmetric(name?: string): Axis {

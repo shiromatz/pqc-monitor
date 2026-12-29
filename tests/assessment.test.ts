@@ -108,15 +108,16 @@ test('DER: key and signature, PSS parameters, unknown OID and invalid DER', () =
 })
 
 test('require response binding, verified issuer keys and matching signatures, excluding root self-signature', () => {
-  const leaf: Cert = {role:'leaf', key:pq, signature:pq}
-  const ca: Cert = {role:'intermediate', key:pq, signature:pq}
-  const root: Cert = {role:'anchor', key:pq, signature:old}
+  const leaf = parseDer(fixture('ml-dsa-44'),'leaf')
+  const ca: Cert = {...leaf, role:'intermediate'}
+  const root: Cert = {role:'anchor', key:leaf.key, signature:old}
+  const mlDsa87 = algorithm(new AlgorithmIdentifier({algorithm:'2.16.840.1.101.3.4.3.19'}),true)
   const path = (...certs: Cert[]) => chainAxis({source:'web',scope:'verified',certs}).status
   assert.equal(path(leaf,ca,root),'pqc')
   assert.equal(path(leaf,{...ca,key:old},root),'classical')
   assert.equal(path(leaf,ca,{...root,key:old}),'classical')
   assert.equal(path(leaf,{...ca,signature:old},root),'classical')
-  assert.equal(path(leaf,{...ca,key:{...pq,name:'ML-DSA-87'}},root),'unknown')
+  assert.equal(path(leaf,{...ca,key:mlDsa87},root),'unknown')
   assert.equal(path(leaf,ca),'unknown')
   assert.equal(path(leaf,{...ca,role:'unspecified',key:old},root),'unknown')
   assert.equal(chainAxis({source:'web',scope:'partial',certs:[leaf,{...ca,key:old}]}).status,'unknown')
