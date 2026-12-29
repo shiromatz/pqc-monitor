@@ -260,22 +260,28 @@ export const mtcReasons = {cosigned:'mtcCosigned',landmark:'mtcLandmark'} as con
 // Neither Chrome adapter currently supplies this guarantee.
 export function chainAxis(chain: Chain, candidate?: Chain): Axis {
   const direct = directAxis(chain,candidate)
-  if (direct.status !== 'unknown' || chain.scope === 'verified' || chain.reason === 'ambiguous' ||
-      !candidate?.match || candidate.reason ||
-      (chain.source === 'web' && candidate.match !== 'fingerprint')) return direct
+  if (direct.status !== 'unknown' || chain.scope === 'verified' || chain.reason === 'ambiguous') return direct
+  if (!candidate?.match || candidate.reason) return direct
+  if (chain.source === 'web' && candidate.match !== 'fingerprint') return direct
+  return estimatedAxis(candidate) ?? direct
+}
+
+// A candidate may describe a path for diagnostics even when it cannot color
+// the cell. A leaf-only estimate has its own narrower admission rule.
+function estimatedAxis(candidate: Chain): Axis | undefined {
   const leaf = candidate.certs[0]
   if (candidate.leafEstimate && candidate.scope === 'leafOnly' && !leaf?.mtc && leaf?.key.status === 'classical')
     return {status:'classical',estimated:true,name:leaf.key.name,reason:candidate.leafEstimate}
-  if (!candidate.eligible) return direct
+  if (!candidate.eligible) return
   if (leaf?.mtc) {
-    if (leaf.mtc.format === 'unrecognized') return direct
+    if (leaf.mtc.format === 'unrecognized') return
     if (leaf.key.status === 'classical') return {status:'classical',estimated:true,reason:'mtcClassicEstimate'}
-    return leaf.key.status === 'pqc' && leaf.mtc.evidence
-      ? {status:'pqc',estimated:true,reason:mtcReasons[leaf.mtc.evidence]} : direct
+    if (leaf.key.status === 'pqc' && leaf.mtc.evidence)
+      return {status:'pqc',estimated:true,reason:mtcReasons[leaf.mtc.evidence]}
+    return
   }
   if (candidate.estimate === 'pqc' || candidate.estimate === 'classical')
     return {status:candidate.estimate,estimated:true,reason:'estimatedPath'}
-  return direct
 }
 
 function directAxis(chain: Chain, candidate?: Chain): Axis {
