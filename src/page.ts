@@ -83,8 +83,7 @@ function observe(req: Pick<Pending,'origin'|'cached'>, r: Protocol.Network.Respo
     source === 'network' ? 'workerNetwork' : source === 'fallback-code' ? 'workerFallback' : 'worker'
   const chain = noChain(context.plain ? 'plain' : worker ? workerReason : evidence === 'network' ? 'noInfo' : evidence)
   const group = exchange(t?.keyExchangeGroup,t?.keyExchange,t?.protocol)
-  const handshake = group.reason === 'staticRsa' && !t?.serverSignatureAlgorithm
-    ? {status:'unknown' as const,reason:'staticRsaSignature'} : signature(t?.serverSignatureAlgorithm)
+  const handshake = signature(t?.serverSignatureAlgorithm,group)
   const axes = {group,handshake,chain:chainAxis(chain),cipher:symmetric(t?.cipher)}
   return {
     role, origin:req.origin, at:r.responseTime || Date.now(), protocol:t?.protocol, transport:worker ? undefined : r.protocol,

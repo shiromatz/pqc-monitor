@@ -56,7 +56,8 @@ export function signingKey(code?: number) {
   return code ? schemes.get(code)?.keyType : undefined
 }
 
-export function signature(code?: number): Axis {
+export function signature(code?: number, group?: Axis): Axis {
+  if (!code && group?.reason === 'staticRsa') return {status:'unknown',reason:'staticRsaSignature'}
   if (!code || !Number.isInteger(code) || code < 0 || code > 65535) return absent(undefined, 'noSignature')
   const hex = `0x${code.toString(16).padStart(4, '0')}`
   const scheme = schemes.get(code)
