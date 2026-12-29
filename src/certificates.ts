@@ -266,11 +266,15 @@ export const mtcReasons = {cosigned:'mtcCosigned',landmark:'mtcLandmark'} as con
 // Only a provider that attests the actual ordered path may set "verified".
 // Neither Chrome adapter currently supplies this guarantee.
 export function chainAxis(chain: Chain, candidate?: Chain): Axis {
-  const direct = directAxis(chain,candidate)
-  if (direct.status !== 'unknown' || chain.scope === 'verified' || chain.reason === 'ambiguous') return direct
-  if (!candidate?.match || candidate.reason) return direct
-  if (chain.source === 'web' && candidate.match !== 'fingerprint') return direct
-  return estimatedAxis(candidate) ?? direct
+  const response = responseLeaf(chain,candidate)
+  const direct = directAxis(chain,response)
+  if (direct) return direct
+  if (chain.scope !== 'verified' && chain.reason !== 'ambiguous' && candidate?.match && !candidate.reason &&
+      (chain.source !== 'web' || candidate.match === 'fingerprint')) {
+    const estimate = estimatedAxis(candidate)
+    if (estimate) return estimate
+  }
+  return absent(undefined,unconfirmedReason(chain,response,candidate))
 }
 
 // A candidate may describe a path for diagnostics even when it cannot color
@@ -291,32 +295,42 @@ function estimatedAxis(candidate: Chain): Axis | undefined {
     return {status:candidate.estimate,estimated:true,reason:'estimatedPath'}
 }
 
-function directAxis(chain: Chain, candidate?: Chain): Axis {
-  if (chain.source !== 'web') {
-    if (candidate?.reason) return absent(undefined,candidate.reason)
-    if (candidate?.estimate) return absent(undefined,'estimatedPath')
-    if (candidate?.match && candidate.certs.some(c => c.mtc)) return absent(undefined,'mtcReference')
-    return absent(undefined,chain.reason ?? 'referenceOnly')
-  }
+interface ResponseLeaf { cert: Cert; recovered: boolean }
+
+function responseLeaf(chain: Chain, candidate?: Chain): ResponseLeaf | undefined {
+  if (chain.source !== 'web') return
   const [leaf] = chain.certs
-  if (leaf?.role !== 'leaf') return absent(undefined, 'pathUnknown')
-  // Chrome can provide a per-response fingerprint without the DER. Only
-  // the exact matching leaf can supply a missing key, never its issuers.
+  if (leaf?.role !== 'leaf') return
+  // A matching fingerprint can supply the missing server key, never its issuers.
   if (leaf.key.reason === 'noDer' && leaf.fingerprint && candidate?.match === 'fingerprint' &&
       leaf.fingerprint === candidate.certs[0]?.fingerprint) {
     const matched = candidate.certs[0]
-    if (matched?.key.status === 'classical')
-      return {status:'classical',name:matched.key.name,reason:'classicFingerprint'}
-    if (matched?.mtc) return absent(undefined,'mtcUnverified')
-    if (matched?.key.status === 'pqc') return absent(undefined,'pqLeafOnly')
+    if (matched.mtc || matched.key.status === 'classical' || matched.key.status === 'pqc')
+      return {cert:matched,recovered:true}
   }
-  if (leaf.key.status === 'classical') return { status: 'classical', name: leaf.key.name, reason: 'classicLeaf' }
-  if (leaf.mtc) return absent(undefined,leaf.signature.reason)
-  if (chain.scope !== 'verified') {
-    if (leaf.key.status === 'unknown') return absent(undefined,leaf.key.reason)
-    return absent(undefined,leaf.key.status === 'pqc' ? 'pqLeafOnly' : 'pathUnknown')
+  return {cert:leaf,recovered:false}
+}
+
+function directAxis(chain: Chain, response?: ResponseLeaf): Axis | undefined {
+  if (!response) return
+  const {cert,recovered} = response
+  if (cert.key.status === 'classical')
+    return {status:'classical',name:cert.key.name,reason:recovered ? 'classicFingerprint' : 'classicLeaf'}
+  if (!recovered && !cert.mtc && chain.scope === 'verified') return evaluatePath(chain.certs)
+}
+
+function unconfirmedReason(chain: Chain, response?: ResponseLeaf, candidate?: Chain): string {
+  if (chain.source !== 'web') {
+    if (candidate?.reason) return candidate.reason
+    if (candidate?.estimate) return 'estimatedPath'
+    if (candidate?.match && candidate.certs.some(c => c.mtc)) return 'mtcReference'
+    return chain.reason ?? 'referenceOnly'
   }
-  return evaluatePath(chain.certs)
+  if (!response) return 'pathUnknown'
+  const {cert,recovered} = response
+  if (cert.mtc) return recovered ? 'mtcUnverified' : cert.signature.reason
+  if (cert.key.status === 'unknown') return cert.key.reason
+  return cert.key.status === 'pqc' ? 'pqLeafOnly' : 'pathUnknown'
 }
 
 function evaluatePath(certs: Cert[]): Axis {
