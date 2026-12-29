@@ -98,11 +98,19 @@ export function authentication(a: Axes, c: Context): Verdict {
     a.handshake.tlsSpec === 'published' && a.chain.status === 'pqc'
     ? 'green' : 'yellow'
 }
-export function verdict(a: Axes, c: Context): Verdict {
+function overallVerdict(a: Axes, c: Context, auth: Verdict): Verdict {
   if (c.evidence !== 'network') return 'yellow'
-  const auth = authentication(a, c)
   if (c.plain || auth === 'red' || fails(a.group) || fails(a.cipher)) return 'red'
   const exchangeReady = a.group.status === 'hybrid' || (a.group.status === 'pqc' && a.group.tlsSpec === 'published')
   return auth === 'green' && exchangeReady
     && ['strong', 'adequate'].includes(a.cipher.status) ? 'green' : 'yellow'
+}
+
+export function verdicts(axes: Axes, context: Context) {
+  const auth = authentication(axes,context)
+  return {overall:overallVerdict(axes,context,auth), auth}
+}
+
+export function verdict(axes: Axes, context: Context): Verdict {
+  return verdicts(axes,context).overall
 }

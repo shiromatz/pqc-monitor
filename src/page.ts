@@ -1,5 +1,5 @@
 import type { Protocol } from 'devtools-protocol'
-import { authentication, exchange, signature, symmetric, verdict, type Axes, type Context, type Verdict } from './assessment.ts'
+import { exchange, signature, symmetric, verdicts, type Axes, type Context, type Verdict } from './assessment.ts'
 import { chainAxis, noChain, type Chain, type LeafDetails } from './certificates.ts'
 import { ChainProbe, peer, RecentEstimate, samePeer, sameLeafAttributes, type Peer, type ReadCertificates } from './chain-probe.ts'
 import { fromSummary, type DocumentHistory } from './summary.ts'
@@ -55,10 +55,6 @@ function identify(session: string, id: string) { return JSON.stringify([session,
 function leafDetails({subjectName,issuer,sanList,validFrom,validTo,serverSignatureAlgorithm}:LeafDetails) {
   return {subjectName,issuer,sanList,validFrom,validTo,serverSignatureAlgorithm}
 }
-function verdicts(axes: Axes, context: Context) {
-  return {overall:verdict(axes,context), auth:authentication(axes,context)}
-}
-
 function updateChain(item: Observation, axis = chainAxis(item.chain,item.candidate)) {
   item.axes.chain = axis
   Object.assign(item,verdicts(item.axes,item.context))
