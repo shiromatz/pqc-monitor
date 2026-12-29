@@ -174,13 +174,54 @@ function validIssuers(parsed: ReturnType<typeof readReference>) {
   })
 }
 
-// Evaluate a possible leaf-to-anchor ordering separately. Even an exact leaf
-// fingerprint cannot identify which of two cross-signed paths Chrome selected.
+type Overlap = 'parallelLeaf' | 'cachedLeaf'
+type AttributeIssue = 'missingNames' | 'noSignature'
+
+function rejectCandidate(chain: Chain, reason: string): Chain {
+  return {...chain,match:undefined,reason}
+}
+
+// A well-formed proof alone does not attest the algorithms used by its cosigners.
+async function mtcCandidate(chain: Chain, encodedLeaf: string, signers?: Signers): Promise<Chain> {
+  const first = chain.certs[0]
+  if (!first.mtc) return chain
+  if (first.key.status === 'classical') return {...chain,estimate:'classical',eligible:true}
+  if (first.mtc.format !== 'current' || first.key.status !== 'pqc') return chain
+  const evidence = await verifyMtc(decode(encodedLeaf),signers)
+  if (!evidence) return chain
+  chain.certs[0] = {...first,mtc:{...first.mtc,evidence}}
+  return {...chain,estimate:'pqc',eligible:true}
+}
+
+// Even an exact leaf fingerprint cannot identify which of two cross-signed
+// paths Chrome selected. Keep the path classification separate from eligibility.
+function x509Candidate(chain: Chain, parsed: ReturnType<typeof readReference>,
+    issue?: AttributeIssue, overlap?: Overlap): Chain {
+  const first = chain.certs[0]
+  const last = parsed.at(-1)!.tbs!
+  const complete = parsed.length > 1 && sameName(last.issuer,last.subject)
+  const issuers = validIssuers(parsed)
+  if ((overlap || !complete) && issuers && !issue && first.key.status === 'classical')
+    return {...chain,certs:[{...first,role:'leaf'}],scope:'leafOnly',leafEstimate:overlap ?? 'partialLeaf'}
+  if (overlap) return rejectCandidate(chain,'connectionConflict')
+  if (parsed.length < 2)
+    return chain.match === 'fingerprint' ? chain : rejectCandidate(chain,'partialPath')
+
+  if (!issuers) chain.reason = 'invalidIssuer'
+  else if (!complete) chain.reason = 'partialPath'
+  else if (issue && chain.match !== 'fingerprint') chain.reason = issue
+  chain.eligible = !chain.reason
+  const path = chain.certs.map((c,i): Cert => ({...c,
+    role: i === 0 ? 'leaf' : i === parsed.length-1 ? 'anchor' : 'intermediate'}))
+  chain.estimate = evaluatePath(path).status
+  return chain
+}
+
 export async function candidateChain(encoded: string[], details: LeafDetails, web: Chain, reason?: string,
-    overlap?: 'parallelLeaf' | 'cachedLeaf', signers?: Signers): Promise<Chain> {
+    overlap?: Overlap, signers?: Signers): Promise<Chain> {
   const parsed = readReference(encoded)
   const chain: Chain = {source:'reference',scope:'partial',certs:parsed.map(c => c.summary)}
-  const reject = (reason: string) => ({...chain,match:undefined,reason})
+  const reject = (reason: string) => rejectCandidate(chain,reason)
   if (reason) return reject(reason)
   const leaf = parsed[0]?.tbs
   if (!leaf || encoded.length > 12 || new Set(encoded).size !== encoded.length ||
@@ -199,60 +240,25 @@ export async function candidateChain(encoded: string[], details: LeafDetails, we
     }
     // MTC issuers use CA IDs. The browser may report an empty issuer name.
     const compatible = fitsKey(first.key,signingKey(details.serverSignatureAlgorithm))
-    const attributes = !!details.sanList?.length && compatible
-    if (!matchesLeaf(leaf,details,!!first.mtc && (web.source === 'web' || attributes))) return reject('leafMismatch')
+    const issue = !details.sanList?.length ? 'missingNames' : !compatible ? 'noSignature' : undefined
+    if (!matchesLeaf(leaf,details,!!first.mtc && (web.source === 'web' || !issue))) return reject('leafMismatch')
     if (web.source === 'web') {
       const hex = first.fingerprint ?? await certificateFingerprint(encoded[0])
       if (hex !== web.certs[0]?.fingerprint?.replaceAll(':','').toLowerCase()) return reject('leafMismatch')
       chain.certs[0].fingerprint = web.certs[0].fingerprint
     }
     const mtc = chain.certs.some(c => c.mtc)
-    if (!mtc && encoded.length < 2 && web.source !== 'web' && !attributes) return reject('incompleteChain')
+    if (!mtc && encoded.length < 2 && web.source !== 'web' && issue) return reject('incompleteChain')
     if (!mtc && !orderedNames(parsed)) return reject('issuerMismatch')
     if (details.serverSignatureAlgorithm && !compatible) return reject('leafMismatch')
     if (web.reason === 'ambiguous') return reject('ambiguous')
     chain.match = web.source === 'web' ? 'fingerprint' : 'attributes'
     // A competing response can disqualify the entire path, even when every
     // observed response agrees on the attributes of a classical server key.
-    if (overlap && (mtc || !attributes || first.key.status !== 'classical')) return reject('connectionConflict')
-    // A well-formed MTC does not attest the algorithms used by its cosigners.
-    // A post-quantum leaf also needs a listed CA and the checks in verifyMtc.
-    if (mtc) {
-      if (first.mtc && attributes && first.key.status === 'classical') {
-        chain.estimate = 'classical'
-        chain.eligible = true
-      } else if (first.mtc?.format === 'current' && attributes && first.key.status === 'pqc') {
-        const evidence = await verifyMtc(decode(encoded[0]),signers)
-        if (evidence) {
-          chain.certs[0] = {...first,mtc:{...first.mtc,evidence}}
-          chain.estimate = 'pqc'
-          chain.eligible = true
-        }
-      }
-      return chain
-    }
-    const last = parsed.at(-1)!.tbs!
-    const complete = encoded.length > 1 && sameName(last.issuer,last.subject)
-    const issuers = validIssuers(parsed)
-    if ((overlap || !complete) && issuers && attributes && first.key.status === 'classical') {
-      chain.certs = [{...first,role:'leaf'}]
-      chain.scope = 'leafOnly'
-      chain.leafEstimate = overlap ?? 'partialLeaf'
-      return chain
-    }
-    if (overlap) return reject('connectionConflict')
-    if (encoded.length < 2) {
-      if (web.source !== 'web') return reject('partialPath')
-      return chain
-    }
-    chain.eligible = (chain.match === 'fingerprint' || attributes) && complete && issuers
-    if (!chain.eligible) chain.reason = !issuers ? 'invalidIssuer' : !complete ? 'partialPath' :
-      !details.sanList.length ? 'missingNames' : 'noSignature'
+    if (overlap && (mtc || issue || first.key.status !== 'classical')) return reject('connectionConflict')
+    if (mtc) return issue ? chain : await mtcCandidate(chain,encoded[0],signers)
+    return x509Candidate(chain,parsed,issue,overlap)
   } catch { return reject('leafMismatch') }
-  const path = chain.certs.map((c,i): Cert => ({...c,
-    role: i === 0 ? 'leaf' : i === encoded.length-1 ? 'anchor' : 'intermediate'}))
-  chain.estimate = evaluatePath(path).status
-  return chain
 }
 
 export const mtcReasons = {cosigned:'mtcCosigned',landmark:'mtcLandmark'} as const
