@@ -1,8 +1,18 @@
 # Changelog
 
-## 0.2.0 - Unreleased
+## 0.2.1 - Unreleased
 
-Prepared for the Chrome Web Store. Not yet submitted.
+Prepared for the Chrome Web Store. The four assessment criteria, permissions and data handling are unchanged.
+
+### Changed
+
+- Make the existing priority of direct certificate evidence over estimates explicit. Share the code that updates results from new observations and recovered estimates.
+- Consolidate the algorithm lookups for certificate keys and TLS signatures. Compute server authentication once per assessment.
+- Refresh the bundled MTC signer list to 10.0.10. The 14 issuers and 9 mirrors are unchanged.
+
+## 0.2.0 - 2026-12-20
+
+The [Chrome Web Store](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp) lists December 20, 2026 as the update date.
 
 ### Added
 

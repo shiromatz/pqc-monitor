@@ -1,7 +1,7 @@
 {
   "source": "https://www.gstatic.com/mtcs/cosigners/v1/cosigners.json",
-  "version": "10.0.0",
-  "timestamp": "2026-12-19T13:39:38Z",
+  "version": "10.0.10",
+  "timestamp": "2026-12-28T13:46:50Z",
   "issuers": {
     "11129.11.99.3": {
       "operators": [

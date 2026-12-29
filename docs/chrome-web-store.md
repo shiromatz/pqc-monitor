@@ -2,7 +2,7 @@
 
 [English publication guide](en/publication.md) · [公開ガイド](ja/publication.md) · [Privacy](../PRIVACY.md) · [プライバシー](../PRIVACY.ja.md)
 
-**0.2.0 · Standard build · 通常版**
+**0.2.1 · Standard build · 通常版**
 
 English is the source. Copy only the text inside the relevant block. The publisher must review the privacy choices and certifications.
 

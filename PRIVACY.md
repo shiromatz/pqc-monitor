@@ -2,7 +2,7 @@
 
 **English** · [日本語](PRIVACY.ja.md) · [PQC monitor](README.md)
 
-Updated December 19, 2026 · Standard Chrome extension, version 0.2.0 · Published by shiromatz
+Updated December 29, 2026 · Standard Chrome extension, version 0.2.1 · Published by shiromatz
 
 **Monitoring starts only after you agree.** Choose one-time checks or automatic monitoring. Closing the first screen or choosing **Not now** leaves monitoring off. PQC monitor processes browsing and connection information in Chrome to explain how the page’s connection is protected. The developer receives no browsing logs or inspection results.
 
