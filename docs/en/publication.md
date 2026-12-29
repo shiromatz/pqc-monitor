@@ -4,9 +4,9 @@
 
 **For maintainers.** This guide covers the Chrome Web Store listing and future updates. To install the extension, see [Installation](installation.md).
 
-**Version 0.1.0 is [published in the Chrome Web Store](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp).** On December 19, 2026, the public page showed version 0.1.0 in the Developer Tools category. Its English and Japanese descriptions matched the [store copy](../chrome-web-store.md). It disclosed **Web history** and **User activity** and identified the publisher as a non-trader. Settings visible only in the dashboard were not checked.
+**Version 0.2.0 is [published in the Chrome Web Store](https://chromewebstore.google.com/detail/pqc-monitor/fimbdegjehkkgfhkmemnjhkmhofncbkp).** On December 29, 2026, the public listing showed version 0.2.0, updated December 20, in the Developer Tools category. Its English and Japanese descriptions matched the [store copy](../chrome-web-store.md). It disclosed **Web history** and **User activity** and identified the publisher as a non-trader. Settings visible only in the dashboard were not checked.
 
-**Version 0.2.0 is prepared as an update.** The [package](../../pqc-monitor-0.2.0.zip) adds Merkle Tree Certificate signature checks. Its permissions, data destinations and stored data are the same as in 0.1.0. Copy the revised store description in both languages. The remote code explanation also changed. The screenshots still apply. Submission remains with the publisher.
+**Version 0.2.1 is prepared as an update.** The [standard package](../../pqc-monitor-0.2.1.zip) reorganizes certificate assessment and refreshes the bundled MTC signer list. The assessment criteria, permissions, data destinations and stored data are the same as in 0.2.0. Both descriptions and the screenshots still apply. Submission remains with the publisher.
 
 For each update, refresh the [MTC signer list](architecture.md#checking-a-post-quantum-mtc) and raise the version in the [package](../../package.json) and [manifest](../../public/manifest.json). Compare the final ZIP and both localized previews to the store copy before submitting.
 
@@ -20,7 +20,7 @@ The [standard build](../../build.mjs) targets desktop Chrome 144+ and Manifest V
 | Store listing | [Copy](../chrome-web-store.md#copy--転記用原稿) and [URLs](../chrome-web-store.md#urls--リンク) | Enter the two descriptions under en and ja. Choose **Developer Tools** for inspection of browser TLS behavior. English is the fallback. No mature content is proposed. |
 | Graphic assets | [Asset inventory](#asset-inventory) | Upload real UI captures. Do not use prepared captions as evidence of an observed result. |
 | Privacy | [Single purpose, permissions and explanations](../chrome-web-store.md#copy--転記用原稿), [decisions below](#privacy-decisions) | Select the actual options in the live form. The explanations for checkbox-only questions are for review. |
-| Distribution | The 0.1.0 listing is public. Free, all supported regions and deferred publication were proposed | For an update, confirm rights, regional availability, pricing and timing. All visibility modes require review. |
+| Distribution | The 0.2.0 listing is public. Free, all supported regions and deferred publication were proposed | For an update, confirm rights, regional availability, pricing and timing. All visibility modes require review. |
 | Test instructions | [English steps and translation](../chrome-web-store.md#test-instructions--審査手順) | Optional. No account, payment, developer flags, test CA or uploaded log required. Leave both credential fields blank. |
 
 ## Before submission

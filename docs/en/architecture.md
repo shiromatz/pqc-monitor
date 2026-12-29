@@ -164,7 +164,7 @@ The cell stays yellow if the CA is not listed, a signature fails, no independent
 
 The result remains **Estimated**. It does not show which signatures or landmark Chrome accepted, and it cannot make server authentication or the overall verdict green.
 
-The list ships with the extension and is never downloaded at run time. Maintainers refresh it with `npm run update:signers` and review the difference. Frozen and removed signers are left out. Version 10.0.0, from 2026-12-19, contains only signers for Chrome's test root store. Chrome does not trust them by default, so sites need a publicly trusted CA in an updated list before this check can affect ordinary browsing.
+The list ships with the extension and is never downloaded at run time. Maintainers refresh it with `npm run update:signers` and review the difference. Frozen and removed signers are left out. Version 10.0.10, from 2026-12-28, contains only signers for Chrome's test root store. Chrome does not trust them by default, so sites need a publicly trusted CA in an updated list before this check can affect ordinary browsing.
 
 ### NetLog
 

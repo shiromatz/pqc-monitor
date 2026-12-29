@@ -4,6 +4,15 @@
 
 For the assessment rules, see [Architecture](architecture.md). The [Chrome observations](#chrome-observations) below record earlier measurements and the browser versions used.
 
+## Version 0.2.1 on 2026-12-29
+
+The [standard ZIP](../../pqc-monitor-0.2.1.zip) matched all 346 files in `dist/` byte for byte. All 78 Node.js tests passed.
+
+We ran Chrome for Testing on Windows with `--headless=new`, fresh profiles and a local HTTPS server. Tests without site access used the unmodified build. For tests with access, a temporary copy granted access to the two test hosts. We did not exercise Chrome’s native permission dialog.
+
+- **144.0.7559.133** passed 4 of 4 tests. On the TLS 1.3 test page, the four cells showed hybrid key exchange (X25519MLKEM768), strong encryption (AES_256_GCM), an estimated classical certificate chain and a classical ECDSA P-256 SHA-256 handshake signature.
+- **159.0.8154.107** passed 44 of 44 tests. A same-URL redirect preserved the classical estimate. The extension matched a response delayed by 40 seconds and retained a one-time result across worker shutdown only for the same document.
+
 ## First responses and store build on 2026-12-17
 
 We opened 20 new tabs per delay in each browser with a running worker and a local TLS 1.3 fixture. Each cell counts TLS observations / estimated certificates. The baseline is `0523e65` with required HTTPS access. The middle column uses the optional-access implementation. The last uses the release candidate after choosing automatic monitoring. Both later runs use host grants in the temporary fixture manifest. A chain estimate is counted only when the chain axis is marked estimated.
