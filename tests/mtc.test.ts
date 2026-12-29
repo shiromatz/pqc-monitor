@@ -129,6 +129,7 @@ test('a verified or landmark MTC gives an estimated green cell but never green a
     // The landmark case depends on Chrome having accepted the connection.
     assert.equal(iconFor({axes:all,context:{...context,secure:false}}),'ggyg')
     assert.equal(chainAxis(noChain('ambiguous'),candidate).status,'unknown')
+    // @ts-expect-error Exercise rejection of an inconsistent candidate even with valid proof evidence.
     assert.equal(chainAxis(noChain(),{...candidate,reason:'chainChanged'}).status,'unknown')
   }
 })

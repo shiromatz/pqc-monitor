@@ -1,5 +1,5 @@
 import type { Protocol } from 'devtools-protocol'
-import { authentication, exchange, signature, symmetric, verdict, type Axes, type Context, type Verdict } from './assessment.ts'
+import { exchange, signature, symmetric, verdicts, type Axes, type Context, type Verdict } from './assessment.ts'
 import { chainAxis, noChain, type Chain, type LeafDetails } from './certificates.ts'
 import { ChainProbe, peer, RecentEstimate, samePeer, sameLeafAttributes, type Peer, type ReadCertificates } from './chain-probe.ts'
 import { fromSummary, type DocumentHistory } from './summary.ts'
@@ -55,10 +55,9 @@ function identify(session: string, id: string) { return JSON.stringify([session,
 function leafDetails({subjectName,issuer,sanList,validFrom,validTo,serverSignatureAlgorithm}:LeafDetails) {
   return {subjectName,issuer,sanList,validFrom,validTo,serverSignatureAlgorithm}
 }
-function assess(item: Observation) {
-  item.axes.chain = chainAxis(item.chain,item.candidate)
-  item.auth = authentication(item.axes, item.context)
-  item.overall = verdict(item.axes, item.context)
+function updateChain(item: Observation, axis = chainAxis(item.chain,item.candidate)) {
+  item.axes.chain = axis
+  Object.assign(item,verdicts(item.axes,item.context))
 }
 
 // Keep summaries and the main connection ID for local NetLog matching.
@@ -84,15 +83,14 @@ function observe(req: Pick<Pending,'origin'|'cached'>, r: Protocol.Network.Respo
     source === 'network' ? 'workerNetwork' : source === 'fallback-code' ? 'workerFallback' : 'worker'
   const chain = noChain(context.plain ? 'plain' : worker ? workerReason : evidence === 'network' ? 'noInfo' : evidence)
   const group = exchange(t?.keyExchangeGroup,t?.keyExchange,t?.protocol)
-  const handshake = group.reason === 'staticRsa' && !t?.serverSignatureAlgorithm
-    ? {status:'unknown' as const,reason:'staticRsaSignature'} : signature(t?.serverSignatureAlgorithm)
+  const handshake = signature(t?.serverSignatureAlgorithm,group)
   const axes = {group,handshake,chain:chainAxis(chain),cipher:symmetric(t?.cipher)}
   return {
     role, origin:req.origin, at:r.responseTime || Date.now(), protocol:t?.protocol, transport:worker ? undefined : r.protocol,
     connectionId:evidence === 'network' && role === 'main' && r.responseTime && r.connectionId > 0 ? r.connectionId : undefined,
     keyExchange:t?.keyExchange, mac:t?.mac, reused:!worker && r.connectionReused,
     missingTls:!t && evidence === 'network' && req.origin.startsWith('https://') || undefined,
-    context, chain, axes, overall:verdict(axes,context), auth:authentication(axes,context)
+    context, chain, axes, ...verdicts(axes,context)
   }
 }
 
@@ -782,7 +780,7 @@ class DocumentCapture {
         if (state) item.context.secure &&= state === 'secure'
         item.context.broken ||= state === 'broken'
         if (item === this.provisional) this.probe?.matched(chain,item.context.secure)
-        assess(item)
+        updateChain(item)
         if (req.main) this.update()
         else this.aggregate(item)
       },250)
@@ -816,7 +814,7 @@ class DocumentCapture {
       this.clearMatch()
       if (r.securityDetails && item.context.evidence === 'network' && origin.startsWith('https://')) {
         item.chain = noChain('lateCapture')
-        assess(item)
+        updateChain(item)
       }
       this.snapshot.main = item
       this.update()
@@ -855,20 +853,17 @@ class DocumentCapture {
     }
     this.probe = new ChainProbe(() => read(item.origin),leafDetails(r.securityDetails),
       this.confirmed, (chain,bothEmpty) => {
-        item.candidate = chain
-        assess(item)
-        const axis = item.axes.chain
-        if (this.recovery && bothEmpty && item === this.snapshot.main) {
-          const previous = item.reused && this.previousEstimate?.consume(item.origin,this.recovery.peer,item.at)
-          if (previous) {
-            item.axes.chain = previous
-            item.recovery = 'previous'
-            item.candidate = undefined
-            this.cancelRecovery()
-          } else this.recovery.ready = true
-        } else this.cancelRecovery()
+        const recovery = bothEmpty && item === this.snapshot.main ? this.recovery : undefined
+        const previous = recovery && item.reused
+          ? this.previousEstimate?.consume(item.origin,recovery.peer,item.at) : undefined
+        if (previous) item.recovery = 'previous'
+        if (recovery && !previous) recovery.ready = true
+        else this.cancelRecovery()
+        item.candidate = previous ? undefined : chain
+        updateChain(item,previous)
         this.previousEstimate?.clear()
         this.previousEstimate = undefined
+        const axis = item.axes.chain
         if (comparable && !this.accessChanged && !item.responseOnly && item === this.snapshot.main &&
             axis.estimated && axis.status === 'classical' && chain.certs[0]?.key.status === 'classical' &&
             !chain.certs[0].mtc && (axis.reason === 'partialLeaf' || axis.reason === 'estimatedPath')) {
@@ -903,7 +898,7 @@ class DocumentCapture {
       const axis = chainAxis(main.chain,chain)
       if (!axis.estimated || axis.status !== 'classical' || chain.certs[0]?.mtc) return
       main.candidate = chain
-      main.axes.chain = axis
+      updateChain(main,axis)
       main.recovery = 'resource'
       this.update()
     },()=>{})
