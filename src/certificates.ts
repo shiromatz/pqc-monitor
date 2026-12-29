@@ -224,8 +224,10 @@ function x509Candidate(chain: Matched, parsed: ReturnType<typeof readReference>,
   if (parsed.length < 2)
     return chain.match === 'fingerprint' ? chain : rejectCandidate(chain,'partialPath')
 
-  const reason = !issuers ? 'invalidIssuer' : !complete ? 'partialPath' :
-    chain.match === 'fingerprint' ? undefined : issue
+  let reason: string | undefined
+  if (!issuers) reason = 'invalidIssuer'
+  else if (!complete) reason = 'partialPath'
+  else if (chain.match !== 'fingerprint') reason = issue
   const path = chain.certs.map((c,i): Cert => ({...c,
     role: i === 0 ? 'leaf' : i === parsed.length-1 ? 'anchor' : 'intermediate'}))
   const estimate = evaluatePath(path).status
@@ -278,36 +280,24 @@ export async function candidateChain(encoded: string[], details: LeafDetails, we
 
 export const mtcReasons = {cosigned:'mtcCosigned',landmark:'mtcLandmark'} as const
 
-// Only a provider that attests the actual ordered path may set "verified".
-// Neither Chrome adapter currently supplies this guarantee.
+// Direct evidence takes precedence over estimates. A verified path is final
+// even if its algorithms are unknown.
 export function chainAxis(chain: Chain, candidate?: Chain): Axis {
   const response = responseLeaf(chain,candidate)
   const direct = directAxis(chain,response)
   if (direct) return direct
-  if (chain.scope !== 'verified' && chain.reason !== 'ambiguous' && candidate?.match && !candidate.reason &&
-      (chain.source !== 'web' || candidate.match === 'fingerprint')) {
-    const estimate = estimatedAxis(candidate)
-    if (estimate) return estimate
+
+  const estimate = permittedEstimate(chain,candidate)
+  if (estimate?.leafEstimate) {
+    const leaf = estimate.certs[0]
+    if (estimate.scope === 'leafOnly' && !leaf?.mtc && leaf?.key.status === 'classical')
+      return {status:'classical',estimated:true,name:leaf.key.name,reason:estimate.leafEstimate}
+  }
+  if (estimate?.eligible) {
+    const path = estimatedPathAxis(estimate)
+    if (path) return path
   }
   return absent(undefined,unconfirmedReason(chain,response,candidate))
-}
-
-// A candidate may describe a path for diagnostics even when it cannot color
-// the cell. A leaf-only estimate has its own narrower admission rule.
-function estimatedAxis(candidate: Chain): Axis | undefined {
-  const leaf = candidate.certs[0]
-  if (candidate.leafEstimate && candidate.scope === 'leafOnly' && !leaf?.mtc && leaf?.key.status === 'classical')
-    return {status:'classical',estimated:true,name:leaf.key.name,reason:candidate.leafEstimate}
-  if (!candidate.eligible) return
-  if (leaf?.mtc) {
-    if (leaf.mtc.format === 'unrecognized') return
-    if (leaf.key.status === 'classical') return {status:'classical',estimated:true,reason:'mtcClassicEstimate'}
-    if (leaf.key.status === 'pqc' && leaf.mtc.evidence)
-      return {status:'pqc',estimated:true,reason:mtcReasons[leaf.mtc.evidence]}
-    return
-  }
-  if (candidate.estimate === 'pqc' || candidate.estimate === 'classical')
-    return {status:candidate.estimate,estimated:true,reason:'estimatedPath'}
 }
 
 interface ResponseLeaf { cert: Cert; recovered: boolean }
@@ -332,6 +322,28 @@ function directAxis(chain: Chain, response?: ResponseLeaf): Axis | undefined {
   if (cert.key.status === 'classical')
     return {status:'classical',name:cert.key.name,reason:recovered ? 'classicFingerprint' : 'classicLeaf'}
   if (!recovered && !cert.mtc && chain.scope === 'verified') return evaluatePath(chain.certs)
+}
+
+function permittedEstimate(chain: Chain, candidate?: Chain) {
+  // Neither Chrome adapter can currently attest the actual verified path.
+  if (chain.scope === 'verified' || chain.reason === 'ambiguous') return
+  if (!candidate?.match || candidate.reason) return
+  if (chain.source === 'web' && candidate.match !== 'fingerprint') return
+  // Leaf-only estimates do not require an eligible path.
+  if (candidate.leafEstimate || candidate.eligible) return candidate
+}
+
+function estimatedPathAxis(candidate: PathEstimate & {eligible:true}): Axis | undefined {
+  const leaf = candidate.certs[0]
+  if (leaf?.mtc) {
+    if (leaf.mtc.format === 'unrecognized') return
+    if (leaf.key.status === 'classical') return {status:'classical',estimated:true,reason:'mtcClassicEstimate'}
+    if (leaf.key.status === 'pqc' && leaf.mtc.evidence)
+      return {status:'pqc',estimated:true,reason:mtcReasons[leaf.mtc.evidence]}
+    return
+  }
+  if (candidate.estimate === 'pqc' || candidate.estimate === 'classical')
+    return {status:candidate.estimate,estimated:true,reason:'estimatedPath'}
 }
 
 function unconfirmedReason(chain: Chain, response?: ResponseLeaf, candidate?: Chain): string {
